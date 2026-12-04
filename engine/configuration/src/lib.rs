@@ -32,7 +32,8 @@ pub use launcher_preferences::*;
 pub const CONFIG_FORMAT_VERSION: u32 = 1;
 
 pub(crate) fn load_jsonc<T: DeserializeOwned>(path: impl AsRef<Path>) -> Result<T, ConfigError> {
-    let text = fs::read_to_string(path)?;
+    let text = String::from_utf8(fs::read(path)?)
+        .map_err(|error| ConfigError::Parse(error.to_string()))?;
     parse_to_serde_value(&text, &ParseOptions::default()).map_err(parse_error)
 }
 
