@@ -42,8 +42,7 @@ fn run() -> Result<String, String> {
     let InstanceRole::Primary(_instance) = instance else {
         return Err("close the running Nanika host before changing extensions".to_owned());
     };
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root())
-        .map_err(|error| error.to_string())?;
+    let store = ConfigStore::open(paths.app_data_root()).map_err(|error| error.to_string())?;
     let built_in_ids = nanika_builtin_inventory::MANIFESTS
         .iter()
         .map(|source| {

@@ -15,7 +15,7 @@ fn fixture(
     if root.exists() {
         std::fs::remove_dir_all(&root).unwrap();
     }
-    let store = ConfigStore::open(root.join("machine"), root.join("configuration")).unwrap();
+    let store = ConfigStore::open(root.join("machine")).unwrap();
     let registry = Arc::new(ExtensionConfigurationRegistry::new(store.clone()));
     let contribution: ConfigurationContribution = serde_json::from_value(serde_json::json!({
         "title": "Fixture",
@@ -278,7 +278,7 @@ fn menu_changes_share_settings_admission_and_reject_stale_values_and_unexposed_k
 #[test]
 fn integer_limits_preserve_values_across_reload() {
     let root = std::env::temp_dir().join(format!("nanika-integer-limit-{}", std::process::id()));
-    let store = ConfigStore::open(root.join("machine"), root.join("configuration")).unwrap();
+    let store = ConfigStore::open(root.join("machine")).unwrap();
     let contribution: ConfigurationContribution = serde_json::from_value(serde_json::json!({
         "title":"Limits", "properties": {
             "count":{"type":"integerLimit","title":"Count","default":{"unlimited":false,"value":50},"minimum":1,"maximum":5000,"persistence":"beforeApply"},
@@ -360,7 +360,7 @@ fn integer_limits_preserve_values_across_reload() {
 #[test]
 fn invalid_integer_limits_use_defaults_without_modifying_the_file() {
     let root = std::env::temp_dir().join(format!("nanika-invalid-limit-{}", std::process::id()));
-    let store = ConfigStore::open(root.join("machine"), root.join("configuration")).unwrap();
+    let store = ConfigStore::open(root.join("machine")).unwrap();
     let contribution: ConfigurationContribution = serde_json::from_value(serde_json::json!({
         "title":"Limits", "properties": {
             "count":{"type":"integerLimit","title":"Count","default":{"unlimited":false,"value":50},"minimum":1,"persistence":"beforeApply"}

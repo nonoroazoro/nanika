@@ -1,11 +1,10 @@
 use crate::NanikaPaths;
 
 #[test]
-fn paths_keep_config_and_generated_data_separate() {
-    let paths = NanikaPaths::from_roots("local-data", "cache", "synced-config");
+fn paths_keep_host_and_extension_data_separate() {
+    let paths = NanikaPaths::from_roots("local-data", "cache");
     assert_eq!(paths.app_data_root(), std::path::Path::new("local-data"));
     assert_eq!(paths.cache_root(), std::path::Path::new("cache"));
-    assert_eq!(paths.config_root(), std::path::Path::new("synced-config"));
     assert!(paths.host_database().starts_with(paths.app_data_root()));
     assert!(
         paths
@@ -17,11 +16,10 @@ fn paths_keep_config_and_generated_data_separate() {
         paths.extension_state_database("com.example.test").unwrap(),
         paths.host_database()
     );
-    assert!(paths.bootstrap_file().starts_with(paths.app_data_root()));
 }
 
 #[test]
-fn default_paths_use_the_product_name_and_separate_configuration() {
+fn default_paths_use_the_product_name() {
     let paths = NanikaPaths::discover().expect("platform paths should resolve");
 
     assert_eq!(
@@ -31,7 +29,6 @@ fn default_paths_use_the_product_name_and_separate_configuration() {
             .and_then(|name| name.to_str()),
         Some("Nanika")
     );
-    assert_eq!(paths.config_root(), paths.app_data_root().join("config"));
     assert_eq!(
         paths
             .cache_root()
@@ -47,7 +44,7 @@ fn default_paths_use_the_product_name_and_separate_configuration() {
 
 #[test]
 fn extension_roots_are_distinct_and_reject_path_injection() {
-    let paths = NanikaPaths::from_roots("data", "cache", "config");
+    let paths = NanikaPaths::from_roots("data", "cache");
     for id in [
         "com.nanika.chat",
         "com.nanika.clipboard",

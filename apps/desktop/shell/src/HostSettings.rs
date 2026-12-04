@@ -18,8 +18,7 @@ pub(crate) struct HostSettings {
 
 impl HostSettings {
     pub(crate) fn open(paths: &nanika_storage::NanikaPaths) -> Result<Self, String> {
-        let store = ConfigStore::open(paths.app_data_root(), paths.config_root())
-            .map_err(|error| error.to_string())?;
+        let store = ConfigStore::open(paths.app_data_root()).map_err(|error| error.to_string())?;
         let mut preferences = LauncherPreferences::load(&store, crate::DEFAULT_HOTKEY)?;
         if let Err(error) = parse(&preferences.launcher_shortcut) {
             tracing::warn!(%error, "invalid launcher shortcut; using default");

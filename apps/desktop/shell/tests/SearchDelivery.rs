@@ -213,8 +213,7 @@ fn preparation_completion_and_navigation_wakes_do_not_reschedule_preparation() {
             .unwrap()
             .as_nanos()
     ));
-    let paths =
-        nanika_storage::NanikaPaths::from_roots(&root, root.join("cache"), root.join("config"));
+    let paths = nanika_storage::NanikaPaths::from_roots(&root, root.join("cache"));
     let target = nanika_platform::target_triple();
     // A static on-demand command requires no child process or native desktop effect.
     let binary = std::env::current_exe().unwrap();

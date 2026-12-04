@@ -1131,7 +1131,8 @@ try
             await driver.waitUntil(
                 async () =>
                 {
-                    const label = await (await driver.$(".conversation-summary .select-trigger .selected-label")).getText();
+                    const label = await (await driver.$(".conversation-summary .select-trigger .selected-label"))
+                        .getText();
                     return label.trim() === selectedModel;
                 },
                 { timeout: 15000, timeoutMsg: "Model choice was not reflected in the composer model selector" }
@@ -1931,7 +1932,7 @@ try
         const directories = await browser.$("[role=group][aria-label=Folders]");
         await directories.waitForExist({ timeout: 10000 });
         const previousPaths = await directories.getText();
-        const configFile = Bun.file(join(state, "config/extensions/com.nanika.application/settings.jsonc"));
+        const configFile = Bun.file(join(state, "data/config/extensions/com.nanika.application/settings.jsonc"));
         const previousConfig = await configFile.exists() ? await configFile.text() : null;
         await (await directories.$(".directory-toolbar button")).click();
         await _wait(async () => _pickerOpen(), "native folder picker");
@@ -2823,7 +2824,7 @@ async function _selectLanguage(preference: "en" | "system" | "zh-Hans", locale: 
     {
         await _wait(
             async () =>
-                (await Bun.file(join(state, "config/nanika.jsonc")).text())
+                (await Bun.file(join(state, "data/config/nanika.jsonc")).text())
                     .match(/"language"\s*:\s*"([^"]+)"/u)?.[1] === preference,
             "persisted language preference"
         );
@@ -3276,7 +3277,7 @@ async function _verifyCodexReconnect(driver: Awaited<ReturnType<typeof remote>>)
         await _wait(
             async () =>
             {
-                const file = Bun.file(join(state, "config/extensions/com.nanika.chat/settings.jsonc"));
+                const file = Bun.file(join(state, "data/config/extensions/com.nanika.chat/settings.jsonc"));
                 if (!await file.exists())
                 {
                     return false;

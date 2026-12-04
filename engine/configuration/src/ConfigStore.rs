@@ -7,74 +7,34 @@ use jsonc_parser::{
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use uuid::Uuid;
 
 use crate::{
-    _ensure_supported_format, BootstrapConfig, CONFIG_FORMAT_VERSION, ConfigError, ConfigOptions,
-    backup_path, copy_atomic, load_jsonc, relative_config_path, save_atomic, save_jsonc,
-    validate_bootstrap
+    _ensure_supported_format, ConfigError, ConfigOptions, backup_path, load_jsonc,
+    relative_config_path, save_atomic, save_jsonc
 };
 
-/// Store for bootstrap metadata and the effective user configuration root.
+/// Configuration stored inside the application data directory.
 #[derive(Debug, Clone)]
 pub struct ConfigStore {
-    bootstrap_path: PathBuf,
     config_root: PathBuf,
     machine_root: PathBuf
 }
 
 impl ConfigStore {
-    /// Open the bootstrap locator, creating a valid default on first run.
-    pub fn open(
-        machine_root: impl AsRef<Path>,
-        default_config_root: impl AsRef<Path>
-    ) -> Result<Self, ConfigError> {
+    /// Open the fixed configuration directory under the application data root.
+    pub fn open(machine_root: impl AsRef<Path>) -> Result<Self, ConfigError> {
         let machine_root = machine_root.as_ref();
         if !is_normalized_absolute(machine_root) {
             return Err(ConfigError::Invalid(
                 "machine root must be a normalized absolute path".to_owned()
             ));
         }
-        fs::create_dir_all(machine_root)?;
-        let bootstrap_path = machine_root.join("bootstrap.jsonc");
-        let bootstrap_backup = backup_path(machine_root, None, &bootstrap_path)?;
-        let missing = matches!(fs::metadata(&bootstrap_path), Err(error) if error.kind() == std::io::ErrorKind::NotFound);
-        _ensure_supported_format(&bootstrap_path)?;
-        let options = ConfigOptions::load(&bootstrap_path);
-        let bootstrap = BootstrapConfig {
-            format_version: CONFIG_FORMAT_VERSION,
-            config_root: options.get_validated(
-                "configRoot",
-                default_config_root.as_ref().to_path_buf(),
-                |path: &PathBuf| {
-                    if is_normalized_absolute(path) {
-                        Ok(())
-                    } else {
-                        Err("config root must be a normalized absolute path".into())
-                    }
-                }
-            ),
-            machine_id: options.get("machineId", Uuid::new_v4())
-        };
-        validate_bootstrap(&bootstrap)?;
-        if missing {
-            save_jsonc(&bootstrap_path, &bootstrap, None)?;
-        }
-        fs::create_dir_all(&bootstrap.config_root)?;
-        if load_jsonc::<BootstrapConfig>(&bootstrap_path)
-            .is_ok_and(|stored| validate_bootstrap(&stored).is_ok())
-        {
-            copy_if_changed(&bootstrap_path, &bootstrap_backup)?;
-        }
+        let config_root = machine_root.join("config");
+        fs::create_dir_all(&config_root)?;
         Ok(Self {
-            bootstrap_path,
-            config_root: bootstrap.config_root,
+            config_root,
             machine_root: machine_root.to_path_buf()
         })
-    }
-
-    pub fn bootstrap_path(&self) -> &Path {
-        &self.bootstrap_path
     }
 
     pub fn config_root(&self) -> &Path {
@@ -99,31 +59,22 @@ impl ConfigStore {
     /// Parse a JSONC file into a typed Rust boundary.
     pub fn load<T: DeserializeOwned>(&self, path: impl AsRef<Path>) -> Result<T, ConfigError> {
         let path = path.as_ref();
-        if path != self.bootstrap_path {
-            relative_config_path(&self.config_root, path)?;
-        }
+        relative_config_path(&self.config_root, path)?;
         load_jsonc(path)
     }
 
     pub fn options(&self, path: impl AsRef<Path>) -> Result<ConfigOptions, ConfigError> {
         let path = path.as_ref();
-        if path != self.bootstrap_path {
-            relative_config_path(&self.config_root, path)?;
-        }
+        relative_config_path(&self.config_root, path)?;
         Ok(ConfigOptions::load(path))
     }
 
     /// Serialize a typed value and replace a config file with a synced temporary file.
     pub fn save<T: Serialize>(&self, path: impl AsRef<Path>, value: &T) -> Result<(), ConfigError> {
         let path = path.as_ref();
-        if path == self.bootstrap_path {
-            return Err(ConfigError::Invalid(
-                "bootstrap updates require the relocation boundary".to_owned()
-            ));
-        }
         relative_config_path(&self.config_root, path)?;
         _ensure_supported_format(path)?;
-        let backup = backup_path(&self.machine_root, Some(&self.config_root), path)?;
+        let backup = backup_path(&self.machine_root, &self.config_root, path)?;
         save_jsonc(path, value, Some(&backup))
     }
 
@@ -135,11 +86,6 @@ impl ConfigStore {
         validate: impl FnOnce(&T) -> Result<(), String>
     ) -> Result<T, ConfigError> {
         let path = path.as_ref();
-        if path == self.bootstrap_path {
-            return Err(ConfigError::Invalid(
-                "bootstrap updates require the relocation boundary".to_owned()
-            ));
-        }
         relative_config_path(&self.config_root, path)?;
 
         let existing = if path.is_file() {
@@ -166,7 +112,7 @@ impl ConfigStore {
             .map_err(|error| ConfigError::Parse(error.to_string()))?;
         validate(&typed).map_err(ConfigError::Invalid)?;
         _ensure_supported_format(path)?;
-        let backup = backup_path(&self.machine_root, Some(&self.config_root), path)?;
+        let backup = backup_path(&self.machine_root, &self.config_root, path)?;
         save_atomic(path, text.as_bytes(), Some(&backup))?;
         Ok(typed)
     }
@@ -180,11 +126,6 @@ impl ConfigStore {
         validate: impl FnOnce(&T) -> Result<(), String>
     ) -> Result<T, ConfigError> {
         let path = path.as_ref();
-        if path == self.bootstrap_path {
-            return Err(ConfigError::Invalid(
-                "bootstrap updates require the relocation boundary".to_owned()
-            ));
-        }
         relative_config_path(&self.config_root, path)?;
 
         let existing = fs::read_to_string(path)?;
@@ -209,7 +150,7 @@ impl ConfigStore {
             .map_err(|error| ConfigError::Parse(error.to_string()))?;
         validate(&typed).map_err(ConfigError::Invalid)?;
         _ensure_supported_format(path)?;
-        let backup = backup_path(&self.machine_root, Some(&self.config_root), path)?;
+        let backup = backup_path(&self.machine_root, &self.config_root, path)?;
         save_atomic(path, text.as_bytes(), Some(&backup))?;
         Ok(typed)
     }
@@ -244,11 +185,4 @@ fn is_normalized_absolute(path: &Path) -> bool {
                     | std::path::Component::Normal(_)
             )
         })
-}
-
-fn copy_if_changed(source: &Path, target: &Path) -> Result<(), ConfigError> {
-    if target.is_file() && fs::read(source)? == fs::read(target)? {
-        return Ok(());
-    }
-    copy_atomic(source, target)
 }

@@ -103,12 +103,9 @@ fn _launch(
             "locale": nanika_localization::LanguagePreference::System.resolve(languages.as_deref(), None)
         }))?
     )?;
-    let paths = nanika_storage::NanikaPaths::from_roots(
-        directory.join("data"),
-        directory.join("cache"),
-        directory.join("config")
-    );
-    let store = nanika_config::ConfigStore::open(paths.app_data_root(), paths.config_root())?;
+    let paths =
+        nanika_storage::NanikaPaths::from_roots(directory.join("data"), directory.join("cache"));
+    let store = nanika_config::ConfigStore::open(paths.app_data_root())?;
     let mut preferences = nanika_config::LauncherPreferences::load(&store, "Alt+F9")?;
     preferences.launcher_shortcut = "Alt+F9".into();
     preferences.language = nanika_localization::LanguagePreference::English;

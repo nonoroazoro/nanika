@@ -9,8 +9,6 @@ use nanika_platform::atomic_replace;
 use jsonc_parser::{ParseOptions, errors::ParseError, parse_to_serde_value};
 use serde::{Serialize, de::DeserializeOwned};
 
-#[path = "BootstrapConfig.rs"]
-mod bootstrap_config;
 #[path = "ConfigError.rs"]
 mod config_error;
 #[path = "ConfigOptions.rs"]
@@ -22,7 +20,6 @@ mod extension_configuration_file;
 #[path = "ExtensionRegistryConfig.rs"]
 mod extension_registry_config;
 
-pub use bootstrap_config::*;
 pub use config_error::*;
 pub use config_options::*;
 pub use config_store::*;
@@ -97,14 +94,10 @@ pub(crate) fn save_atomic(
 
 fn backup_path(
     machine_root: &Path,
-    config_root: Option<&Path>,
+    config_root: &Path,
     path: &Path
 ) -> Result<PathBuf, ConfigError> {
-    let relative = config_root
-        .and_then(|root| relative_config_path(root, path).ok())
-        .map(Path::to_path_buf)
-        .or_else(|| path.file_name().map(PathBuf::from))
-        .ok_or_else(|| ConfigError::Invalid("configuration path has no file name".to_owned()))?;
+    let relative = relative_config_path(config_root, path)?;
     Ok(machine_root.join("backups").join("config").join(relative))
 }
 
@@ -156,31 +149,6 @@ fn copy_atomic(source: &Path, target: &Path) -> Result<(), ConfigError> {
 
 fn parse_error(error: ParseError) -> ConfigError {
     ConfigError::Parse(error.to_string())
-}
-
-fn validate_bootstrap(config: &BootstrapConfig) -> Result<(), ConfigError> {
-    if config.format_version != CONFIG_FORMAT_VERSION {
-        return Err(ConfigError::Invalid(format!(
-            "unsupported bootstrap format version {}",
-            config.format_version
-        )));
-    }
-    if config.config_root.as_os_str().is_empty() {
-        return Err(ConfigError::Invalid("config root is empty".to_owned()));
-    }
-    if !config.config_root.is_absolute()
-        || config.config_root.components().any(|component| {
-            matches!(
-                component,
-                std::path::Component::CurDir | std::path::Component::ParentDir
-            )
-        })
-    {
-        return Err(ConfigError::Invalid(
-            "config root must be a normalized absolute path".to_owned()
-        ));
-    }
-    Ok(())
 }
 
 #[path = "ExtensionRegistryTransaction.rs"]

@@ -58,10 +58,9 @@ impl RuntimeService {
             .map(|entry| entry.manifest.id.clone())
             .collect::<Vec<_>>();
         let mut diagnostics = Vec::new();
-        let config_store =
-            ConfigStore::open(paths.app_data_root(), paths.config_root()).map_err(|error| {
-                OperationError::with_detail(Code::HostConfigurationUnavailable, error.to_string())
-            })?;
+        let config_store = ConfigStore::open(paths.app_data_root()).map_err(|error| {
+            OperationError::with_detail(Code::HostConfigurationUnavailable, error.to_string())
+        })?;
         let registry = ExtensionRegistryConfig::load(&config_store).map_err(|error| {
             OperationError::with_detail(Code::ExtensionRegistryUnavailable, error.to_string())
         })?;

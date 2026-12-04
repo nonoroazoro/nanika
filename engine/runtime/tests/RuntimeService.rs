@@ -25,14 +25,18 @@ fn startup_rejects_inventory_before_creating_user_storage() {
             detail: Some(_)
         }
     ));
-    assert!(!fixture.paths.bootstrap_file().exists());
+    assert!(!fixture.paths.app_data_root().join("config").exists());
     assert!(!fixture.paths.host_database().exists());
 }
 
 #[test]
 fn startup_preserves_unreadable_configuration_and_its_original_cause() {
     let fixture = Fixture::new();
-    std::fs::write(fixture.paths.config_root(), b"existing user file").unwrap();
+    std::fs::write(
+        fixture.paths.app_data_root().join("config"),
+        b"existing user file"
+    )
+    .unwrap();
     let error = RuntimeService::start(&fixture.paths, &[], fixture.paths.app_data_root())
         .err()
         .unwrap();
@@ -44,7 +48,7 @@ fn startup_preserves_unreadable_configuration_and_its_original_cause() {
         }
     ));
     assert_eq!(
-        std::fs::read(fixture.paths.config_root()).unwrap(),
+        std::fs::read(fixture.paths.app_data_root().join("config")).unwrap(),
         b"existing user file"
     );
 }
@@ -370,7 +374,7 @@ impl Fixture {
             std::fs::create_dir_all(root.join("extension-data").join(id)).unwrap();
         }
         Self {
-            paths: NanikaPaths::from_roots(&root, root.join("cache"), root.join("config")),
+            paths: NanikaPaths::from_roots(&root, root.join("cache")),
             binary,
             manifests: manifests.into()
         }
@@ -1287,11 +1291,7 @@ fn installed_extensions_share_disablement_configuration_and_reenable_contracts()
                     .unwrap();
                 fixture.manifests.clear();
             }
-            let store = nanika_config::ConfigStore::open(
-                fixture.paths.app_data_root(),
-                fixture.paths.config_root()
-            )
-            .unwrap();
+            let store = nanika_config::ConfigStore::open(fixture.paths.app_data_root()).unwrap();
             let mut registry = nanika_config::ExtensionRegistryTransaction::begin(&store).unwrap();
             registry.set_enabled(id, false);
             registry.save().unwrap();
@@ -1396,11 +1396,7 @@ fn installed_extensions_share_disablement_configuration_and_reenable_contracts()
 #[test]
 fn malformed_configuration_keeps_extensions_running_and_is_saved_only_after_editing() {
     let fixture = Fixture::new();
-    let store = nanika_config::ConfigStore::open(
-        fixture.paths.app_data_root(),
-        fixture.paths.config_root()
-    )
-    .unwrap();
+    let store = nanika_config::ConfigStore::open(fixture.paths.app_data_root()).unwrap();
     let path = store.extension_configuration_file(HEALTHY);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, "{ malformed").unwrap();
@@ -1789,12 +1785,9 @@ fn lifecycle_and_configuration_share_admission_until_after_apply_persistence_fin
         .unwrap();
     let configured: serde_json::Value = serde_json::from_slice(
         &std::fs::read(
-            fixture
-                .paths
-                .config_root()
-                .join("extensions")
-                .join(HEALTHY)
-                .join("settings.jsonc")
+            nanika_config::ConfigStore::open(fixture.paths.app_data_root())
+                .unwrap()
+                .extension_configuration_file(HEALTHY)
         )
         .unwrap()
     )
@@ -1810,7 +1803,9 @@ fn failed_registry_persistence_keeps_live_instance_and_failed_cleanup_remains_vi
     let generation = runtime.begin_query("ready").unwrap();
     wait_until(|| has_result(&runtime, generation, HEALTHY));
     let instance = runtime.instance_id(HEALTHY).unwrap();
-    let registry = fixture.paths.config_root().join("extensions.jsonc");
+    let registry = nanika_config::ConfigStore::open(fixture.paths.app_data_root())
+        .unwrap()
+        .extensions_file();
     std::fs::create_dir(&registry).unwrap();
     assert!(
         runtime

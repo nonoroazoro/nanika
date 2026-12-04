@@ -3,7 +3,7 @@ use nanika_config::ConfigStore;
 #[test]
 fn options_resolve_independently_without_writing() {
     let root = std::env::temp_dir().join(format!("nanika-options-{}", uuid::Uuid::new_v4()));
-    let store = ConfigStore::open(root.join("machine"), root.join("config")).unwrap();
+    let store = ConfigStore::open(root.join("machine")).unwrap();
     let path = store.config_file();
     let text = r#"{"formatVersion":1,"valid":false,"wrongType":"false","outOfRange":-1}"#;
     std::fs::write(&path, text).unwrap();

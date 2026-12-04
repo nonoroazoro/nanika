@@ -47,8 +47,8 @@ fn authoring_manifest_reader_reuses_admission_and_rejects_empty_or_oversized_fil
 fn host_inventory_reserves_identity_before_install_and_during_resolution() {
     let root = temporary_root("host-inventory");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"), root.join("config"));
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).unwrap();
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).unwrap();
     let package = root.join("example.nanika");
     create_package(&package, false);
     let reserved = vec!["com.example.extension".to_owned()];
@@ -70,12 +70,8 @@ fn host_inventory_reserves_identity_before_install_and_during_resolution() {
 fn package_install_enablement_resolution_and_removal_round_trip() {
     let root = temporary_root("round-trip");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("example.nanika");
     create_package(&package, false);
 
@@ -129,11 +125,7 @@ fn package_install_enablement_resolution_and_removal_round_trip() {
 fn resolution_error_preserves_safe_extension_context() {
     let root = temporary_root("resolution-error-context");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
     let extension = StoredExtension {
         extension_id: "com.example.missing".to_owned(),
         kind: ExtensionKind::External,
@@ -159,12 +151,8 @@ fn resolution_error_preserves_safe_extension_context() {
 fn manifest_rejects_obsolete_acp_protocol() {
     let root = temporary_root("acp-runtime");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("acp.nanika");
     create_package_definition_with_runtime(
         &package,
@@ -199,12 +187,8 @@ fn manifest_rejects_obsolete_acp_protocol() {
 fn manifest_preserves_nanika_protocol_version() {
     let root = temporary_root("nanika-runtime");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("nanika.nanika");
     create_package_definition_with_runtime(
         &package,
@@ -235,12 +219,8 @@ fn manifest_preserves_nanika_protocol_version() {
 fn manifest_preserves_valid_command_contributions() {
     let root = temporary_root("command-contributions");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("commands.nanika");
     create_package_definition_with_runtime_and_contributions(
         &package,
@@ -278,12 +258,8 @@ fn manifest_preserves_valid_command_contributions() {
 fn manifest_preserves_valid_view_contributions() {
     let root = temporary_root("view-contributions");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("views.nanika");
     create_package_definition_with_runtime_and_contributions(
         &package,
@@ -319,12 +295,8 @@ fn manifest_preserves_valid_view_contributions() {
 fn manifest_preserves_valid_configuration_contributions() {
     let root = temporary_root("configuration-contributions");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("configuration.nanika");
     create_package_definition_with_runtime_and_contributions(
         &package,
@@ -365,12 +337,8 @@ fn manifest_preserves_valid_configuration_contributions() {
 fn manifest_rejects_configuration_defaults_outside_the_declared_schema() {
     let root = temporary_root("invalid-configuration-default");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("configuration.nanika");
     create_package_definition_with_runtime_and_contributions(
         &package,
@@ -411,12 +379,8 @@ fn manifest_rejects_configuration_defaults_outside_the_declared_schema() {
 fn manifest_rejects_acp_command_contributions() {
     let root = temporary_root("acp-command-contributions");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("acp-commands.nanika");
     create_package_definition_with_runtime_and_contributions(
         &package,
@@ -493,12 +457,8 @@ fn manifest_rejects_ids_shared_by_commands_and_views() {
 fn manifest_requires_runtime_protocol() {
     let root = temporary_root("missing-runtime");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("missing-runtime.nanika");
     create_package_definition_with_runtime(&package, false, &[], "1.2.3", false, false, 1, None);
 
@@ -513,12 +473,8 @@ fn manifest_requires_runtime_protocol() {
 fn manifest_rejects_unsupported_acp_protocol_version() {
     let root = temporary_root("unsupported-acp-runtime");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("acp.nanika");
     create_package_definition_with_runtime(
         &package,
@@ -549,12 +505,8 @@ fn manifest_rejects_unsupported_acp_protocol_version() {
 fn unsupported_manifest_version_is_rejected() {
     let root = temporary_root("unsupported-manifest");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("unsupported.nanika");
     create_package_definition_with_runtime(
         &package,
@@ -581,12 +533,8 @@ fn unsupported_manifest_version_is_rejected() {
 fn package_rejects_path_traversal() {
     let root = temporary_root("traversal");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("traversal.nanika");
     create_package(&package, true);
 
@@ -599,12 +547,8 @@ fn package_rejects_path_traversal() {
 fn enablement_rejects_unknown_extensions_without_changing_config() {
     let root = temporary_root("unknown-enablement");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
 
     let error = set_extension_enabled("com.example.missing", false, &paths, &store)
         .expect_err("unknown extension should fail");
@@ -623,12 +567,8 @@ fn enablement_rejects_unknown_extensions_without_changing_config() {
 fn same_version_update_repairs_content_and_preserves_disablement() {
     let root = temporary_root("repair-disabled");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("example.nanika");
     create_package(&package, false);
     let installed = install_package(&package, &paths, &store, &[]).expect("install package");
@@ -656,12 +596,8 @@ fn same_version_update_repairs_content_and_preserves_disablement() {
 fn removal_preflights_registry_before_mutating_artifacts_or_storage() {
     let root = temporary_root("remove-preflight");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("example.nanika");
     create_package(&package, false);
     let installed = install_package(&package, &paths, &store, &[]).expect("install package");
@@ -684,12 +620,8 @@ fn removal_preflights_registry_before_mutating_artifacts_or_storage() {
 fn unresolved_manifest_dependencies_are_rejected_explicitly() {
     let root = temporary_root("dependencies");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("dependency.nanika");
     create_package_with_dependencies(&package, false, &["com.example.required"]);
 
@@ -703,12 +635,8 @@ fn unresolved_manifest_dependencies_are_rejected_explicitly() {
 fn install_and_update_enforce_existence_and_version_direction() {
     let root = temporary_root("operation-semantics");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("example.nanika");
     create_package_definition(&package, false, &[], "1.2.3", false, false);
 
@@ -732,12 +660,8 @@ fn install_and_update_enforce_existence_and_version_direction() {
 fn manifest_rejects_unknown_fields() {
     let root = temporary_root("unknown-manifest-field");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("unknown.nanika");
     create_package_definition(&package, false, &[], "1.2.3", true, false);
 
@@ -752,12 +676,8 @@ fn manifest_rejects_unknown_fields() {
 fn package_rejects_unicode_filesystem_collisions() {
     let root = temporary_root("unicode-collision");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("collision.nanika");
     create_package_definition(&package, false, &[], "1.2.3", false, true);
 
@@ -770,12 +690,8 @@ fn package_rejects_unicode_filesystem_collisions() {
 fn interrupted_same_version_replacement_fails_without_mutation() {
     let root = temporary_root("replacement-recovery");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("example.nanika");
     create_package(&package, false);
     install_package(&package, &paths, &store, &[]).expect("install package");
@@ -826,12 +742,8 @@ fn interrupted_same_version_replacement_fails_without_mutation() {
 fn interrupted_removal_fails_without_mutation() {
     let root = temporary_root("removal-recovery");
     cleanup(&root);
-    let paths = NanikaPaths::from_roots(
-        root.join("data"),
-        root.join("cache"),
-        root.join("config-default")
-    );
-    let store = ConfigStore::open(paths.app_data_root(), paths.config_root()).expect("store");
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
     let package = root.join("example.nanika");
     create_package(&package, false);
     install_package(&package, &paths, &store, &[]).expect("install package");

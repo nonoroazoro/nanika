@@ -46,10 +46,8 @@ fn runtime_foundation_startup_benchmark(criterion: &mut Criterion) {
             for _ in 0..iterations {
                 let root = temporary_root();
                 let machine_root = root.join("machine");
-                let config_root = root.join("config");
                 let start = Instant::now();
-                let store = ConfigStore::open(&machine_root, &config_root)
-                    .expect("configuration should open");
+                let store = ConfigStore::open(&machine_root).expect("configuration should open");
                 let (storage, state) = SearchStorageWorker::spawn(
                     root.join("data").join("databases").join("nanika.db")
                 )
