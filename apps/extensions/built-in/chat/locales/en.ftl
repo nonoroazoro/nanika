@@ -1,0 +1,142 @@
+extension-name = Chat
+history-read-failed = Could not read native history
+history-retry = Retry this page
+provider-command = Detected command
+provider-version = CLI version
+provider-status = Detection status
+context-sign-in-required = Sign in through your agent CLI, then refresh account information.
+context-codex-sign-in-required = Sign in with codex login in Terminal, then refresh account information.
+model-title = Model
+action-open-conversation = Open conversation
+provider-codex-detected = CLI { $version } detected. Open to start or continue a conversation.
+conversation-send = Send
+conversation-stop = Stop
+conversation-placeholder = Ask { $provider }
+conversation-working = Codex is working. You can hide the launcher and return later.
+conversation-connecting = Connecting to { $provider }…
+error-conversation-provider-unavailable = The selected CLI is unavailable. Check agents again.
+error-conversation-text-unavailable = This message revision is no longer available. Refresh the conversation.
+setting-directory = Conversation folder
+setting-directory-description = Optionally set a project folder for new conversations. You can also use a temporary working folder when starting Codex. Restored conversations keep their original folder.
+setting-enabled = Enable agent
+setting-executable = Executable path
+setting-executable-description = Leave empty for automatic discovery. An explicit path is used without falling back to another installation.
+error-unsupported-protocol = Chat does not support this extension protocol.
+error-already-initialized = Chat is already initialized.
+error-not-initialized = Chat has not been initialized.
+error-invalid-configuration = Chat settings are invalid. Enter an absolute executable path or leave it empty.
+error-unsupported-message = This Chat operation is unavailable.
+chat-subtitle = Conversations through your installed agent CLIs
+provider-search = Search agents
+provider-empty = No matching agent
+provider-empty-description = Search by agent name.
+provider-none = No agents found
+provider-none-description = Install a supported CLI, or configure its location in Chat settings.
+action-open-settings = Open Chat settings
+setup-directory-title = Start a conversation
+setup-directory-description = Start a new conversation, or open one from history.
+setup-directory-status = Start a new conversation or open history.
+provider-scanning = Checking installation…
+provider-not-checked = Installation has not been checked.
+provider-disabled = Disabled in settings
+provider-not-installed = CLI not found in the searched locations
+provider-invalid-override = The configured executable is unavailable. Check its path in settings.
+provider-discovery-failed = Installation could not be checked. Try again.
+provider-timeout = CLI check timed out. Try again or check its installation.
+provider-wrong-executable = The selected executable identifies a different product.
+provider-invalid-version = CLI version could not be read.
+provider-detected = CLI { $version } detected. Session connection is not available yet.
+error-invalid-view-event = This agent view action is no longer available.
+keyword-conversation = Conversation
+conversation-rename = Rename
+conversation-rename-placeholder = Conversation title
+conversation-new = New conversation
+history-title = Conversation history
+history-load = Resume conversation
+history-search = Search conversations
+history-loading = Loading conversations…
+history-empty = No conversations yet. Start a conversation to see it here.
+history-no-matches = No matching conversations on this page.
+tool-pending = Pending
+tool-running = Running
+tool-completed = Completed
+tool-failed = Failed
+
+conversation-retry-state = Retry session selection
+
+tool-interrupted = Interrupted
+
+mode-title = Execution mode
+mode-search = Search execution modes
+mode-current = Current mode
+mode-next-selected = Selected for the next message
+mode-select = Use this mode
+mode-unavailable = No native execution modes are available.
+mode-read-only = Read-only
+mode-workspace = Workspace writable
+mode-full-access = Full access
+mode-custom = CLI configuration
+mode-read-only-description = Read files; request approval for actions outside the sandbox.
+mode-workspace-description = Write in the workspace and configured writable locations; request approval for broader access.
+mode-full-access-description = No filesystem or network sandbox. Commands run without approval.
+mode-custom-description = The current native policy, including custom restrictions.
+
+context-directory = Working directory
+context-model = Model
+context-account = Account
+context-sandbox = File access
+context-approval = Approval
+context-reviewer = Reviewer
+context-network = Network
+context-writable-roots = Writable locations
+policy-read-only = Read-only
+policy-workspace = Workspace and configured writable locations
+policy-full-access = Full access, no sandbox
+policy-external = Managed by an external sandbox
+policy-approval-untrusted = Ask except for trusted commands
+policy-approval-request = Ask when Codex requests broader access
+policy-approval-never = Do not ask for approval
+policy-approval-custom = Custom CLI approval rules
+context-unknown = Unknown
+context-loading = Loading…
+conversation-recover = Reconnect conversation
+
+provider-loading = Loading agents
+
+action-switch-provider = Switch agent
+error-chat-state-unavailable = Could not read saved Chat state. Reopen Chat to try again.
+conversation-restoring = Restoring your conversation…
+
+permission-command = Codex requests command approval
+permission-file = Codex requests file change approval
+permission-access = Codex requests additional access
+permission-allow-once = Allow once
+permission-command-session = Allow future requests in this session
+permission-file-session = Allow file changes for this session
+permission-access-session = Grant requested access for this session
+permission-decline = Decline and continue
+permission-cancel = Cancel the turn
+permission-access-turn = Grant requested access for this turn
+permission-access-decline = Do not grant additional access
+permission-save-command = Allow and save command rule
+permission-save-network = Save network rule: { $rule }
+
+conversation-error = Error
+
+conversation-thread-in-use = This Codex conversation is already open in another window or terminal. Close it there, then retry here, or start a new conversation.
+
+history-searching = Searching conversations…
+
+context-provider = Agent
+context-conversation-id = Conversation ID
+
+conversation-activity-ran = Ran { $detail }
+conversation-activity-explored = Explored { $detail }
+conversation-activity-searched = Searched { $detail }
+conversation-activity-opened = Opened { $detail }
+conversation-activity-edited = Edited { $detail }
+conversation-activity-used = Used { $detail }
+conversation-activity-image = Generated an image
+conversation-activity-compacted = Compacted context
+
+action-open-history = Open conversation history

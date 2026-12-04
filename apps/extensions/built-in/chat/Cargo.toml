@@ -1,0 +1,49 @@
+[package]
+name = "nanika-extension-chat"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+autotests = false
+
+[dependencies]
+base64 = "0.22.1"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+async-process.workspace = true
+async-io = "2.6.0"
+futures-lite = "2.6.1"
+futures-channel = "0.3.34"
+directories.workspace = true
+nanika-platform = { path = "../../../../engine/platform" }
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+nanika-protocol = { path = "../../../../engine/extension-protocol" }
+
+[dev-dependencies]
+nanika-host = { path = "../../../../engine/runtime" }
+nanika-extension-package = { path = "../../../../engine/extension-management" }
+
+[[test]]
+name = "ChatConfig"
+path = "tests/ChatConfig.rs"
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[lints]
+workspace = true
+
+[[test]]
+name = "ProviderDiscovery"
+path = "tests/ProviderDiscovery.rs"
+
+[[test]]
+name = "provider_command"
+path = "tests/provider_command.rs"
+
+[[test]]
+name = "SessionState"
+path = "tests/SessionState.rs"

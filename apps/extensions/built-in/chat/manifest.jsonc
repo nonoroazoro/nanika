@@ -1,0 +1,276 @@
+{
+  "format": "nanika-extension",
+  "manifestVersion": 1,
+  "id": "com.nanika.chat",
+  "name": {
+    "message": "extension-name"
+  },
+  "localization": {
+    "defaultLocale": "en",
+    "resources": {
+      "en": [
+        "locales/en.ftl"
+      ],
+      "zh-Hans": [
+        "locales/zh-Hans.ftl"
+      ]
+    }
+  },
+  "icon": "assets/icon.png",
+  "version": "0.1.0",
+  "hostApi": "^0.1",
+  "activation": "onDemand",
+  "preferredWindowSize": "expanded",
+  "targets": {
+    "x86_64-pc-windows-msvc": {
+      "entrypoint": "bin/x86_64-pc-windows-msvc/nanika-extension-chat.exe"
+    },
+    "aarch64-apple-darwin": {
+      "entrypoint": "bin/aarch64-apple-darwin/nanika-extension-chat"
+    },
+    "x86_64-apple-darwin": {
+      "entrypoint": "bin/x86_64-apple-darwin/nanika-extension-chat"
+    }
+  },
+  "runtime": {
+    "protocol": "nanika",
+    "protocolVersion": 1
+  },
+  "permissions": ["state.read", "state.write"],
+  "state": {
+    "maxBytes": 16384,
+    "schema": {
+      "type": "object",
+      "properties": {
+        "preferredProvider": { "type": "string", "maxLength": 16 },
+        "selectedSession": {
+          "type": "object",
+          "properties": {
+            "executable": {
+              "type": "string",
+              "maxLength": 4096
+            },
+            "provider": { "type": "string", "maxLength": 16 },
+            "dataRoot": {
+              "type": "string",
+              "maxLength": 4096
+            },
+            "session": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "directory": {
+                  "type": "string",
+                  "maxLength": 4096
+                }
+              },
+              "required": [
+                "sessionId",
+                "directory"
+              ]
+            }
+          },
+          "required": [
+            "provider",
+            "executable",
+            "dataRoot",
+            "session"
+          ]
+        }
+      }
+    }
+  },
+  "contributes": {
+    "views": [{
+      "id": "chat",
+      "title": { "message": "extension-name" },
+      "description": { "message": "chat-subtitle" },
+      "icon": "assets/icon.png",
+      "keywords": [{ "message": "keyword-conversation" }, "Codex", "Claude", "Grok", "OpenCode", "Cursor"],
+      "category": { "message": "extension-name" }
+    }],
+    "configuration": {
+      "title": {
+        "message": "extension-name"
+      },
+      "properties": {
+        "chat.directory": {
+          "type": "array",
+          "title": {
+            "message": "setting-directory"
+          },
+          "description": {
+            "message": "setting-directory-description"
+          },
+          "persistence": "afterApply",
+          "default": [],
+          "order": 0,
+          "maxItems": 1,
+          "items": {
+            "type": "string",
+            "format": "directory",
+            "maxLength": 4096
+          }
+        },
+        "chat.codex.enabled": {
+          "type": "boolean",
+          "title": {
+            "message": "setting-enabled"
+          },
+          "group": {
+            "id": "codex",
+            "title": "Codex"
+          },
+          "persistence": "afterApply",
+          "default": true,
+          "order": 10
+        },
+        "chat.codex.executable": {
+          "type": "string",
+          "title": {
+            "message": "setting-executable"
+          },
+          "description": {
+            "message": "setting-executable-description"
+          },
+          "group": {
+            "id": "codex",
+            "title": "Codex"
+          },
+          "persistence": "afterApply",
+          "default": "",
+          "maxLength": 4096,
+          "order": 11,
+          "format": "path"
+        },
+        "chat.claude.enabled": {
+          "type": "boolean",
+          "title": {
+            "message": "setting-enabled"
+          },
+          "group": {
+            "id": "claude",
+            "title": "Claude Code"
+          },
+          "persistence": "afterApply",
+          "default": true,
+          "order": 20
+        },
+        "chat.claude.executable": {
+          "type": "string",
+          "title": {
+            "message": "setting-executable"
+          },
+          "description": {
+            "message": "setting-executable-description"
+          },
+          "group": {
+            "id": "claude",
+            "title": "Claude Code"
+          },
+          "persistence": "afterApply",
+          "default": "",
+          "maxLength": 4096,
+          "order": 21,
+          "format": "path"
+        },
+        "chat.grok.enabled": {
+          "type": "boolean",
+          "title": {
+            "message": "setting-enabled"
+          },
+          "group": {
+            "id": "grok",
+            "title": "Grok Build"
+          },
+          "persistence": "afterApply",
+          "default": true,
+          "order": 30
+        },
+        "chat.grok.executable": {
+          "type": "string",
+          "title": {
+            "message": "setting-executable"
+          },
+          "description": {
+            "message": "setting-executable-description"
+          },
+          "group": {
+            "id": "grok",
+            "title": "Grok Build"
+          },
+          "persistence": "afterApply",
+          "default": "",
+          "maxLength": 4096,
+          "order": 31,
+          "format": "path"
+        },
+        "chat.opencode.enabled": {
+          "type": "boolean",
+          "title": {
+            "message": "setting-enabled"
+          },
+          "group": {
+            "id": "opencode",
+            "title": "OpenCode"
+          },
+          "persistence": "afterApply",
+          "default": true,
+          "order": 40
+        },
+        "chat.opencode.executable": {
+          "type": "string",
+          "title": {
+            "message": "setting-executable"
+          },
+          "description": {
+            "message": "setting-executable-description"
+          },
+          "group": {
+            "id": "opencode",
+            "title": "OpenCode"
+          },
+          "persistence": "afterApply",
+          "default": "",
+          "maxLength": 4096,
+          "order": 41,
+          "format": "path"
+        },
+        "chat.cursor.enabled": {
+          "type": "boolean",
+          "title": {
+            "message": "setting-enabled"
+          },
+          "group": {
+            "id": "cursor",
+            "title": "Cursor"
+          },
+          "persistence": "afterApply",
+          "default": true,
+          "order": 50
+        },
+        "chat.cursor.executable": {
+          "type": "string",
+          "title": {
+            "message": "setting-executable"
+          },
+          "description": {
+            "message": "setting-executable-description"
+          },
+          "group": {
+            "id": "cursor",
+            "title": "Cursor"
+          },
+          "persistence": "afterApply",
+          "default": "",
+          "maxLength": 4096,
+          "order": 51,
+          "format": "path"
+        }
+      }
+    }
+  }
+}

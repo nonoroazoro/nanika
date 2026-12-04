@@ -1,0 +1,142 @@
+extension-name = 对话
+history-read-failed = 无法读取原生历史记录
+history-retry = 重试此页
+provider-command = 检测到的命令
+provider-version = CLI 版本
+provider-status = 检测状态
+context-sign-in-required = 请先通过对应的 Agent CLI 登录，然后刷新账号信息。
+context-codex-sign-in-required = 请在终端运行 codex login 登录，然后刷新账号信息。
+model-title = 模型
+action-open-conversation = 打开对话
+provider-codex-detected = 已发现 CLI { $version }，打开以开始或继续对话。
+conversation-send = 发送
+conversation-stop = 停止
+conversation-placeholder = 向 { $provider } 提问
+conversation-working = Codex 正在运行，可以隐藏 launcher，稍后回来查看。
+conversation-connecting = 正在连接 { $provider }…
+error-conversation-provider-unavailable = 所选 CLI 不可用，请重新检测 Agent。
+error-conversation-text-unavailable = 此消息版本已失效，请刷新对话。
+setting-directory = 对话工作目录
+setting-directory-description = 可为新会话指定项目目录，也可以在进入 Codex 时使用临时工作目录。恢复历史会话时沿用原目录。
+setting-enabled = 启用 Agent
+setting-executable = 可执行文件路径
+setting-executable-description = 留空以自动查找。指定路径后，不会回退到其他安装位置。
+error-unsupported-protocol = 对话不支持此扩展协议。
+error-already-initialized = 对话已初始化。
+error-not-initialized = 对话尚未初始化。
+error-invalid-configuration = 对话设置无效。请输入可执行文件的绝对路径，或留空。
+error-unsupported-message = 此对话操作不可用。
+chat-subtitle = 通过已安装的 Agent CLI 对话
+provider-search = 搜索 Agent
+provider-empty = 没有匹配的 Agent
+provider-empty-description = 按 Agent 名称搜索。
+provider-none = 未找到 Agent
+provider-none-description = 安装支持的 CLI，或前往 Chat 设置配置安装位置。
+action-open-settings = 打开 Chat 设置
+setup-directory-title = 开始对话
+setup-directory-description = 新建对话，或打开历史对话继续。
+setup-directory-status = 新建对话，或打开历史对话。
+provider-scanning = 正在检测安装…
+provider-not-checked = 尚未检测安装。
+provider-disabled = 已在设置中禁用
+provider-not-installed = 在已搜索的位置中未找到 CLI
+provider-invalid-override = 配置的可执行文件不可用，请检查设置中的路径。
+provider-discovery-failed = 无法检测安装，请重试。
+provider-timeout = CLI 检测超时，请重试或检查安装。
+provider-wrong-executable = 所选可执行文件属于其他产品。
+provider-invalid-version = 无法读取 CLI 版本。
+provider-detected = 已检测到 CLI { $version }，会话连接尚未开放。
+error-invalid-view-event = 此 Agent 视图操作已不可用。
+keyword-conversation = 对话 聊天
+conversation-rename = 重命名
+conversation-rename-placeholder = 对话标题
+conversation-new = 新建对话
+history-title = 历史对话
+history-load = 恢复对话
+history-search = 搜索历史会话
+history-loading = 正在加载对话…
+history-empty = 暂无历史对话。开始聊天后，对话会显示在这里。
+history-no-matches = 当前页没有匹配的对话。
+tool-pending = 等待执行
+tool-running = 执行中
+tool-completed = 已完成
+tool-failed = 失败
+
+conversation-retry-state = 重试会话选择
+
+tool-interrupted = 已中断
+
+mode-title = 执行权限模式
+mode-search = 搜索执行权限模式
+mode-current = 当前模式
+mode-select = 使用此模式
+mode-unavailable = 当前没有可用的原生执行权限模式。
+
+context-directory = 工作目录
+context-model = 模型
+context-account = 账号
+context-sandbox = 文件访问
+mode-next-selected = 下一条消息使用
+mode-read-only = 只读
+mode-workspace = 工作目录可写
+mode-full-access = 完全访问
+mode-custom = CLI 配置
+mode-read-only-description = 读取文件，超出沙箱的操作需要请求审批。
+mode-workspace-description = 可写入工作目录及配置的可写入位置，更大范围的访问需要请求审批。
+mode-full-access-description = 无文件或网络沙箱限制，执行命令不请求审批。
+mode-custom-description = 当前 CLI 原生策略，包含自定义限制。
+context-approval = 审批策略
+context-reviewer = 审批方
+context-network = 网络
+context-writable-roots = 可写入位置
+policy-read-only = 只读
+policy-workspace = 工作目录及配置的可写入位置
+policy-full-access = 完全访问，无沙箱限制
+policy-external = 由外部沙箱管理
+policy-approval-untrusted = 除可信命令外均询问
+policy-approval-request = Codex 请求更大权限时询问
+policy-approval-never = 不请求审批
+policy-approval-custom = CLI 自定义审批规则
+context-unknown = 未知
+context-loading = 加载中…
+conversation-recover = 重新连接会话
+
+provider-loading = 正在加载 Agent
+
+action-switch-provider = 切换 Agent
+error-chat-state-unavailable = 无法读取 Chat 保存的状态，请重新打开 Chat 重试。
+conversation-restoring = 正在恢复会话…
+
+permission-command = Codex 请求执行命令
+permission-file = Codex 请求修改文件
+permission-access = Codex 请求额外权限
+permission-allow-once = 仅允许此次
+permission-command-session = 允许本会话中的后续请求
+permission-file-session = 允许本会话中的文件修改
+permission-access-session = 为本会话授予所请求的权限
+permission-decline = 拒绝并继续
+permission-cancel = 取消本轮任务
+permission-access-turn = 仅为本轮任务授予所请求的权限
+permission-access-decline = 不授予额外权限
+permission-save-command = 允许并保存命令规则
+permission-save-network = 保存网络规则：{ $rule }
+
+conversation-error = 错误
+
+conversation-thread-in-use = 这个 Codex 会话正在其他窗口或终端中使用。请先关闭那里的会话，再回来重试；也可以新建对话继续。
+
+history-searching = 正在搜索对话…
+
+context-provider = Agent
+context-conversation-id = 会话 ID
+
+conversation-activity-ran = 运行 { $detail }
+conversation-activity-explored = 查阅 { $detail }
+conversation-activity-searched = 搜索 { $detail }
+conversation-activity-opened = 打开 { $detail }
+conversation-activity-edited = 编辑 { $detail }
+conversation-activity-used = 调用 { $detail }
+conversation-activity-image = 生成图片
+conversation-activity-compacted = 压缩上下文
+
+action-open-history = 打开历史对话

@@ -9,6 +9,7 @@ members = [
     "apps/extensions/built-in",
     "apps/extensions/built-in/application",
     "apps/extensions/built-in/calculator",
+    "apps/extensions/built-in/chat",
     "apps/extensions/built-in/clipboard",
     "apps/extensions/built-in/script",
     "apps/extensions/built-in/system",
@@ -76,18 +77,15 @@ objc2-core-graphics = { version = "0.3.2", default-features = false }
 objc2-foundation = { version = "0.3.2", default-features = false }
 objc2-image-io = { version = "0.3.2", default-features = false }
 objc2-quick-look-thumbnailing = { version = "0.3.2", default-features = false }
-agent-client-protocol = { version = "3.3.0", default-features = false }
 async-channel = "2.5.0"
-async-io = "2.6.0"
 async-process = "2.5.0"
-futures = { version = "0.3.34", default-features = false, features = ["async-await", "std"] }
-futures-lite = "2.6.1"
 rustix = { version = "1.1.5", default-features = false, features = ["process"] }
 sys-locale = "0.3.2"
 sysinfo = { version = "0.39.6", default-features = false, features = ["system"] }
 tauri = { version = "=2.12.3", default-features = false }
 tauri-build = { version = "=2.7.2", default-features = false }
 tauri-plugin-global-shortcut = "=2.4.1"
+tauri-plugin-opener = { version = "=2.7.3", default-features = false }
 tauri-plugin-dialog = { version = "=2.8.2", default-features = false }
 
 [workspace.lints.rust]
