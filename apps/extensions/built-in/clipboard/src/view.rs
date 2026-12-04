@@ -49,6 +49,9 @@ pub(crate) fn clipboard_view(
                 },
                 []
             ),
+            has_more: false,
+            empty_loading: None,
+            empty_configuration: None,
             layout: ListLayout::Split,
             sections,
             collection_id,
@@ -144,10 +147,12 @@ fn detail_view(
         },
         metadata: vec![
             ViewMetadata {
+                copyable: None,
                 title: nanika_protocol::message("metadata-content-type", []),
                 value: nanika_protocol::message(content_type(entry), []).into()
             },
             ViewMetadata {
+                copyable: None,
                 title: nanika_protocol::message("metadata-size", []),
                 value: nanika_protocol::ViewMetadataValue::Bytes {
                     bytes: entry.byte_size
@@ -175,6 +180,7 @@ fn copy_action() -> Action {
 
 fn filter_option(value: &str, title: &str) -> ViewFilterOption {
     ViewFilterOption {
+        group: None,
         value: value.to_owned(),
         title: nanika_protocol::message(title, [])
     }

@@ -7,10 +7,9 @@ use nanika_extension_package::ExtensionContributions;
 use nanika_search::SearchHandle;
 
 use crate::{
-    ExtensionInvocation, ExtensionInvocationOutcome, ExtensionInvocationOutput, ExtensionNotifier,
-    ExtensionSearchWorker, ExtensionSearchWorkerContext, ExtensionViewRequest,
-    ExtensionViewRequestKind, HostServiceHandler, OperationError, RuntimeViewCompletion,
-    RuntimeViewInvalidation
+    ExtensionInvocation, ExtensionInvocationOutcome, ExtensionNotifier, ExtensionSearchWorker,
+    ExtensionSearchWorkerContext, ExtensionViewRequest, ExtensionViewRequestKind,
+    HostServiceHandler, OperationError, RuntimeViewCompletion, RuntimeViewInvalidation
 };
 
 /// Dynamic collection of instance-bound workers queried by one host generation.
@@ -18,7 +17,6 @@ pub struct ExtensionSearchCoordinator {
     closing: std::sync::atomic::AtomicBool,
     _registration: Arc<crate::ExtensionOperationGate>,
     workers: RwLock<Vec<Arc<ExtensionSearchWorker>>>,
-    _invocation_output: Arc<Mutex<crate::ExtensionInvocationOutputState>>,
     next_invocation_id: AtomicU64,
     next_view_request_id: AtomicU64,
     next_refresh_id: AtomicU64,
@@ -33,9 +31,6 @@ impl ExtensionSearchCoordinator {
             closing: std::sync::atomic::AtomicBool::new(false),
             _registration: Arc::new(crate::ExtensionOperationGate::default()),
             workers: RwLock::new(Vec::new()),
-            _invocation_output: Arc::new(Mutex::new(
-                crate::ExtensionInvocationOutputState::default()
-            )),
             next_invocation_id: AtomicU64::new(1),
             next_view_request_id: AtomicU64::new(1),
             next_refresh_id: AtomicU64::new(1),
@@ -91,7 +86,6 @@ impl ExtensionSearchCoordinator {
             contributions,
             configuration,
             ExtensionSearchWorkerContext {
-                invocation_output: Arc::clone(&self._invocation_output),
                 notifier: Arc::clone(&self.notifier),
                 host_services: self
                     .host_services
@@ -243,8 +237,7 @@ impl ExtensionSearchCoordinator {
         instance_id: u64,
         generation: u64,
         entry_id: impl Into<String>,
-        action_id: impl Into<String>,
-        query_context: impl Into<String>
+        action_id: impl Into<String>
     ) -> Result<Receiver<Result<ExtensionInvocationOutcome, crate::OperationError>>, OperationError>
     {
         let worker = self
@@ -262,7 +255,6 @@ impl ExtensionSearchCoordinator {
             generation,
             entry_id: entry_id.into(),
             action_id: action_id.into(),
-            query_context: query_context.into(),
             response
         };
         worker.invoke(invocation)?;
@@ -290,8 +282,8 @@ impl ExtensionSearchCoordinator {
         instance_id: u64,
         generation: u64,
         view_id: String,
-        read: nanika_protocol::TextRead
-    ) -> Result<Receiver<Result<nanika_protocol::TextChunk, crate::OperationError>>, OperationError>
+        read: nanika_protocol::SourceRead
+    ) -> Result<Receiver<Result<nanika_protocol::SourceChunk, crate::OperationError>>, OperationError>
     {
         let worker = self
             ._workers()
@@ -373,14 +365,6 @@ impl ExtensionSearchCoordinator {
         Ok(receiver)
     }
 
-    pub(crate) fn take_invocation_outputs(&self) -> Vec<ExtensionInvocationOutput> {
-        self._invocation_output
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .take_changed()
-            .unwrap_or_default()
-    }
-
     pub(crate) fn apply_configuration(
         &self,
         extension_id: &str,
@@ -400,9 +384,6 @@ impl ExtensionSearchCoordinator {
         else {
             return Ok(false);
         };
-        if !worker.supports_live_configuration() {
-            return Ok(false);
-        }
         match worker.apply_configuration(
             request_id.into(),
             configuration,
@@ -431,6 +412,12 @@ impl ExtensionSearchCoordinator {
         if let Some(notify) = notify {
             notify();
         }
+    }
+
+    pub fn has_background_work(&self) -> bool {
+        self._workers()
+            .iter()
+            .any(|worker| worker.has_background_work())
     }
 
     pub fn is_empty(&self) -> bool {

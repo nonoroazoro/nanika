@@ -4,6 +4,8 @@
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeExtensionInfo {
     pub id: String,
+    #[serde(skip)]
+    pub preferred_window_size: nanika_extension_package::PreferredWindowSize,
     pub name: nanika_protocol::LocalizedText,
     #[serde(skip)]
     pub name_search_values: Vec<String>,

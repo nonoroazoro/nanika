@@ -11,6 +11,7 @@ use crate::{
 pub(crate) struct ExtensionSearchState {
     pub(crate) lifecycle: crate::RuntimeExtensionState,
     pub(crate) lifecycle_error: Option<crate::LifecycleFailure>,
+    pub(crate) background_work: Option<Arc<AtomicBool>>,
     pub(crate) closed: bool,
     pub(crate) finished: bool,
     pub(crate) stop_result: Option<Result<(), crate::LifecycleFailure>>,

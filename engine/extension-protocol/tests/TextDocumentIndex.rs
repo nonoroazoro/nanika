@@ -61,12 +61,69 @@ fn keeps_empty_and_boundary_documents_valid() {
     assert_eq!(empty.document.line_count, 1);
     assert_eq!(empty.document.max_line_length, 0);
     assert_eq!(empty.document.total_chunks, 1);
-    let text = "x"
-        .repeat(nanika_protocol::DETAIL_TEXT_BATCH_CHARS * nanika_protocol::MAX_DETAIL_TEXT_CHUNKS);
-    let limit = TextDocumentIndex::new("doc".into(), "limit".into(), &text).unwrap();
+    let text = "x".repeat(nanika_protocol::DETAIL_TEXT_BATCH_CHARS * 65);
+    let index = TextDocumentIndex::new("doc".into(), "long".into(), &text).unwrap();
+    assert_eq!(index.document.total_chunks, 65);
+    let request = TextRead {
+        document_id: "doc".into(),
+        revision: "long".into(),
+        index: 64
+    };
     assert_eq!(
-        limit.document.total_chunks,
-        nanika_protocol::MAX_DETAIL_TEXT_CHUNKS
+        index.read(&text, &request).unwrap().value.len(),
+        nanika_protocol::DETAIL_TEXT_BATCH_CHARS
     );
-    assert!(TextDocumentIndex::new("doc".into(), "over".into(), &(text + "x")).is_err());
+}
+
+#[test]
+fn incremental_index_matches_whole_source_across_chunk_and_crlf_boundaries() {
+    let fragments = [
+        "😀".repeat(nanika_protocol::DETAIL_TEXT_BATCH_CHARS),
+        "\r".into(),
+        "\n世界".into(),
+        "\nend".into()
+    ];
+    let mut incremental = TextDocumentIndex::new("doc".into(), "r1".into(), "").unwrap();
+    let mut source = String::new();
+    for fragment in fragments {
+        source.push_str(&fragment);
+        incremental.append(&fragment, "r2".into()).unwrap();
+        let whole = TextDocumentIndex::new("doc".into(), "r2".into(), &source).unwrap();
+        assert_eq!(incremental.document, whole.document);
+        for index in 0..whole.document.total_chunks {
+            let read = TextRead {
+                document_id: "doc".into(),
+                revision: "r2".into(),
+                index
+            };
+            assert_eq!(
+                incremental.read(&source, &read).unwrap(),
+                whole.read(&source, &read).unwrap()
+            );
+        }
+    }
+}
+
+#[test]
+fn failed_append_leaves_document_and_ranges_unmodified() {
+    let source = "hello".to_owned();
+    let mut index = TextDocumentIndex::new("doc".into(), "r1".into(), &source).unwrap();
+    let expected = index.document.clone();
+    assert!(index.append(" world", "".into()).is_err());
+    assert!(index.append(" world", "bad revision".into()).is_err());
+    assert_eq!(index.document, expected);
+    assert_eq!(
+        index
+            .read(
+                &source,
+                &TextRead {
+                    document_id: "doc".into(),
+                    revision: "r1".into(),
+                    index: 0
+                }
+            )
+            .unwrap()
+            .value,
+        source
+    );
 }

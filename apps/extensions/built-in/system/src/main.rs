@@ -206,7 +206,9 @@ fn _request_id(message: &Message) -> Option<String> {
         | Message::ConfigurationProgress { request_id, .. }
         | Message::ConfigurationApplied { request_id }
         | Message::HostRequest { request_id, .. }
-        | Message::HostResponse { request_id, .. } => Some(request_id.clone()),
+        | Message::HostResponse { request_id, .. }
+        | Message::StateRequest { request_id, .. }
+        | Message::StateResponse { request_id, .. } => Some(request_id.clone()),
         Message::Error { request_id, .. } => request_id.clone(),
         _ => None
     }

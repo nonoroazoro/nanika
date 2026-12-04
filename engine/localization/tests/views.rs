@@ -115,7 +115,7 @@ fn typed_metadata_needs_no_bundle_but_keeps_message_scope_validation() {
 fn _list() -> serde_json::Value {
     json!({"kind": "list", "list": {
         "title": "Title", "search_placeholder": "", "search_text": "用户输入",
-        "empty_title": "Empty", "empty_description": "", "layout": "split", "collection_id": "collection",
+        "empty_title": "Empty", "empty_description": "", "layout": "split", "collection_id": "collection", "has_more": false,
         "sections": [{"id": "section", "title": "Section", "offset": 0, "total": 2,
             "items": [{"id": "visible", "title": "Visible", "subtitle": "", "icon": null, "actions": []}]}],
         "selection": {"index": 1, "item": {"id": "offscreen", "title": "Selected", "subtitle": "", "icon": null, "actions": []}},

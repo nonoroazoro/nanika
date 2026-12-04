@@ -14,9 +14,9 @@ mod adapter;
 
 pub use adapter::{
     HotkeyTimingObserver, LanguageChangeObserver, ProcessTree, SingleInstance, acquire_instance,
-    active_overlay_position, atomic_replace, clipboard_revision, clipboard_revision_is_after,
-    companion_executable, configure_process_command, keyboard_layout_labels, make_executable,
-    open_regular_file, product_paths, report_fatal_error, signal_activate, target_platform,
+    atomic_replace, clipboard_revision, clipboard_revision_is_after, companion_executable,
+    configure_process_command, keyboard_layout_labels, make_executable, open_regular_file,
+    prefers_reduced_motion, product_paths, report_fatal_error, signal_activate, target_platform,
     target_triple
 };
 pub(crate) use adapter::{set_startup_enabled, startup_status};
@@ -24,9 +24,6 @@ pub(crate) use adapter::{set_startup_enabled, startup_status};
 #[path = "contracts/InstanceRole.rs"]
 mod instance_role;
 pub use instance_role::*;
-#[path = "contracts/OverlayPosition.rs"]
-mod overlay_position;
-pub use overlay_position::*;
 #[path = "contracts/PlatformError.rs"]
 mod platform_error;
 pub use platform_error::*;
@@ -132,3 +129,43 @@ pub(crate) use clipboard_write_permit::ClipboardWritePermit;
 #[path = "shared/PreparedClipboardWrite.rs"]
 mod prepared_clipboard_write;
 pub use prepared_clipboard_write::PreparedClipboardWrite;
+
+#[path = "contracts/ExecutableCandidate.rs"]
+mod executable_candidate;
+pub use executable_candidate::ExecutableCandidate;
+
+#[cfg(test)]
+#[path = "../tests/contracts/ExecutableCandidate.rs"]
+mod executable_candidate_tests;
+
+#[path = "shared/executable_search.rs"]
+mod executable_search;
+pub use executable_search::{executable_search_paths, executable_shell_lookup};
+
+#[cfg(test)]
+#[path = "../tests/shared/executable_search.rs"]
+mod executable_search_tests;
+
+#[path = "contracts/ShellExecutable.rs"]
+mod shell_executable;
+pub use shell_executable::ShellExecutable;
+
+#[cfg(test)]
+#[path = "../tests/contracts/ShellExecutable.rs"]
+mod shell_executable_tests;
+
+#[path = "shared/ProcessProbe.rs"]
+mod process_probe;
+pub use process_probe::ProcessProbe;
+
+#[path = "shared/ResolvedExecutable.rs"]
+mod resolved_executable;
+pub use resolved_executable::ResolvedExecutable;
+
+#[path = "shared/ExecutableResolution.rs"]
+mod executable_resolution;
+pub use executable_resolution::ExecutableResolution;
+
+#[path = "shared/ExecutableResolver.rs"]
+mod executable_resolver;
+pub use executable_resolver::ExecutableResolver;

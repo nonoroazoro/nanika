@@ -5,8 +5,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum ViewItemIcon {
+    Chat,
+    Terminal,
+    Back,
+    Next,
     Text,
     Files,
     Image,
+    Package { path: String },
     Native(crate::IconReference)
 }

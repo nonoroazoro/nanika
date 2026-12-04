@@ -41,12 +41,16 @@ fn stale_reads_never_block_or_enter_the_navigation_receiver() {
                 index: 0,
                 value: "text".into()
             }
+            .into()
         }))
     };
     assert!(replies.dispatch(&response("text-read-1", 1)));
     assert!(receive.try_recv().is_err());
     assert!(replies.dispatch(&response("text-read-2", 2)));
-    assert_eq!(receive.recv().unwrap().unwrap().value, "text");
+    let nanika_protocol::SourceChunk::Text { chunk } = receive.recv().unwrap().unwrap() else {
+        panic!("wrong source kind")
+    };
+    assert_eq!(chunk.value, "text");
     assert!(replies.dispatch(&response("text-read-2", 2)));
     assert!(!replies.dispatch(&Ok(Some(Message::ViewsChanged {
         text: Default::default()
@@ -79,16 +83,19 @@ fn rejects_response_revision_size_and_generation_mismatch() {
                 send.send(result).unwrap();
             })
         );
-        assert!(replies.dispatch(&Ok(Some(Message::TextReadResult {
-            request_id: "text-read-1".into(),
-            generation,
-            chunk: TextChunk {
-                document_id: "doc".into(),
-                revision: revision.into(),
-                index: 0,
-                value
-            }
-        }))));
+        assert!(
+            replies.dispatch(&Ok(Some(Message::TextReadResult {
+                request_id: "text-read-1".into(),
+                generation,
+                chunk: TextChunk {
+                    document_id: "doc".into(),
+                    revision: revision.into(),
+                    index: 0,
+                    value
+                }
+                .into()
+            })))
+        );
         assert!(receive.recv().unwrap().is_err());
     }
 }

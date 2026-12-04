@@ -5,7 +5,6 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path};
 use std::sync::OnceLock;
 
-use objc2_foundation::NSProcessInfo;
 use plist::Value;
 
 use crate::normalization::{path_key, stable_hash, timestamp_nanos};
@@ -19,19 +18,14 @@ pub(crate) fn icon_cache_key(
     _icon_index: i32,
     state: &mut DiscoveryState
 ) -> Result<String, ApplicationError> {
-    static OS_VERSION: OnceLock<String> = OnceLock::new();
-    let os_version = OS_VERSION.get_or_init(|| {
-        NSProcessInfo::processInfo()
-            .operatingSystemVersionString()
-            .to_string()
-    });
+    let os_version = _os_build()?;
     let info_path = bundle.join("Contents/Info.plist");
     let info = Value::from_reader(fs::File::open(&info_path)?)
         .map_err(|error| std::io::Error::other(error.to_string()))?;
     let dictionary = info
         .as_dictionary()
         .ok_or_else(|| std::io::Error::other("application Info.plist is not a dictionary"))?;
-    let mut stamps = vec![RENDER_VERSION.to_owned(), os_version.clone()];
+    let mut stamps = vec![RENDER_VERSION.to_owned(), os_version.to_owned()];
     append_stamp(&mut stamps, state, bundle)?;
     append_stamp(&mut stamps, state, &info_path)?;
     let contents = bundle.join("Contents");
@@ -140,4 +134,41 @@ pub(crate) fn extract_icons(
         )?;
     }
     Ok(())
+}
+
+fn _os_build() -> Result<&'static str, ApplicationError> {
+    static BUILD: OnceLock<String> = OnceLock::new();
+    if let Some(build) = BUILD.get() {
+        return Ok(build);
+    }
+    // Foundation's version accessors initialize CFBundle and enumerate the
+    // executable directory. Kernel build identity needs no bundle or locale.
+    let mut bytes = [0_u8; 256];
+    let mut length = bytes.len();
+    // SAFETY: the key is NUL-terminated; the output buffer and its length are
+    // valid for the call. A null new-value pointer makes this a read-only query.
+    let result = unsafe {
+        libc::sysctlbyname(
+            c"kern.osversion".as_ptr(),
+            bytes.as_mut_ptr().cast(),
+            &mut length,
+            std::ptr::null_mut(),
+            0
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let bytes = bytes
+        .get(..length)
+        .ok_or_else(|| std::io::Error::other("OS build exceeds its buffer"))?;
+    let build = std::ffi::CStr::from_bytes_with_nul(bytes)
+        .map_err(|error| std::io::Error::other(error.to_string()))?
+        .to_str()
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    if build.is_empty() {
+        return Err(std::io::Error::other("OS build is empty").into());
+    }
+    let _ = BUILD.set(build.to_owned());
+    Ok(BUILD.get().expect("OS build initialized"))
 }

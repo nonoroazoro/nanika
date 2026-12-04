@@ -112,9 +112,15 @@ fn _group_has_live_members(group: libc::pid_t) -> io::Result<bool> {
 fn _group_members(group: libc::pid_t) -> io::Result<Vec<libc::pid_t>> {
     // The sizing call includes kernel headroom. A filled buffer is inconclusive;
     // report that observation failure rather than accepting a partial process tree.
-    let capacity = unsafe { libc::proc_listpgrppids(group, std::ptr::null_mut(), 0) };
-    if capacity <= 0 {
+    let capacity = unsafe {
+        *libc::__error() = 0;
+        libc::proc_listpgrppids(group, std::ptr::null_mut(), 0)
+    };
+    if capacity < 0 || (capacity == 0 && io::Error::last_os_error().raw_os_error() != Some(0)) {
         return Err(io::Error::last_os_error());
+    }
+    if capacity == 0 {
+        return Ok(Vec::new());
     }
     let bytes = capacity
         .checked_mul(size_of::<libc::pid_t>() as i32)

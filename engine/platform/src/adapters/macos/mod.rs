@@ -6,7 +6,6 @@ pub(crate) mod hotkey_timing;
 #[path = "HotkeyTimingObserver.rs"]
 mod hotkey_timing_observer;
 mod instance;
-mod overlay_position;
 pub(crate) mod process_launch;
 pub(crate) mod process_launcher;
 #[path = "ProcessTree.rs"]
@@ -21,7 +20,6 @@ pub use fatal_error::report as report_fatal_error;
 pub use filesystem::{atomic_replace, companion_executable, make_executable, open_regular_file};
 pub use hotkey_timing_observer::HotkeyTimingObserver;
 pub use instance::{acquire as acquire_instance, signal_activate};
-pub use overlay_position::active_overlay_position;
 pub use process_tree::{ProcessTree, configure_process_command};
 pub use single_instance::SingleInstance;
 pub(crate) use startup::{set_enabled as set_startup_enabled, status as startup_status};
@@ -68,3 +66,13 @@ pub(crate) mod clipboard;
 #[path = "LanguageChangeObserver.rs"]
 mod language_change_observer;
 pub use language_change_observer::LanguageChangeObserver;
+
+pub(crate) use filesystem::validate_executable_candidate;
+
+mod executable_search;
+pub(crate) use executable_search::{
+    executable_fallback_directories, executable_names, login_shell, shell_lookup_command
+};
+
+mod motion;
+pub use motion::prefers_reduced_motion;

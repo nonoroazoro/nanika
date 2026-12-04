@@ -2,6 +2,9 @@
 
 use std::io::{self, stdin, stdout};
 
+#[path = "ConversationFixture.rs"]
+mod conversation_fixture;
+
 use nanika_protocol::{
     HostServiceRequest, HostServiceResponse, LaunchArguments, LaunchDescriptor, Message,
     PROTOCOL_NAME, read_frame, write_frame
@@ -9,6 +12,13 @@ use nanika_protocol::{
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if arguments
+        .iter()
+        .any(|argument| argument == "--conversation")
+        || data_root(&arguments).is_some_and(|root| root.join("conversation-fixture").exists())
+    {
+        return conversation_fixture::ConversationFixture::run();
+    }
     if let Some(path) = arguments
         .iter()
         .find_map(|argument| argument.strip_prefix("--block-input="))
@@ -83,6 +93,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } => {
                 initialized_id = request_id.strip_prefix("initialize-").map(str::to_owned);
                 if let Some(root) = data_root(&arguments) {
+                    let cache = arguments
+                        .iter()
+                        .find_map(|argument| argument.strip_prefix("--cache-root="))
+                        .unwrap_or_default();
+                    std::fs::write(
+                        root.join("runtime-paths.txt"),
+                        format!(
+                            "{}\n{}\n{}\n",
+                            root.display(),
+                            cache,
+                            std::env::temp_dir().display()
+                        )
+                    )?;
                     std::fs::write(root.join(format!("{request_id}.entered")), b"initializing")?;
                     use std::io::Write;
                     let mut starts = std::fs::OpenOptions::new()
@@ -112,6 +135,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 wait_for_release(&arguments, &request_id)?;
+                if arguments
+                    .iter()
+                    .any(|argument| argument == "--background-work")
+                    || data_root(&arguments).is_some_and(|root| {
+                        root.join(format!(
+                            "background-work-{}",
+                            initialized_id.as_deref().unwrap_or_default()
+                        ))
+                        .exists()
+                    })
+                {
+                    write_frame(
+                        &mut output,
+                        &Message::BackgroundWorkChanged { active: true }
+                    )?;
+                }
                 write_frame(
                     &mut output,
                     &Message::Initialized {
@@ -119,6 +158,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         protocol: PROTOCOL_NAME.to_owned()
                     }
                 )?;
+                if arguments
+                    .iter()
+                    .any(|argument| argument == "--state-on-idle")
+                {
+                    write_frame(
+                        &mut output,
+                        &Message::StateRequest {
+                            request_id: "state-read".into(),
+                            request: nanika_protocol::ExtensionStateRequest::Read {}
+                        }
+                    )?;
+                }
                 if error_after_initialize {
                     write_frame(
                         &mut output,
@@ -463,7 +514,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         generation,
                         effect: nanika_protocol::NavigationEffect::Push {
                             view_id,
-                            revision: 1,
+                            revision: if arguments
+                                .iter()
+                                .any(|argument| argument == "--unsafe-view-revision")
+                            {
+                                9_007_199_254_740_993
+                            } else {
+                                1
+                            },
                             view: Box::new(_fixture_view(
                                 arguments
                                     .iter()
@@ -577,6 +635,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         view_id,
                         revision: if arguments
                             .iter()
+                            .any(|argument| argument == "--unsafe-update-revision")
+                        {
+                            9_007_199_254_740_993
+                        } else if arguments
+                            .iter()
                             .any(|argument| argument.starts_with("--view-update-title="))
                         {
                             revision + 1
@@ -630,6 +693,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 };
                 write_frame(&mut output, &response)?;
+                if data_root(&arguments)
+                    .is_some_and(|root| root.join("state-after-view-close").exists())
+                {
+                    write_frame(
+                        &mut output,
+                        &Message::StateRequest {
+                            request_id: "state-read".into(),
+                            request: nanika_protocol::ExtensionStateRequest::Read {}
+                        }
+                    )?;
+                }
             }
             Message::Cancel {
                 request_id,
@@ -688,6 +762,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 request_id,
                 generation
             } => {
+                if arguments
+                    .iter()
+                    .any(|argument| argument == "--background-work")
+                    || data_root(&arguments).is_some_and(|root| {
+                        root.join(format!(
+                            "background-work-{}",
+                            initialized_id.as_deref().unwrap_or_default()
+                        ))
+                        .exists()
+                    })
+                {
+                    write_frame(
+                        &mut output,
+                        &Message::BackgroundWorkChanged { active: false }
+                    )?;
+                }
                 if arguments
                     .iter()
                     .any(|value| value == "--defer-refresh-until-query")
@@ -805,9 +895,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             Message::TextRead {
                 request_id,
+                read: nanika_protocol::SourceRead::Transcript(_),
+                ..
+            } => {
+                nanika_protocol::write_frame(
+                    &mut output,
+                    &Message::Error {
+                        request_id: Some(request_id),
+                        error: nanika_protocol::ProtocolError::new(
+                            "fixture.source",
+                            "No transcript source is published."
+                        )
+                    }
+                )?;
+            }
+            Message::TextRead {
+                request_id,
                 generation,
                 view_id,
-                read
+                read: nanika_protocol::SourceRead::Text(read)
             } => {
                 if !open_views.contains(&view_id) {
                     write_frame(
@@ -847,7 +953,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let response = Message::TextReadResult {
                     request_id,
                     generation,
-                    chunk
+                    chunk: chunk.into()
                 };
                 if arguments.iter().any(|arg| arg == "--defer-text-read")
                     || data_root(&arguments)
@@ -861,17 +967,57 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     write_frame(&mut output, &response)?;
                 }
             }
+            Message::StateResponse {
+                request_id,
+                response
+            } => {
+                use nanika_protocol::{
+                    ExtensionStateRequest as Request, ExtensionStateResponse as Response
+                };
+                match (request_id.as_str(), response) {
+                    ("state-read", Response::Read { revision, value }) => write_frame(
+                        &mut output,
+                        &Message::StateRequest {
+                            request_id: "state-save".into(),
+                            request: Request::Replace {
+                                expected_revision: revision,
+                                value
+                            }
+                        }
+                    )?,
+                    ("state-save", Response::Replaced { .. }) => write_frame(
+                        &mut output,
+                        &Message::StateRequest {
+                            request_id: "state-verify".into(),
+                            request: Request::Read {}
+                        }
+                    )?,
+                    ("state-verify", Response::Read { revision, .. }) => {
+                        let root =
+                            data_root(&arguments).ok_or("state fixture requires data root")?;
+                        std::fs::write(root.join("state-verified"), revision.to_string())?;
+                    }
+                    (_, response) => {
+                        return Err(std::io::Error::other(format!(
+                            "unexpected state response: {response:?}"
+                        ))
+                        .into());
+                    }
+                }
+            }
             Message::TextReadResult { .. } => {}
             Message::PrepareEntries { .. } => {}
             Message::Snapshot { .. }
             | Message::CandidatesChanged
             | Message::ViewsChanged { .. }
+            | Message::BackgroundWorkChanged { .. }
             | Message::Result { .. }
             | Message::ViewUpdated { .. }
             | Message::ViewClosed { .. }
             | Message::Refreshed { .. }
             | Message::HostRequest { .. }
             | Message::HostResponse { .. }
+            | Message::StateRequest { .. }
             | Message::Initialized { .. }
             | Message::ConfigurationProgress { .. }
             | Message::ConfigurationApplied { .. }

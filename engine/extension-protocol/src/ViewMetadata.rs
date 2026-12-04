@@ -6,5 +6,9 @@ use crate::{LocalizedText, ViewMetadataValue};
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ViewMetadata {
     pub title: LocalizedText,
+    /// Offers copying the displayed value without interpreting localized labels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub copyable: Option<bool>,
     pub value: ViewMetadataValue
 }

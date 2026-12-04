@@ -84,10 +84,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     )?;
     let monitor = ClipboardMonitor::spawn(&worker)?;
-    let icon_root = paths
-        .cache_root
-        .join("icons")
-        .join(nanika_extension_clipboard::EXTENSION_ID);
+    let icon_root = paths.cache_root.join("icons");
     let icon_worker = FileIconWorker::spawn(
         icon_root,
         Arc::new(move || view_invalidated(Default::default()))
@@ -211,14 +208,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 request_id,
                 generation,
                 view_id,
-                read
+                read: nanika_protocol::SourceRead::Text(read)
             } if view_id == VIEW_ID && view_state.is_some() => match worker.read_text(&read) {
                 Ok(chunk) => send_frame(
                     &output,
                     &Message::TextReadResult {
                         request_id,
                         generation,
-                        chunk
+                        chunk: chunk.into()
                     }
                 )?,
                 Err(error) => send_frame(
@@ -622,11 +619,14 @@ fn request_id(message: &Message) -> Option<String> {
         | Message::ConfigurationProgress { request_id, .. }
         | Message::ConfigurationApplied { request_id }
         | Message::HostRequest { request_id, .. }
-        | Message::HostResponse { request_id, .. } => Some(request_id.clone()),
+        | Message::HostResponse { request_id, .. }
+        | Message::StateRequest { request_id, .. }
+        | Message::StateResponse { request_id, .. } => Some(request_id.clone()),
         Message::Error { request_id, .. } => request_id.clone(),
         Message::CatalogApplied { .. }
         | Message::CandidatesChanged
         | Message::ViewsChanged { .. }
+        | Message::BackgroundWorkChanged { .. }
         | Message::PrepareEntries { .. } => None
     }
 }

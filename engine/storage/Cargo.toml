@@ -14,6 +14,8 @@ nanika-foundation = { path = "../foundation" }
 nanika-platform = { path = "../platform" }
 nanika-search = { path = "../search" }
 tracing.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

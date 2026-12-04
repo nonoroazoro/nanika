@@ -8,7 +8,7 @@ fn reveal_requires_its_own_permission_before_accessing_the_platform() {
         system: Default::default(),
         launcher: Err("launcher unavailable".to_owned()),
         clipboard: Err("clipboard unavailable".to_owned()),
-        payload_root: Err("payload unavailable".to_owned()),
+        extension_data_root: Err("payload unavailable".to_owned()),
         permissions: Default::default()
     };
     router.register_permissions("com.nanika.test", ["process.launch".to_owned()]);
@@ -28,7 +28,7 @@ fn clipboard_and_payload_unavailability_do_not_disable_process_launch() {
         system: Default::default(),
         launcher: Ok(ProcessLauncher::spawn().expect("launcher")),
         clipboard: Err("clipboard unavailable".to_owned()),
-        payload_root: Err("payload unavailable".to_owned()),
+        extension_data_root: Err("payload unavailable".to_owned()),
         permissions: Default::default()
     };
     router.register_permissions("com.nanika.test", ["process.launch".to_owned()]);
@@ -57,7 +57,7 @@ fn payload_roots_reject_invalid_extension_ids() {
         system: Default::default(),
         launcher: Err("launcher unavailable".to_owned()),
         clipboard: Err("clipboard unavailable".to_owned()),
-        payload_root: Ok(std::env::temp_dir()),
+        extension_data_root: Ok(std::env::temp_dir()),
         permissions: Default::default()
     };
     let result = _prepare(
@@ -82,7 +82,7 @@ fn host_services_enforce_manifest_permissions() {
         system: Default::default(),
         launcher: Err("launcher unavailable".to_owned()),
         clipboard: Err("clipboard unavailable".to_owned()),
-        payload_root: Ok(std::env::temp_dir()),
+        extension_data_root: Ok(std::env::temp_dir()),
         permissions: Default::default()
     };
     let error = _prepare(
@@ -105,7 +105,7 @@ fn system_permissions_are_action_specific_and_denied_requests_do_not_start_a_wor
         system: Default::default(),
         launcher: Err("unavailable".to_owned()),
         clipboard: Err("unavailable".to_owned()),
-        payload_root: Err("unavailable".to_owned()),
+        extension_data_root: Err("unavailable".to_owned()),
         permissions: Default::default()
     };
     router.register_permissions("external.system", ["system.trash.open".to_owned()]);

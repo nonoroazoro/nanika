@@ -10,15 +10,23 @@ pub const MAX_VIEW_SEARCH_CHARS: usize = 4_096;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum View {
-    List { list: Box<ListView> },
-    Detail { detail: DetailView }
+    List {
+        list: Box<ListView>
+    },
+    Detail {
+        detail: DetailView
+    },
+    Conversation {
+        conversation: Box<crate::ConversationView>
+    }
 }
 
 impl View {
     pub fn validate(&self) -> Result<(), String> {
         match self {
             Self::List { list } => validate_list(list),
-            Self::Detail { detail } => validate_detail(detail)
+            Self::Detail { detail } => validate_detail(detail),
+            Self::Conversation { conversation } => conversation.validate()
         }?;
         self.visit_texts(&mut |field, text, maximum, allow_empty| {
             text.validate_literals(|value| validate_text(field, value, maximum, allow_empty))
@@ -31,12 +39,21 @@ impl View {
         crate::PresentationGroup::validate_definitions(groups)
     }
 
+    /// Only currently published configuration controls grant inline configuration authority.
+    pub fn configuration_control(&self) -> Option<&crate::ViewConfigurationControl> {
+        match self {
+            Self::List { list } if list.total() == 0 => list.empty_configuration.as_ref(),
+            _ => None
+        }
+    }
+
     /// Visit view labels, including offscreen selection and detail, without visiting domain content or actions.
     pub fn visit_texts<'a>(
         &'a self,
         visitor: &mut impl FnMut(&str, &'a crate::LocalizedText, usize, bool) -> Result<(), String>
     ) -> Result<(), String> {
         match self {
+            Self::Conversation { conversation } => conversation.visit_texts(visitor),
             Self::Detail { detail } => _visit_detail_texts(detail, visitor),
             Self::List { list } => {
                 visitor("view title", &list.title, 256, false)?;
@@ -46,8 +63,19 @@ impl View {
                     256,
                     true
                 )?;
+                if let Some(label) = &list.empty_loading {
+                    visitor("view loading label", label, 128, false)?;
+                }
                 visitor("view empty title", &list.empty_title, 256, false)?;
                 visitor("view empty description", &list.empty_description, 512, true)?;
+                if let Some(configuration) = &list.empty_configuration {
+                    visitor(
+                        "configuration control title",
+                        &configuration.title,
+                        128,
+                        false
+                    )?;
+                }
                 for section in &list.sections {
                     if let Some(title) = &section.title {
                         visitor("list section title", title, 256, false)?;
@@ -65,6 +93,9 @@ impl View {
                 if let Some(filter) = &list.filter {
                     for option in &filter.options {
                         visitor("view filter option title", &option.title, 128, false)?;
+                        if let Some(group) = &option.group {
+                            visitor("option group", group, 128, false)?;
+                        }
                     }
                 }
                 Ok(())
@@ -78,6 +109,7 @@ impl View {
         visitor: &mut impl FnMut(&'a [Action]) -> Result<(), String>
     ) -> Result<(), String> {
         match self {
+            Self::Conversation { conversation } => visitor(&conversation.actions),
             Self::Detail { detail } => visitor(&detail.actions),
             Self::List { list } => {
                 for section in &list.sections {
@@ -98,6 +130,9 @@ impl View {
 }
 
 fn validate_list(list: &ListView) -> Result<(), String> {
+    if let Some(configuration) = &list.empty_configuration {
+        configuration.validate()?;
+    }
     validate_view_search_text(&list.search_text)?;
     if list.sections.len() > 32 {
         return Err("view has too many list sections".to_owned());
@@ -126,6 +161,10 @@ fn validate_list(list: &ListView) -> Result<(), String> {
                 return Err("view list item ids must be unique".to_owned());
             }
         }
+    }
+    // Check emptiness only after the untrusted section totals have been bounded.
+    if list.empty_configuration.is_some() && total != 0 {
+        return Err("list configuration requires an empty list".into());
     }
     if delivered > crate::MAX_VIEW_ITEMS {
         return Err("view has too many delivered list items".into());
@@ -273,7 +312,7 @@ pub(crate) fn validate_id(field: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_text(
+pub(crate) fn validate_text(
     field: &str,
     value: &str,
     maximum_chars: usize,
@@ -293,6 +332,11 @@ fn validate_text(
 fn validate_item(item: &crate::ListItem) -> Result<(), String> {
     validate_id("list item id", &item.id)?;
     validate_actions(&item.actions)?;
+    if let Some(crate::ViewItemIcon::Package { path }) = &item.icon
+        && !crate::is_valid_package_icon_path(path)
+    {
+        return Err("list item package icon path is invalid".into());
+    }
     if let Some(crate::ViewItemIcon::Native(reference)) = &item.icon
         && !reference.is_valid()
     {

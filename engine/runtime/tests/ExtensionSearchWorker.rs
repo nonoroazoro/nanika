@@ -49,10 +49,10 @@ fn failed_instance_rejects_further_work_and_leaves_restart_to_the_runtime_owner(
         .register_source(
             "test.extension",
             crate::ExtensionRuntimeSource {
+                state_access: None,
                 localization: None,
                 activation: nanika_extension_package::ExtensionActivation::OnDemand,
-                live_configuration: true,
-                start: Box::new(move |_| {
+                start: Box::new(move || {
                     starts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     Err(std::io::Error::other("fixture activation failure"))
                 })
@@ -83,8 +83,7 @@ fn failed_instance_rejects_further_work_and_leaves_restart_to_the_runtime_owner(
             coordinator.instance_id("test.extension").unwrap(),
             1,
             "test.command",
-            "command.execute",
-            ""
+            "command.execute"
         ) {
             Ok(receipt) => receipt
                 .recv_timeout(Duration::from_secs(2))
@@ -216,10 +215,10 @@ fn dormant_localized_contributions_match_both_languages_without_starting_the_ext
         .register_source(
             "example.localized",
             crate::ExtensionRuntimeSource {
+                state_access: None,
                 localization: Some(Arc::new(resources)),
                 activation: nanika_extension_package::ExtensionActivation::OnDemand,
-                live_configuration: true,
-                start: Box::new(|_| {
+                start: Box::new(|| {
                     panic!("searching static contributions must not start the extension")
                 })
             },
@@ -323,10 +322,10 @@ fn worker_panic_is_a_failed_stop() {
         .register_source(
             "test.panic",
             crate::ExtensionRuntimeSource {
+                state_access: None,
                 localization: None,
                 activation: nanika_extension_package::ExtensionActivation::Startup,
-                live_configuration: true,
-                start: Box::new(|_| panic!("fixture factory panic"))
+                start: Box::new(|| panic!("fixture factory panic"))
             },
             owner.handle(),
             Default::default(),
@@ -344,19 +343,19 @@ fn worker_panic_is_a_failed_stop() {
 }
 
 #[test]
-fn dormant_factory_receives_the_last_accepted_configuration() {
+fn dormant_worker_defers_start_until_invocation_across_configuration_updates() {
     let owner = nanika_search::SearchOwner::spawn(Default::default()).unwrap();
     let coordinator = crate::ExtensionSearchCoordinator::new();
-    let (observed, received) = mpsc::sync_channel(1);
+    let (started, received) = mpsc::sync_channel(1);
     coordinator
         .register_source(
             "test.configuration",
             crate::ExtensionRuntimeSource {
+                state_access: None,
                 localization: None,
                 activation: nanika_extension_package::ExtensionActivation::OnDemand,
-                live_configuration: true,
-                start: Box::new(move |configuration| {
-                    observed.send(configuration).unwrap();
+                start: Box::new(move || {
+                    started.send(()).unwrap();
                     Err(std::io::Error::other("fixture activation failure"))
                 })
             },
@@ -376,7 +375,7 @@ fn dormant_factory_receives_the_last_accepted_configuration() {
             .apply_configuration(
                 "test.configuration",
                 "configuration",
-                configuration.clone(),
+                configuration,
                 false,
                 Arc::new(|_| {}),
                 completion
@@ -393,7 +392,7 @@ fn dormant_factory_receives_the_last_accepted_configuration() {
     assert!(received.try_recv().is_err());
     let instance = coordinator.instance_id("test.configuration").unwrap();
     let result = coordinator
-        .invoke("test.configuration", instance, 1, "entry", "action", "")
+        .invoke("test.configuration", instance, 1, "entry", "action")
         .unwrap();
     assert!(
         result
@@ -401,10 +400,7 @@ fn dormant_factory_receives_the_last_accepted_configuration() {
             .unwrap()
             .is_err()
     );
-    assert_eq!(
-        received.recv_timeout(Duration::from_secs(2)).unwrap(),
-        configuration
-    );
+    received.recv_timeout(Duration::from_secs(2)).unwrap();
     coordinator.shutdown();
     owner.shutdown();
 }

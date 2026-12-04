@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::{ApplicationError, EXTENSION_ID};
+use crate::ApplicationError;
 
 /// Resolved application extension paths, overridable for supervised launches and tests.
 pub struct RuntimePaths {
@@ -38,13 +38,11 @@ impl RuntimePaths {
     }
 
     pub fn database_path(&self) -> PathBuf {
-        self.data_root
-            .join("databases/extensions")
-            .join(format!("{EXTENSION_ID}.db"))
+        self.data_root.join("application.db")
     }
 
     pub fn icon_root(&self) -> PathBuf {
-        self.cache_root.join("icons").join(EXTENSION_ID)
+        self.cache_root.join("icons")
     }
 }
 

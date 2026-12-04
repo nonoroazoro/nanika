@@ -8,11 +8,11 @@ use nanika_search::SearchHandle;
 
 use crate::{
     DiagnosticCode, ExtensionConfigurationUpdate, ExtensionInterruption, ExtensionInvocation,
-    ExtensionInvocationOutcome, ExtensionInvocationOutputState, ExtensionNotifier,
-    ExtensionRefresh, ExtensionRuntime, ExtensionRuntimeInvocation, ExtensionSearchQuery,
-    ExtensionSearchState, ExtensionSearchWorkerContext, ExtensionViewRequest,
-    ExtensionViewRequestKind, ExtensionWork, HostDiagnostic, LifecycleFailure, OperationError,
-    OperationErrorCode as Code, RuntimeViewCompletion, SupervisorError
+    ExtensionInvocationOutcome, ExtensionNotifier, ExtensionRefresh, ExtensionRuntime,
+    ExtensionRuntimeInvocation, ExtensionSearchQuery, ExtensionSearchState,
+    ExtensionSearchWorkerContext, ExtensionViewRequest, ExtensionViewRequestKind, ExtensionWork,
+    HostDiagnostic, LifecycleFailure, OperationError, OperationErrorCode as Code,
+    RuntimeViewCompletion, SupervisorError
 };
 
 /// Fixed worker that keeps extension protocol I/O off the UI thread.
@@ -23,12 +23,21 @@ pub(crate) struct ExtensionSearchWorker {
     static_catalog: bool,
     state: Arc<(Mutex<ExtensionSearchState>, Condvar)>,
     last_error: Arc<Mutex<Option<HostDiagnostic>>>,
-    live_configuration: bool,
     root_search: bool,
     thread: Mutex<Option<JoinHandle<()>>>
 }
 
 impl ExtensionSearchWorker {
+    pub(crate) fn has_background_work(&self) -> bool {
+        self.state
+            .0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .background_work
+            .as_ref()
+            .is_some_and(|active| active.load(Ordering::Acquire))
+    }
+
     pub(crate) fn spawn(
         extension_id: impl Into<String>,
         source: crate::ExtensionRuntimeSource,
@@ -39,13 +48,13 @@ impl ExtensionSearchWorker {
     ) -> io::Result<Self> {
         let extension_id = extension_id.into();
         let instance = Arc::new(crate::ExtensionInstance::new());
-        let worker_instance = Arc::clone(&instance);
         let factory_instance = Arc::clone(&instance);
         let worker_extension_id = extension_id.clone();
         let contributions = Arc::new(contributions);
         let worker_contributions = Arc::clone(&contributions);
         let resources = source.localization.clone();
         let process_resources = resources.clone();
+        let state_access = source.state_access.clone();
         let static_candidates = Arc::new(
             crate::search_candidates(
                 &extension_id,
@@ -60,7 +69,6 @@ impl ExtensionSearchWorker {
             .map_err(io::Error::other)?;
         let retained_search = search.clone();
         let deferred = source.is_deferred();
-        let live_configuration = source.supports_live_configuration();
         let catalog_mode = contributions
             .root_search
             .is_some_and(|root| root.mode == nanika_extension_package::RootSearchMode::Catalog);
@@ -97,8 +105,13 @@ impl ExtensionSearchWorker {
                 .lifecycle = crate::RuntimeExtensionState::Starting;
             notify(&factory_notifier);
             let mut runtime = source
-                .start(configuration.clone())
+                .start()
                 .map_err(|error| LifecycleFailure::from(SupervisorError::Io(error)))?;
+            factory_state
+                .0
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .background_work = Some(runtime.background_work());
             runtime.set_localization(process_resources);
             let extension_id = factory_extension_id;
             let state = factory_state;
@@ -121,6 +134,13 @@ impl ExtensionSearchWorker {
                 exit_state.1.notify_all();
                 notify(&exit_notifier);
             }));
+            runtime
+                .set_state_service(
+                    extension_id.clone(),
+                    Arc::clone(&factory_instance),
+                    state_access
+                )
+                .map_err(|error| LifecycleFailure::from(SupervisorError::Io(error)))?;
             if let Some(host_services) = context.host_services {
                 runtime.set_host_services(
                     extension_id.clone(),
@@ -184,8 +204,6 @@ impl ExtensionSearchWorker {
         };
         let last_error = Arc::new(Mutex::new(None));
         let worker_error = Arc::clone(&last_error);
-        // Accepted output belongs to the coordinator and survives worker retirement.
-        let worker_invocation_output = Arc::clone(&context.invocation_output);
         let thread = std::thread::Builder::new()
             .name(format!("nanika-search-extension-{extension_id}"))
             .spawn(move || {
@@ -319,11 +337,9 @@ impl ExtensionSearchWorker {
                         ExtensionWork::Invoke(invocation) => {
                             let result = run_invocation(
                                 runtime,
-                                (&worker_extension_id, worker_instance.id),
+                                &worker_extension_id,
                                 &invocation,
                                 &worker_state,
-                                &worker_invocation_output,
-                                &notifier,
                             );
                             let response = result
                                 .as_ref()
@@ -432,7 +448,6 @@ impl ExtensionSearchWorker {
             static_catalog,
             state,
             last_error,
-            live_configuration,
             root_search: contributions.root_search.is_some(),
             thread: Mutex::new(Some(thread))
         };
@@ -617,10 +632,6 @@ impl ExtensionSearchWorker {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .clone()
-    }
-
-    pub(crate) fn supports_live_configuration(&self) -> bool {
-        self.live_configuration
     }
 
     fn stop(&mut self) {
@@ -1046,13 +1057,10 @@ pub(crate) fn contribution_candidates(
 
 fn run_invocation(
     runtime: &mut ExtensionRuntime,
-    origin: (&str, u64),
+    extension_id: &str,
     invocation: &ExtensionInvocation,
-    state: &Arc<(Mutex<ExtensionSearchState>, Condvar)>,
-    invocation_output: &Arc<Mutex<ExtensionInvocationOutputState>>,
-    notifier: &ExtensionNotifier
+    state: &Arc<(Mutex<ExtensionSearchState>, Condvar)>
 ) -> Result<ExtensionInvocationOutcome, SupervisorError> {
-    let (extension_id, instance_id) = origin;
     {
         let mut pending = state.0.lock().unwrap_or_else(|error| error.into_inner());
         if pending
@@ -1064,35 +1072,13 @@ fn run_invocation(
         }
     }
     runtime.ensure_running()?;
-    let output_state = Arc::clone(invocation_output);
-    let output_notifier = Arc::clone(notifier);
-    let output_extension_id = extension_id.to_owned();
-    let output_generation = invocation.generation;
-    let output_invocation_id = invocation.invocation_id;
-    let publish = Arc::new(move |chunk: String| {
-        let should_notify = output_state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .append(
-                instance_id,
-                output_invocation_id,
-                &output_extension_id,
-                output_generation,
-                &chunk
-            );
-        if should_notify {
-            notify(&output_notifier);
-        }
-    });
     let result = runtime.invoke_interruptible(
         ExtensionRuntimeInvocation::new(
             format!("invoke-{extension_id}-{}", invocation.invocation_id),
             invocation.generation,
             invocation.entry_id.clone(),
-            invocation.action_id.clone(),
-            invocation.query_context.clone()
+            invocation.action_id.clone()
         ),
-        publish,
         || {
             let (lock, _) = &**state;
             let state = lock.lock().unwrap_or_else(|error| error.into_inner());
@@ -1118,7 +1104,7 @@ fn run_invocation(
     if matches!(&result, Err(SupervisorError::Cancelled(_))) {
         return Ok(ExtensionInvocationOutcome::Cancelled);
     }
-    result.map(|(effect, has_output)| ExtensionInvocationOutcome::Completed { effect, has_output })
+    result.map(|effect| ExtensionInvocationOutcome::Completed { effect })
 }
 
 fn set_error(error: &Mutex<Option<HostDiagnostic>>, value: Option<HostDiagnostic>) {

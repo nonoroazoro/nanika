@@ -6,5 +6,9 @@ use crate::LocalizedText;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ViewFilterOption {
     pub value: String,
-    pub title: LocalizedText
+    pub title: LocalizedText,
+    /// Optional presentation group; order within each group follows the option list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub group: Option<LocalizedText>
 }

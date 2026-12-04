@@ -14,6 +14,9 @@ mod configuration_schema;
 mod extension_contributions;
 #[path = "ExtensionManifest.rs"]
 mod extension_manifest;
+#[path = "ExtensionStateDeclaration.rs"]
+mod extension_state_declaration;
+pub use extension_state_declaration::ExtensionStateDeclaration;
 #[path = "ExtensionPackageError.rs"]
 mod extension_package_error;
 #[path = "ExtensionProtocol.rs"]
@@ -29,6 +32,8 @@ mod package;
 mod package_operation;
 #[path = "PackageTransaction.rs"]
 mod package_transaction;
+#[path = "PreferredWindowSize.rs"]
+mod preferred_window_size;
 #[path = "RootSearchContribution.rs"]
 mod root_search_contribution;
 #[path = "StagedPackage.rs"]
@@ -37,6 +42,7 @@ mod staged_package;
 mod staging_directory;
 #[path = "ViewContribution.rs"]
 mod view_contribution;
+pub use preferred_window_size::PreferredWindowSize;
 
 pub use command_contribution::*;
 pub use configuration_contribution::*;
@@ -78,3 +84,6 @@ pub use configuration_menu_item::ConfigurationMenuItem;
 #[path = "ConfigurationMenuGroup.rs"]
 mod configuration_menu_group;
 pub use configuration_menu_group::ConfigurationMenuGroup;
+
+#[path = "ExtensionProtocolWire.rs"]
+mod extension_protocol_wire;

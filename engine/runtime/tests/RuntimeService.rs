@@ -366,6 +366,9 @@ impl Fixture {
             })
             .to_string()
         });
+        for id in [HEALTHY, DELAYED] {
+            std::fs::create_dir_all(root.join("extension-data").join(id)).unwrap();
+        }
         Self {
             paths: NanikaPaths::from_roots(&root, root.join("cache"), root.join("config")),
             binary,
@@ -373,10 +376,21 @@ impl Fixture {
         }
     }
 
+    fn operation_root(&self, operation: &str) -> PathBuf {
+        // Invocation markers end in a sequence number, which is not part of
+        // the owning extension identity.
+        let id = [HEALTHY, DELAYED, "com.example.lifecycle"]
+            .into_iter()
+            .find(|id| operation.contains(id))
+            .unwrap_or(HEALTHY);
+        let root = self.paths.extension_data_root(id).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
     fn block(&self, operation: &str) {
         std::fs::write(
-            self.paths
-                .app_data_root()
+            self.operation_root(operation)
                 .join(format!("{operation}.block")),
             b"block"
         )
@@ -385,16 +399,14 @@ impl Fixture {
 
     fn release(&self, operation: &str) {
         std::fs::remove_file(
-            self.paths
-                .app_data_root()
+            self.operation_root(operation)
                 .join(format!("{operation}.block"))
         )
         .unwrap();
     }
 
     fn entered(&self, operation: &str) -> bool {
-        self.paths
-            .app_data_root()
+        self.operation_root(operation)
             .join(format!("{operation}.entered"))
             .exists()
     }
@@ -436,9 +448,10 @@ impl Fixture {
     }
 
     fn release_all(&self) {
-        for entry in std::fs::read_dir(self.paths.app_data_root())
+        for entry in std::fs::read_dir(self.paths.extension_data_dir())
             .unwrap()
             .flatten()
+            .flat_map(|directory| std::fs::read_dir(directory.path()).unwrap().flatten())
         {
             if entry
                 .path()
@@ -516,7 +529,8 @@ fn query_failure_is_a_local_warning_and_healthy_results_remain_usable() {
     std::fs::write(
         fixture
             .paths
-            .app_data_root()
+            .extension_data_root(DELAYED)
+            .unwrap()
             .join(format!("fail-search-{DELAYED}")),
         b"fail"
     )
@@ -542,7 +556,6 @@ fn query_failure_is_a_local_warning_and_healthy_results_remain_usable() {
             HEALTHY,
             "fixture.entry",
             "fixture.run",
-            "failure",
             nanika_protocol::ActionInvocation::Default
         )
         .unwrap()
@@ -568,17 +581,18 @@ fn shutdown_interrupts_a_pending_configuration_update() {
     let runtime = fixture.start();
     let generation = runtime.begin_query("ready").unwrap();
     wait_until(|| has_result(&runtime, generation, DELAYED));
-    fixture.block("update-configuration");
+    let operation = format!("update-configuration-{DELAYED}");
+    fixture.block(&operation);
     runtime
         .save_configuration(
             DELAYED,
-            "update-configuration",
+            &operation,
             "fixture.enabled".to_owned(),
             serde_json::json!(false),
             std::sync::Arc::new(|_| {})
         )
         .unwrap();
-    wait_until(|| fixture.entered("update-configuration"));
+    wait_until(|| fixture.entered(&operation));
     fixture.stop(runtime);
 }
 
@@ -601,6 +615,68 @@ fn live_configuration_updates_report_the_correlated_acknowledgement() {
     assert!(outcome.error.is_none());
     assert_eq!(outcome.saved["fixture.enabled"], false);
     assert_eq!(outcome.effective.unwrap()["fixture.enabled"], false);
+    fixture.stop(runtime);
+}
+
+#[test]
+fn inline_configuration_requires_the_current_instance_and_configuration_revision() {
+    let fixture = Fixture::new();
+    let runtime = fixture.start();
+    let generation = runtime.begin_query("ready").unwrap();
+    wait_until(|| has_result(&runtime, generation, HEALTHY));
+    let instance = runtime.instance_id(HEALTHY).unwrap();
+    let revision = runtime
+        .extension_configurations()
+        .into_iter()
+        .find(|configuration| configuration.extension_id == HEALTHY)
+        .unwrap()
+        .revision;
+    for (owner, version) in [(instance + 1, revision), (instance, revision + 1)] {
+        assert!(
+            runtime
+                .save_instance_configuration(
+                    HEALTHY,
+                    owner,
+                    version,
+                    "fixture.enabled".into(),
+                    false.into(),
+                    std::sync::Arc::new(|_| {})
+                )
+                .is_err()
+        );
+    }
+    let outcome = runtime
+        .save_instance_configuration(
+            HEALTHY,
+            instance,
+            revision,
+            "fixture.enabled".into(),
+            false.into(),
+            std::sync::Arc::new(|_| {})
+        )
+        .unwrap()
+        .wait()
+        .unwrap();
+    assert!(outcome.error.is_none());
+    assert_eq!(outcome.saved["fixture.enabled"], false);
+    assert!(
+        runtime
+            .save_instance_configuration(
+                HEALTHY,
+                instance,
+                revision,
+                "fixture.enabled".into(),
+                true.into(),
+                std::sync::Arc::new(|_| {})
+            )
+            .is_err()
+    );
+    let configuration = runtime
+        .extension_configurations()
+        .into_iter()
+        .find(|configuration| configuration.extension_id == HEALTHY)
+        .unwrap();
+    assert_eq!(configuration.saved["fixture.enabled"], false);
     fixture.stop(runtime);
 }
 
@@ -687,7 +763,11 @@ fn settings_distinguishes_validation_failure_from_saved_application_failure() {
     let generation = runtime.begin_query("ready").unwrap();
     wait_until(|| has_result(&runtime, generation, HEALTHY));
     std::fs::write(
-        fixture.paths.app_data_root().join("fail-settings-rejected"),
+        fixture
+            .paths
+            .extension_data_root(HEALTHY)
+            .unwrap()
+            .join("fail-settings-rejected"),
         b"reject"
     )
     .unwrap();
@@ -877,7 +957,6 @@ fn static_catalog_does_not_activate_on_demand_processes_and_success_is_recorded_
                     HEALTHY,
                     "fixture.entry",
                     nanika_protocol::COMMAND_EXECUTE_ACTION_ID,
-                    "fixture",
                     nanika_protocol::ActionInvocation::Default,
                 )
                 .is_err()
@@ -1044,7 +1123,6 @@ fn restricted_candidates_stay_searchable_but_enforce_execution_policy() {
                 HEALTHY,
                 "fixture.entry",
                 "fixture.run",
-                query,
                 invocation
             )
         };
@@ -1096,7 +1174,6 @@ fn static_command_preserves_confirmation_policy_through_runtime_dispatch() {
             HEALTHY,
             "fixture.entry",
             COMMAND_EXECUTE_ACTION_ID,
-            "fixture",
             invocation
         )
     };
@@ -1560,7 +1637,12 @@ fn live_disable_waits_for_cleanup_without_blocking_other_extensions_and_reenable
     assert!(
         fixture
             .paths
-            .app_data_root()
+            .extension_data_root(if cleanup.contains(DELAYED) {
+                DELAYED
+            } else {
+                HEALTHY
+            })
+            .unwrap()
             .join(format!("{cleanup}.completed"))
             .is_file()
     );
@@ -1582,6 +1664,82 @@ fn live_disable_waits_for_cleanup_without_blocking_other_extensions_and_reenable
             .is_err()
     );
     runtime.shutdown();
+}
+
+#[test]
+fn disabling_active_work_preserves_enablement_and_instance_until_work_settles() {
+    let fixture = Fixture::new();
+    std::fs::write(
+        fixture
+            .paths
+            .extension_data_root(HEALTHY)
+            .unwrap()
+            .join(format!("background-work-{HEALTHY}")),
+        b"active"
+    )
+    .unwrap();
+    let runtime = fixture.start();
+    let generation = runtime.begin_query("ready").unwrap();
+    wait_until(|| has_result(&runtime, generation, HEALTHY) && runtime.has_background_work());
+    let before = runtime
+        .extension_configurations()
+        .into_iter()
+        .find(|config| config.extension_id == HEALTHY)
+        .unwrap();
+    assert!(
+        runtime
+            .save_configuration(
+                HEALTHY,
+                "reject-active-settings",
+                "fixture.enabled".into(),
+                false.into(),
+                std::sync::Arc::new(|_| {})
+            )
+            .is_err()
+    );
+    let after = runtime
+        .extension_configurations()
+        .into_iter()
+        .find(|config| config.extension_id == HEALTHY)
+        .unwrap();
+    assert_eq!(after.saved, before.saved);
+    assert_eq!(after.effective, before.effective);
+    let instance = runtime.instance_id(HEALTHY);
+    let result = runtime
+        .set_extension_enabled(HEALTHY, false)
+        .unwrap()
+        .recv_timeout(WAIT)
+        .unwrap();
+    let error = result.unwrap_err().error;
+    assert_eq!(
+        error,
+        nanika_host::OperationError::new(nanika_host::OperationErrorCode::OperationPending)
+    );
+    assert_eq!(runtime.instance_id(HEALTHY), instance);
+    assert!(
+        runtime
+            .extension_info()
+            .iter()
+            .any(|info| info.id == HEALTHY && info.enabled)
+    );
+    assert!(runtime.has_background_work());
+    runtime.refresh_root_search(generation).unwrap();
+    wait_until(|| !runtime.has_background_work());
+    runtime
+        .set_extension_enabled(HEALTHY, false)
+        .unwrap()
+        .recv_timeout(WAIT)
+        .unwrap()
+        .unwrap();
+    assert!(
+        !runtime
+            .extension_info()
+            .iter()
+            .find(|info| info.id == HEALTHY)
+            .unwrap()
+            .enabled
+    );
+    fixture.stop(runtime);
 }
 
 #[test]
@@ -1675,7 +1833,8 @@ fn failed_registry_persistence_keeps_live_instance_and_failed_cleanup_remains_vi
     std::fs::write(
         fixture
             .paths
-            .app_data_root()
+            .extension_data_root(HEALTHY)
+            .unwrap()
             .join(format!("fail-cleanup-{HEALTHY}")),
         b"fail"
     )
@@ -1753,7 +1912,6 @@ fn disable_preserves_active_action_outcome_and_cancels_only_queued_actions() {
                 HEALTHY,
                 "fixture.entry",
                 "fixture.run",
-                "fixture",
                 nanika_protocol::ActionInvocation::Default
             )
             .unwrap()
@@ -1853,7 +2011,8 @@ fn repeated_exit_stops_after_one_restart_and_reports_both_failures() {
         std::fs::read_to_string(
             fixture
                 .paths
-                .app_data_root()
+                .extension_data_root(HEALTHY)
+                .unwrap()
                 .join(format!("initialize-{HEALTHY}.starts"))
         )
         .unwrap()
@@ -1919,7 +2078,8 @@ fn crash_restarts_with_new_authority_saved_configuration_and_current_query() {
     let starts = std::fs::read_to_string(
         fixture
             .paths
-            .app_data_root()
+            .extension_data_root(HEALTHY)
+            .unwrap()
             .join(format!("initialize-{HEALTHY}.starts"))
     )
     .unwrap();
@@ -1934,7 +2094,8 @@ fn initialization_failure_retries_once_without_blocking_other_extensions() {
     std::fs::write(
         fixture
             .paths
-            .app_data_root()
+            .extension_data_root(DELAYED)
+            .unwrap()
             .join(format!("fail-initialize-{DELAYED}")),
         b"fail"
     )
@@ -1977,7 +2138,8 @@ fn initialization_failure_retries_once_without_blocking_other_extensions() {
         std::fs::read_to_string(
             fixture
                 .paths
-                .app_data_root()
+                .extension_data_root(DELAYED)
+                .unwrap()
                 .join(format!("initialize-{DELAYED}.starts"))
         )
         .unwrap()
@@ -1995,7 +2157,8 @@ fn progress_only_publication_preserves_runtime_action_authority() {
     std::fs::write(
         fixture
             .paths
-            .app_data_root()
+            .extension_data_root(DELAYED)
+            .unwrap()
             .join(format!("empty-search-{DELAYED}")),
         b"empty"
     )
@@ -2022,7 +2185,6 @@ fn progress_only_publication_preserves_runtime_action_authority() {
             HEALTHY,
             "fixture.entry",
             "fixture.run",
-            "fixture",
             nanika_protocol::ActionInvocation::Default
         )
         .unwrap()
@@ -2070,7 +2232,8 @@ fn localized_invocation_errors_reach_search_and_settings_without_recording_succe
     fixture.manifests[0] = manifest.to_string();
     let marker = fixture
         .paths
-        .app_data_root()
+        .extension_data_root(HEALTHY)
+        .unwrap()
         .join("invocation-error-message");
     let runtime = fixture.start();
     let generation = runtime.begin_query("fixture").unwrap();
@@ -2176,7 +2339,8 @@ fn localized_initialization_failures_survive_recovery_and_explicit_reenable() {
         fixture.manifests[0] = manifest.to_string();
         let marker = fixture
             .paths
-            .app_data_root()
+            .extension_data_root(HEALTHY)
+            .unwrap()
             .join("initialize-error-message");
         std::fs::write(&marker, message).unwrap();
         let runtime = fixture.start();
@@ -2216,7 +2380,8 @@ fn localized_initialization_failures_survive_recovery_and_explicit_reenable() {
         }
         let starts = fixture
             .paths
-            .app_data_root()
+            .extension_data_root(HEALTHY)
+            .unwrap()
             .join(format!("initialize-{HEALTHY}.starts"));
         assert_eq!(std::fs::read_to_string(&starts).unwrap().lines().count(), 2);
         std::fs::remove_file(marker).unwrap();
@@ -2287,7 +2452,11 @@ fn localized_refresh_failures_retain_warnings_and_results_until_explicit_retry()
     let instance = runtime.instance_id(HEALTHY).unwrap();
     let before = runtime.latest_snapshot().unwrap();
     let before_warnings = runtime.search_warnings();
-    let marker = fixture.paths.app_data_root().join("refresh-error-message");
+    let marker = fixture
+        .paths
+        .extension_data_root(HEALTHY)
+        .unwrap()
+        .join("refresh-error-message");
     let mut retained = None;
     for id in ["refresh-failed", "missing"] {
         std::fs::write(&marker, id).unwrap();
@@ -2369,7 +2538,8 @@ fn localized_configuration_failures_preserve_transaction_facts_and_explicit_retr
         let instance = runtime.instance_id(HEALTHY).unwrap();
         let marker = fixture
             .paths
-            .app_data_root()
+            .extension_data_root(HEALTHY)
+            .unwrap()
             .join("configuration-error-message");
         let mut retained = None;
         for id in ["apply-failed", "missing"] {
@@ -2498,7 +2668,6 @@ fn localized_view_failures_preserve_the_open_view_until_close_succeeds() {
             HEALTHY,
             "fixture.view",
             nanika_protocol::VIEW_OPEN_ACTION_ID,
-            "fixture",
             nanika_protocol::ActionInvocation::Default
         )
         .unwrap()
@@ -2521,7 +2690,11 @@ fn localized_view_failures_preserve_the_open_view_until_close_succeeds() {
         ("view-error-message", false),
         ("view-close-error-message", true)
     ] {
-        let marker = fixture.paths.app_data_root().join(marker);
+        let marker = fixture
+            .paths
+            .extension_data_root(HEALTHY)
+            .unwrap()
+            .join(marker);
         for id in ["view-failed", "missing"] {
             std::fs::write(&marker, id).unwrap();
             let receiver = if close {
@@ -2570,7 +2743,8 @@ fn localized_view_failures_preserve_the_open_view_until_close_succeeds() {
                 .unwrap()
                 .unwrap();
             assert_eq!(
-                chunk.value, "Fixture view",
+                _text_chunk(chunk).value,
+                "Fixture view",
                 "failed update/close must retain the open source"
             );
         }
@@ -2648,7 +2822,6 @@ fn localized_text_failures_survive_runtime_delivery_and_allow_explicit_retry() {
             HEALTHY,
             "fixture.view",
             nanika_protocol::VIEW_OPEN_ACTION_ID,
-            "fixture",
             nanika_protocol::ActionInvocation::Default
         )
         .unwrap()
@@ -2663,7 +2836,11 @@ fn localized_text_failures_survive_runtime_delivery_and_allow_explicit_retry() {
         panic!("view opens");
     };
     let instance = runtime.instance_id(HEALTHY).unwrap();
-    let marker = fixture.paths.app_data_root().join("text-error-message");
+    let marker = fixture
+        .paths
+        .extension_data_root(HEALTHY)
+        .unwrap()
+        .join("text-error-message");
     for id in ["read-failed", "missing"] {
         std::fs::write(&marker, id).unwrap();
         let error = runtime
@@ -2710,7 +2887,7 @@ fn localized_text_failures_survive_runtime_delivery_and_allow_explicit_retry() {
         .recv_timeout(WAIT)
         .unwrap()
         .unwrap();
-    assert_eq!(chunk.value, "Fixture view");
+    assert_eq!(_text_chunk(chunk).value, "Fixture view");
     assert_eq!(runtime.instance_id(HEALTHY), Some(instance));
     fixture.stop(runtime);
 }
@@ -2725,7 +2902,11 @@ fn pending_text_read_does_not_serialize_external_view_input() {
     }]);
     fixture.manifests[0] = manifest.to_string();
     std::fs::write(
-        fixture.paths.app_data_root().join("defer-text-read"),
+        fixture
+            .paths
+            .extension_data_root(HEALTHY)
+            .unwrap()
+            .join("defer-text-read"),
         b"defer"
     )
     .unwrap();
@@ -2746,7 +2927,6 @@ fn pending_text_read_does_not_serialize_external_view_input() {
             HEALTHY,
             "fixture.view",
             nanika_protocol::VIEW_OPEN_ACTION_ID,
-            "fixture",
             nanika_protocol::ActionInvocation::Default
         )
         .unwrap()
@@ -2806,7 +2986,7 @@ fn pending_text_read_does_not_serialize_external_view_input() {
         "view input completes before deferred text is released"
     );
     assert_eq!(
-        pending.recv_timeout(WAIT).unwrap().unwrap().value,
+        _text_chunk(pending.recv_timeout(WAIT).unwrap().unwrap()).value,
         "Fixture view"
     );
     fixture.stop(runtime);
@@ -2911,4 +3091,404 @@ fn settings_actions_validate_declaration_confirmation_and_instance_and_share_adm
         .invoke_settings_action(HEALTHY, instance, "fixture.reset", Confirmed)
         .unwrap();
     fixture.stop(runtime);
+}
+
+#[test]
+fn state_after_view_close_is_independent_of_interleaved_settings_write() {
+    let mut fixture = Fixture::new();
+    fixture.manifests.truncate(1);
+    let mut manifest: serde_json::Value = serde_json::from_str(&fixture.manifests[0]).unwrap();
+    manifest["permissions"] = serde_json::json!(["state.read", "state.write"]);
+    manifest["state"] = serde_json::json!({"maxBytes": 512, "schema": {
+        "type": "object", "properties": {"id": {"type": "string", "maxLength": 128}}
+    }});
+    manifest["contributes"]["views"] = serde_json::json!([{"id": "fixture.view", "title": "Fixture view", "description": "State after close"}]);
+    fixture.manifests[0] = manifest.to_string();
+    let runtime = fixture.start();
+    let generation = runtime.begin_query("fixture").unwrap();
+    wait_until(|| has_result(&runtime, generation, HEALTHY));
+    let opened = runtime
+        .invoke(
+            &runtime.latest_snapshot().unwrap(),
+            HEALTHY,
+            "fixture.view",
+            nanika_protocol::VIEW_OPEN_ACTION_ID,
+            nanika_protocol::ActionInvocation::Default
+        )
+        .unwrap()
+        .recv_timeout(WAIT)
+        .unwrap()
+        .unwrap();
+    let nanika_host::ExtensionInvocationOutcome::Completed {
+        effect:
+            nanika_protocol::NavigationEffect::Push {
+                view_id, revision, ..
+            },
+        ..
+    } = opened
+    else {
+        panic!("expected open view");
+    };
+    std::fs::write(
+        fixture
+            .paths
+            .extension_data_root(HEALTHY)
+            .unwrap()
+            .join("state-after-view-close"),
+        b"enabled"
+    )
+    .unwrap();
+    let instance = runtime.instance_id(HEALTHY).unwrap();
+    runtime
+        .close_view(HEALTHY, instance, generation, view_id, revision)
+        .unwrap()
+        .recv_timeout(WAIT)
+        .unwrap()
+        .unwrap();
+    let settings = runtime
+        .save_configuration(
+            HEALTHY,
+            "state-interleave",
+            "fixture.enabled".into(),
+            false.into(),
+            std::sync::Arc::new(|_| {})
+        )
+        .unwrap()
+        .wait()
+        .unwrap();
+    wait_until(|| {
+        fixture
+            .paths
+            .extension_data_root(HEALTHY)
+            .unwrap()
+            .join("state-verified")
+            .exists()
+    });
+    assert!(settings.error.is_none());
+    assert_eq!(settings.saved["fixture.enabled"], false);
+    assert_eq!(settings.effective.unwrap()["fixture.enabled"], false);
+    let state = nanika_storage::ExtensionStateStore::open(
+        &fixture.paths.extension_state_database(HEALTHY).unwrap(),
+        HEALTHY,
+        512
+    )
+    .unwrap()
+    .read()
+    .unwrap();
+    assert_eq!(state.revision, 1);
+    assert_eq!(state.value, serde_json::json!({}));
+    let other = nanika_storage::ExtensionStateStore::open(
+        &fixture
+            .paths
+            .extension_state_database("com.example.foreign")
+            .unwrap(),
+        "com.example.foreign",
+        512
+    )
+    .unwrap()
+    .read()
+    .unwrap();
+    assert_eq!(other.revision, 0);
+    fixture.stop(runtime);
+}
+
+#[test]
+fn conversation_fixture_roundtrips_inputs_text_permissions_and_closed_view_failures() {
+    use nanika_protocol::{ConversationEvent, ConversationOperationState, View, ViewEvent};
+    let mut fixture = Fixture::new();
+    fixture.manifests.truncate(1);
+    let mut manifest: serde_json::Value = serde_json::from_str(&fixture.manifests[0]).unwrap();
+    manifest["contributes"]["views"] = serde_json::json!([{"id":"fixture.view", "title":"Conversation fixture", "description":"Conversation contract"}]);
+    fixture.manifests[0] = manifest.to_string();
+    std::fs::write(
+        fixture
+            .paths
+            .extension_data_root(HEALTHY)
+            .unwrap()
+            .join("conversation-fixture"),
+        b"enabled"
+    )
+    .unwrap();
+    let runtime = fixture.start();
+    let generation = runtime.begin_query("fixture").unwrap();
+    wait_until(|| {
+        runtime.latest_snapshot().is_some_and(|snapshot| {
+            snapshot
+                .results
+                .iter()
+                .any(|result| result.candidate.entry_id() == "fixture.view")
+        })
+    });
+    let opened = runtime
+        .invoke(
+            &runtime.latest_snapshot().unwrap(),
+            HEALTHY,
+            "fixture.view",
+            nanika_protocol::VIEW_OPEN_ACTION_ID,
+            nanika_protocol::ActionInvocation::Default
+        )
+        .unwrap()
+        .recv_timeout(WAIT)
+        .unwrap()
+        .unwrap();
+    let nanika_host::ExtensionInvocationOutcome::Completed {
+        effect:
+            nanika_protocol::NavigationEffect::Push {
+                view_id,
+                mut revision,
+                view
+            }
+    } = opened
+    else {
+        panic!("expected conversation view");
+    };
+    let View::Conversation { conversation } = *view else {
+        panic!("expected conversation");
+    };
+    let binding = conversation.binding.clone();
+    let instance = runtime.instance_id(HEALTHY).unwrap();
+    let event = |event, revision: &mut u64| {
+        let completion = runtime
+            .view_event(
+                HEALTHY,
+                instance,
+                generation,
+                &view_id,
+                *revision,
+                ViewEvent::Conversation { event }
+            )
+            .unwrap()
+            .recv_timeout(WAIT)
+            .unwrap()
+            .unwrap();
+        *revision = completion.revision;
+        let Some(View::Conversation { conversation }) = completion.view else {
+            panic!("expected updated conversation");
+        };
+        conversation
+    };
+    let submit = |control: &str, sequence: u32, text: &str| ConversationEvent::TextSubmitted {
+        binding: binding.clone(),
+        control_id: control.into(),
+        submission_id: sequence.try_into().unwrap(),
+        text: text.into()
+    };
+    let index = |source: &nanika_protocol::TranscriptSource, offset| {
+        let response = runtime
+            .read_text(
+                HEALTHY,
+                instance,
+                generation,
+                view_id.clone(),
+                nanika_protocol::SourceRead::Transcript(nanika_protocol::TranscriptRead::Index {
+                    source: source.clone(),
+                    offset,
+                    since: 0
+                })
+            )
+            .unwrap()
+            .recv_timeout(WAIT)
+            .unwrap()
+            .unwrap();
+        let nanika_protocol::SourceChunk::Transcript { entries, .. } = response else {
+            panic!("expected transcript index")
+        };
+        entries
+    };
+    let initial = index(&conversation.transcript, 0);
+    let old_document = &initial[0].message.document;
+    let old_read = nanika_protocol::SourceRead::Transcript(nanika_protocol::TranscriptRead::Text {
+        source: conversation.transcript.clone(),
+        read: nanika_protocol::TextRead {
+            document_id: old_document.id.clone(),
+            revision: old_document.revision.clone(),
+            index: 0
+        }
+    });
+    assert_eq!(
+        _text_chunk(
+            runtime
+                .read_text(
+                    HEALTHY,
+                    instance,
+                    generation,
+                    view_id.clone(),
+                    old_read.clone()
+                )
+                .unwrap()
+                .recv_timeout(WAIT)
+                .unwrap()
+                .unwrap()
+        )
+        .value,
+        "Hello"
+    );
+    let updated = event(submit("composer", 1, "Streaming input 世界"), &mut revision);
+    assert!(matches!(
+        updated.operation.as_ref().unwrap().state,
+        ConversationOperationState::Admitted {}
+    ));
+    let updated_index = index(&updated.transcript, 0);
+    assert_ne!(
+        updated_index[0].message.document.revision,
+        old_document.revision
+    );
+    assert!(
+        runtime
+            .read_text(HEALTHY, instance, generation, view_id.clone(), old_read)
+            .unwrap()
+            .recv_timeout(WAIT)
+            .unwrap()
+            .is_err()
+    );
+    let document = &updated_index[0].message.document;
+    let read = nanika_protocol::SourceRead::Transcript(nanika_protocol::TranscriptRead::Text {
+        source: updated.transcript.clone(),
+        read: nanika_protocol::TextRead {
+            document_id: document.id.clone(),
+            revision: document.revision.clone(),
+            index: 0
+        }
+    });
+    assert_eq!(
+        _text_chunk(
+            runtime
+                .read_text(HEALTHY, instance, generation, view_id.clone(), read)
+                .unwrap()
+                .recv_timeout(WAIT)
+                .unwrap()
+                .unwrap()
+        )
+        .value,
+        "Streaming input 世界"
+    );
+    let renamed = event(submit("rename", 2, "Native title"), &mut revision);
+    assert_eq!(renamed.title, "Native title".into());
+    let permission = ConversationEvent::PermissionSelected {
+        binding: binding.clone(),
+        request_id: "permission-1".into(),
+        option_id: "allow-once".into()
+    };
+    assert!(
+        event(permission.clone(), &mut revision)
+            .permissions
+            .is_empty()
+    );
+    assert!(
+        runtime
+            .view_event(
+                HEALTHY,
+                instance,
+                generation,
+                &view_id,
+                revision,
+                ViewEvent::Conversation { event: permission }
+            )
+            .unwrap()
+            .recv_timeout(WAIT)
+            .unwrap()
+            .is_err()
+    );
+    let stopped = event(
+        ConversationEvent::ActionInvoked {
+            binding: binding.clone(),
+            submission_id: 3.try_into().unwrap(),
+            action_id: "stop".into(),
+            invocation: nanika_protocol::ActionInvocation::Explicit
+        },
+        &mut revision
+    );
+    assert!(matches!(
+        stopped.operation.as_ref().unwrap().state,
+        ConversationOperationState::Completed {}
+    ));
+    let page = index(&stopped.transcript, 1);
+    assert_eq!(page.len(), 2);
+    assert_eq!(page[0].ordinal, 1);
+    let switched = event(
+        ConversationEvent::ActionInvoked {
+            binding: binding.clone(),
+            submission_id: 4.try_into().unwrap(),
+            action_id: "switch".into(),
+            invocation: nanika_protocol::ActionInvocation::Explicit
+        },
+        &mut revision
+    );
+    assert_ne!(switched.binding, binding);
+    assert!(
+        runtime
+            .view_event(
+                HEALTHY,
+                instance,
+                generation,
+                &view_id,
+                revision,
+                ViewEvent::Conversation {
+                    event: submit("composer", 5, "stale")
+                }
+            )
+            .unwrap()
+            .recv_timeout(WAIT)
+            .unwrap()
+            .is_err()
+    );
+    runtime
+        .close_view(HEALTHY, instance, generation, &view_id, revision)
+        .unwrap()
+        .recv_timeout(WAIT)
+        .unwrap()
+        .unwrap();
+    assert!(
+        runtime
+            .view_event(
+                HEALTHY,
+                instance,
+                generation,
+                &view_id,
+                revision,
+                ViewEvent::Resumed
+            )
+            .unwrap()
+            .recv_timeout(WAIT)
+            .unwrap()
+            .is_err()
+    );
+    fixture.stop(runtime);
+}
+
+#[test]
+fn extensions_receive_independent_data_cache_and_temporary_roots() {
+    let fixture = Fixture::new();
+    let runtime = fixture.start();
+    for id in [HEALTHY, DELAYED] {
+        let data = fixture.paths.extension_data_root(id).unwrap();
+        let cache = fixture.paths.extension_cache_root(id).unwrap();
+        wait_until(|| data.join("runtime-paths.txt").exists());
+        let observed = std::fs::read_to_string(data.join("runtime-paths.txt")).unwrap();
+        assert_eq!(
+            observed,
+            format!(
+                "{}\n{}\n{}\n",
+                data.display(),
+                cache.display(),
+                cache.join("tmp").display()
+            )
+        );
+        assert!(cache.join("tmp").is_dir());
+    }
+    assert!(
+        !fixture
+            .paths
+            .app_data_root()
+            .join("runtime-paths.txt")
+            .exists()
+    );
+    fixture.stop(runtime);
+}
+
+fn _text_chunk(source: nanika_protocol::SourceChunk) -> nanika_protocol::TextChunk {
+    let nanika_protocol::SourceChunk::Text { chunk } = source else {
+        panic!("expected text source")
+    };
+    chunk
 }

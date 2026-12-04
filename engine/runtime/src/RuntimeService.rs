@@ -14,7 +14,7 @@ use crate::{
     BuiltInExtensionInventory, ConfigurationSaveError, ExtensionConfigurationRegistry,
     ExtensionInvocationOutcome, ExtensionRuntime, ExtensionSearchCoordinator, HostServiceHandler,
     HostServiceRouter, LifecycleError, LifecycleFailure, OperationError,
-    OperationErrorCode as Code, RuntimeOutputUpdate, RuntimeUpdateBatch, RuntimeViewCompletion
+    OperationErrorCode as Code, RuntimeViewCompletion
 };
 
 /// UI-independent owner for storage, search, extension processes, and host services.
@@ -39,6 +39,11 @@ pub struct RuntimeService {
 }
 
 impl RuntimeService {
+    /// Whether a live extension reports accepted work beyond its request response.
+    pub fn has_background_work(&self) -> bool {
+        self.extensions.has_background_work()
+    }
+
     pub fn start(
         paths: &NanikaPaths,
         built_in_manifests: &[&str],
@@ -205,6 +210,7 @@ impl RuntimeService {
             };
             // Installed metadata remains available without a live worker or schema.
             extension_info.push(crate::RuntimeExtensionInfo {
+                preferred_window_size: extension.preferred_window_size,
                 resource_scope: extension.localization.as_ref().map(|resources| {
                     crate::ExtensionResourceScope {
                         extension_id: extension.extension_id.clone(),
@@ -379,7 +385,6 @@ impl RuntimeService {
         extension_id: &str,
         entry_id: &str,
         action_id: &str,
-        query_context: &str,
         invocation: nanika_protocol::ActionInvocation
     ) -> Result<
         std::sync::mpsc::Receiver<Result<ExtensionInvocationOutcome, OperationError>>,
@@ -417,8 +422,7 @@ impl RuntimeService {
             instance_id,
             snapshot.generation,
             candidate.entry_id(),
-            action_id,
-            query_context
+            action_id
         )
     }
 
@@ -461,8 +465,7 @@ impl RuntimeService {
                 instance_id,
                 0,
                 nanika_protocol::SETTINGS_ENTRY_ID,
-                action_id,
-                ""
+                action_id
             )?
             .recv()
             .map_err(|_| {
@@ -525,14 +528,7 @@ impl RuntimeService {
                 && candidate.action_id() == action_id
         });
         let outcome = self
-            .invoke(
-                snapshot,
-                extension_id,
-                entry_id,
-                action_id,
-                query_context,
-                invocation
-            )?
+            .invoke(snapshot, extension_id, entry_id, action_id, invocation)?
             .recv()
             .map_err(|_| {
                 OperationError::with_detail(
@@ -919,11 +915,12 @@ impl RuntimeService {
         instance_id: u64,
         generation: u64,
         view_id: String,
-        read: nanika_protocol::TextRead
+        read: impl Into<nanika_protocol::SourceRead>
     ) -> Result<
-        std::sync::mpsc::Receiver<Result<nanika_protocol::TextChunk, crate::OperationError>>,
+        std::sync::mpsc::Receiver<Result<nanika_protocol::SourceChunk, crate::OperationError>>,
         crate::OperationError
     > {
+        let read = read.into();
         read.validate().map_err(|detail| {
             crate::OperationError::with_detail(crate::OperationErrorCode::InvalidTextRead, detail)
         })?;
@@ -1011,27 +1008,51 @@ impl RuntimeService {
         )
     }
 
-    pub fn take_updates(&self) -> RuntimeUpdateBatch {
-        let outputs = self
-            .extensions
-            .take_invocation_outputs()
-            .into_iter()
-            .map(|update| RuntimeOutputUpdate {
-                instance_id: update.instance_id,
-                invocation_id: update.invocation_id,
-                extension_id: update.extension_id,
-                generation: update.generation,
-                text: update.text
-            })
-            .collect();
-        RuntimeUpdateBatch { outputs }
+    /// Reserve the same configuration/lifecycle boundary before checking inline-view authority.
+    pub fn save_instance_configuration(
+        &self,
+        extension_id: &str,
+        instance_id: u64,
+        revision: u64,
+        key: String,
+        value: serde_json::Value,
+        progress: crate::ConfigurationProgressHandler
+    ) -> Result<crate::ConfigurationSaveReceipt, ConfigurationSaveError> {
+        let operation = self
+            .configurations
+            .prepare(extension_id, key, value)
+            .map_err(ConfigurationSaveError::rejected)?;
+        if self.instance_id(extension_id) != Some(instance_id)
+            || self.configurations.outcome(extension_id, None).revision != revision
+        {
+            return Err(ConfigurationSaveError::rejected(OperationError::new(
+                Code::ConfigurationChanged
+            )));
+        }
+        self._submit_configuration(
+            operation,
+            format!("view-{instance_id}-{revision}"),
+            progress
+        )
     }
+
     fn _submit_configuration(
         &self,
         operation: crate::ConfigurationOperation,
         request_id: impl Into<String>,
         progress: crate::ConfigurationProgressHandler
     ) -> Result<crate::ConfigurationSaveReceipt, ConfigurationSaveError> {
+        // Reject known accepted work before persistence or application. This
+        // preserves both saved and confirmed effective configuration on refusal.
+        if self
+            .extensions
+            .worker(&operation.extension_id)
+            .is_some_and(|worker| worker.has_background_work())
+        {
+            return Err(ConfigurationSaveError::rejected(OperationError::new(
+                Code::OperationPending
+            )));
+        }
         let extensions = Arc::clone(&self.extensions);
         let extension_id = operation.extension_id.clone();
         let request_id = request_id.into();
@@ -1076,6 +1097,16 @@ impl RuntimeService {
         enabled: bool
     ) -> Result<(), LifecycleFailure> {
         use crate::RuntimeExtensionState as State;
+        // The caller drains user-operation admission before entering lifecycle work.
+        // Reject before persisting enablement or retiring any instance authority.
+        if !enabled
+            && self
+                .extensions
+                .worker(extension_id)
+                .is_some_and(|worker| worker.has_background_work())
+        {
+            return Err(LifecycleFailure::new(Code::OperationPending));
+        }
         if enabled && let Some(worker) = self.extensions.worker(extension_id) {
             if worker.instance.is_active() {
                 return Ok(());
@@ -1330,20 +1361,32 @@ impl RuntimeService {
         let owned_descriptor = descriptor.clone();
         let paths = self.paths.clone();
         let source = crate::ExtensionRuntimeSource {
+            state_access: descriptor
+                .state
+                .clone()
+                .map(|declaration| crate::ExtensionStateAccess {
+                    database: self
+                        .paths
+                        .extension_state_database(extension_id)
+                        .expect("validated installed extension identity"),
+                    declaration,
+                    writable: descriptor
+                        .permissions
+                        .iter()
+                        .any(|permission| permission == "state.write")
+                }),
             localization: descriptor.localization.clone(),
             activation: if restarting {
                 nanika_extension_package::ExtensionActivation::Startup
             } else {
                 descriptor.activation
             },
-            live_configuration: matches!(descriptor.protocol, ExtensionProtocol::Nanika { .. }),
-            start: Box::new(move |configuration| {
+            start: Box::new(move || {
                 let runtime = spawn_runtime(
-                    &owned_descriptor.extension_id,
                     owned_descriptor.protocol,
                     &owned_descriptor.program,
-                    &paths,
-                    configuration
+                    &owned_descriptor.extension_id,
+                    &paths
                 )?;
                 Ok(runtime)
             })
@@ -1377,32 +1420,31 @@ impl Drop for RuntimeService {
 }
 
 fn spawn_runtime(
-    extension_id: &str,
     protocol: ExtensionProtocol,
     program: &Path,
-    paths: &NanikaPaths,
-    configuration: nanika_protocol::ExtensionConfiguration
+    extension_id: &str,
+    paths: &NanikaPaths
 ) -> Result<ExtensionRuntime, std::io::Error> {
-    ExtensionRuntime::spawn_with_configuration(
-        extension_id,
+    let data = paths.extension_data_root(extension_id)?;
+    let cache = paths.extension_cache_root(extension_id)?;
+    let temporary = cache.join("tmp");
+    for directory in [&data, &cache, &temporary] {
+        std::fs::create_dir_all(directory)?;
+    }
+    ExtensionRuntime::spawn_with(
         protocol,
         program,
-        extension_arguments(protocol, paths),
-        Default::default(),
-        configuration
-    )
-}
-
-fn extension_arguments(protocol: ExtensionProtocol, paths: &NanikaPaths) -> Vec<OsString> {
-    match protocol {
-        ExtensionProtocol::Nanika {
-            protocol_version: 1
-        } => vec![
-            path_argument("data-root", paths.app_data_root()),
-            path_argument("cache-root", paths.cache_root()),
+        vec![
+            path_argument("data-root", &data),
+            path_argument("cache-root", &cache),
         ],
-        _ => Vec::new()
-    }
+        [
+            ("TMPDIR".into(), temporary.clone().into_os_string()),
+            ("TMP".into(), temporary.clone().into_os_string()),
+            ("TEMP".into(), temporary.into_os_string())
+        ],
+        Default::default()
+    )
 }
 
 fn path_argument(name: &str, path: &Path) -> OsString {

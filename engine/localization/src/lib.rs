@@ -32,7 +32,9 @@ mod progress;
 mod views;
 pub use candidates::candidate_search_text;
 pub use progress::validate_progress_presentation;
-pub use views::{validate_navigation_presentation, validate_view_presentation};
+pub use views::{
+    validate_navigation_presentation, validate_source_presentation, validate_view_presentation
+};
 mod source;
 mod typescript;
 pub use actions::validate_action_presentation;

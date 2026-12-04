@@ -21,20 +21,61 @@ pub fn validate_view_presentation(
     view.validate()?;
     view.visit_actions(&mut |actions| validate_action_presentation(actions, resources))?;
     view.visit_texts(&mut |field, text, maximum, allow_empty| {
-        if !matches!(text, LocalizedText::Message(_)) {
-            return Ok(());
-        }
-        let resources = resources
-            .ok_or_else(|| format!("{field}: message reference requires localization resources"))?;
-        for locale in [SupportedLocale::English, SupportedLocale::SimplifiedChinese] {
-            for platform in ["macos", "windows"] {
-                resources
-                    .format(locale, text, platform, maximum, allow_empty)
-                    .map_err(|error| {
-                        format!("{field}: {}: {platform}: {error}", locale.as_str())
-                    })?;
+        _validate_text(field, text, maximum, allow_empty, resources)
+    })
+}
+
+/// Source pages have the same localization authority as their owning view.
+pub fn validate_source_presentation(
+    source: &nanika_protocol::SourceChunk,
+    resources: Option<&ResourceSet>
+) -> Result<(), String> {
+    if let nanika_protocol::SourceChunk::Transcript { entries, .. } = source {
+        for entry in entries {
+            for (field, text, maximum) in [
+                ("message label", entry.message.label.as_ref(), 256),
+                (
+                    "message explanation",
+                    entry.message.explanation.as_ref(),
+                    2048
+                ),
+                (
+                    "activity summary",
+                    entry
+                        .message
+                        .details
+                        .as_ref()
+                        .and_then(|details| details.summary.as_ref()),
+                    1024
+                )
+            ] {
+                if let Some(text) = text {
+                    _validate_text(field, text, maximum, false, resources)?;
+                }
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
+}
+
+fn _validate_text(
+    field: &str,
+    text: &LocalizedText,
+    maximum: usize,
+    allow_empty: bool,
+    resources: Option<&ResourceSet>
+) -> Result<(), String> {
+    if !matches!(text, LocalizedText::Message(_)) {
+        return Ok(());
+    }
+    let resources = resources
+        .ok_or_else(|| format!("{field}: message reference requires localization resources"))?;
+    for locale in [SupportedLocale::English, SupportedLocale::SimplifiedChinese] {
+        for platform in ["macos", "windows"] {
+            resources
+                .format(locale, text, platform, maximum, allow_empty)
+                .map_err(|error| format!("{field}: {}: {platform}: {error}", locale.as_str()))?;
+        }
+    }
+    Ok(())
 }

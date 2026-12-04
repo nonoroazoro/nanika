@@ -89,7 +89,6 @@ fn process_refreshes_a_configured_root_and_contributes_candidates() {
     assert!(
         cache_root
             .join("icons")
-            .join("com.nanika.application")
             .join(icon_key)
             .join("32.png")
             .is_file()
@@ -172,16 +171,15 @@ fn process_refreshes_a_configured_root_and_contributes_candidates() {
 }
 
 #[test]
-fn process_keeps_search_available_when_startup_icon_cache_fails() {
+fn process_keeps_search_available_and_refreshes_icons_after_cache_recovery() {
     let root = test_root("startup-cache-failure");
     let data_root = root.join("data");
     let cache_root = root.join("cache");
     let applications = root.join("applications");
     std::fs::create_dir_all(&applications).expect("application root should exist");
     create_application_fixture(&applications);
-    std::fs::create_dir_all(cache_root.join("icons")).expect("icon parent should exist");
-    std::fs::write(cache_root.join("icons/com.nanika.application"), [])
-        .expect("invalid icon root should exist");
+    std::fs::create_dir_all(&cache_root).expect("icon parent should exist");
+    std::fs::write(cache_root.join("icons"), []).expect("invalid icon root should exist");
 
     let mut child = Command::new(PathBuf::from(env!(
         "CARGO_BIN_EXE_nanika-extension-application"
@@ -195,6 +193,16 @@ fn process_keeps_search_available_when_startup_icon_cache_fails() {
     .stderr(Stdio::piped())
     .spawn()
     .expect("application extension should spawn");
+    let stderr = child.stderr.take().expect("child stderr");
+    let (failed, failure) = std::sync::mpsc::sync_channel(1);
+    let diagnostics = std::thread::spawn(move || {
+        use std::io::BufRead;
+        for line in BufReader::new(stderr).lines() {
+            if line.unwrap().contains("application icon cache failed") {
+                let _ = failed.try_send(());
+            }
+        }
+    });
     let mut input = BufWriter::new(child.stdin.take().expect("child stdin"));
     let mut output = BufReader::new(child.stdout.take().expect("child stdout"));
     let mut catalog = std::collections::HashMap::new();
@@ -223,8 +231,49 @@ fn process_keeps_search_available_when_startup_icon_cache_fails() {
             .iter()
             .any(|entry| entry.title == "Nanika Sample".into())
     );
+    // Exercise native icon rendering inside the real extension binary. Foundation
+    // treats a Cargo test executable's large deps directory as its main bundle.
+    // Confirm actual cache-write failure, not the initial pending icon placeholder.
+    failure
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("icon preparation must report cache failure");
+    let icon_root = cache_root.join("icons");
+    std::fs::remove_file(&icon_root).unwrap();
+    std::fs::create_dir_all(&icon_root).unwrap();
+    write_frame(
+        &mut input,
+        &Message::Refresh {
+            request_id: "recover-icons".into(),
+            generation: 3
+        }
+    )
+    .unwrap();
+    assert!(matches!(
+        read_response(&mut output, "recovery refresh"),
+        Some(Message::Refreshed { generation: 3, .. })
+    ));
+    loop {
+        let entries = read_catalog(&mut input, &mut output, &mut catalog);
+        if let Some(reference) = entries
+            .iter()
+            .find(|entry| entry.title == "Nanika Sample".into())
+            .and_then(|entry| match &entry.icon {
+                Some(nanika_protocol::IconSource::Cache(reference)) => Some(reference),
+                _ => None
+            })
+        {
+            assert!(icon_root.join(reference.key()).join("32.png").is_file());
+            break;
+        }
+        prepare_entries(&mut input, 3, &entries);
+        assert!(matches!(
+            read_frame(&mut output).unwrap(),
+            Some(Message::CandidatesChanged)
+        ));
+    }
     drop(input);
     assert!(child.wait().expect("child should exit").success());
+    diagnostics.join().unwrap();
     std::fs::remove_dir_all(root).expect("test root should be removable");
 }
 
@@ -627,75 +676,4 @@ fn graceful_discovery_shutdown_drains_a_full_event_queue() {
         .unwrap();
     thread.join().unwrap();
     std::fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
-fn refresh_retries_failed_icon_preparation_after_cache_access_is_restored() {
-    use nanika_extension_application::{ApplicationConfig, DiscoveryWorker, RuntimeEvent};
-    use std::sync::{Arc, RwLock, mpsc};
-    use std::time::{Duration, Instant};
-
-    let root = test_root("icon-refresh-recovery");
-    let applications = root.join("applications");
-    std::fs::create_dir_all(&applications).unwrap();
-    create_application_fixture(&applications);
-    let icon_root = root.join("icons");
-    std::fs::write(&icon_root, []).unwrap();
-    let config =
-        ApplicationConfig::from_configuration(&application_configuration(&applications)).unwrap();
-    let entries = Arc::new(RwLock::new(std::collections::HashMap::new()));
-    let (sender, events) = mpsc::sync_channel(8);
-    let worker = DiscoveryWorker::spawn(
-        root.join("application.db"),
-        icon_root.clone(),
-        Arc::new(RwLock::new(config)),
-        Arc::clone(&entries),
-        sender
-    )
-    .unwrap();
-    while !matches!(
-        events.recv_timeout(Duration::from_secs(5)).unwrap(),
-        RuntimeEvent::ScanFinished { .. }
-    ) {}
-    let id = entries
-        .read()
-        .unwrap()
-        .values()
-        .find(|entry| entry.display_name == "Nanika Sample")
-        .unwrap()
-        .entry_id
-        .clone();
-    worker.prepare_entries(1, vec![id.clone()]);
-    assert!(matches!(
-        events.recv_timeout(Duration::from_secs(5)).unwrap(),
-        RuntimeEvent::CatalogUpdated { .. }
-    ));
-    assert_eq!(
-        entries.read().unwrap()[&id].candidate().icon,
-        Some(nanika_protocol::IconSource::Empty)
-    );
-    std::fs::remove_file(&icon_root).unwrap();
-    std::fs::create_dir_all(&icon_root).unwrap();
-    worker.refresh(Some("retry-icons".into()), 2).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let recovered = loop {
-        if matches!(
-            entries.read().unwrap()[&id].candidate().icon,
-            Some(nanika_protocol::IconSource::Cache(_))
-        ) {
-            break true;
-        }
-        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-            break false;
-        };
-        if events.recv_timeout(remaining).is_err() {
-            break false;
-        }
-    };
-    worker.shutdown(events).unwrap();
-    std::fs::remove_dir_all(root).unwrap();
-    assert!(
-        recovered,
-        "refresh must re-admit failed icons without restarting the extension"
-    );
 }

@@ -70,6 +70,9 @@ fn pushed_views_are_bounded_host_rendered_documents() {
             search_placeholder: "Filter entries".into(),
             empty_title: "No items".into(),
             empty_description: "Items will appear here when available.".into(),
+            has_more: false,
+            empty_loading: None,
+            empty_configuration: None,
             search_text: String::new(),
             layout: ListLayout::Split,
             sections: vec![ListSection {
@@ -296,6 +299,9 @@ fn delivered_windows_are_bounded_independently_of_collection_size() {
             search_placeholder: String::new().into(),
             empty_title: "No items".into(),
             empty_description: "Items will appear here when available.".into(),
+            has_more: false,
+            empty_loading: None,
+            empty_configuration: None,
             search_text: String::new(),
             layout: ListLayout::Plain,
             sections: vec![ListSection {
@@ -332,6 +338,9 @@ fn list_detail_actions_must_belong_to_the_selected_item() {
             search_placeholder: String::new().into(),
             empty_title: "No items".into(),
             empty_description: "Items will appear here when available.".into(),
+            has_more: false,
+            empty_loading: None,
+            empty_configuration: None,
             search_text: String::new(),
             layout: ListLayout::Split,
             sections: vec![ListSection {
@@ -483,6 +492,9 @@ fn native_view_icons_are_opaque_and_validated() {
             search_placeholder: String::new().into(),
             empty_title: "No items".into(),
             empty_description: "Items will appear here when available.".into(),
+            has_more: false,
+            empty_loading: None,
+            empty_configuration: None,
             search_text: String::new(),
             layout: ListLayout::Plain,
             sections: vec![ListSection {
@@ -597,6 +609,9 @@ fn repeated_section_identities_are_rejected_before_rendering() {
             search_placeholder: String::new().into(),
             empty_title: "No items".into(),
             empty_description: "Items will appear here when available.".into(),
+            has_more: false,
+            empty_loading: None,
+            empty_configuration: None,
             search_text: String::new(),
             layout: ListLayout::Plain,
             sections: vec![
@@ -687,12 +702,12 @@ fn view_changes_are_instance_scoped_and_bounded_text_chunks_preserve_controls() 
 }
 
 #[test]
-fn text_preview_resident_budget_bounds_invisible_and_maximum_size_chunks() {
+fn text_metadata_bounds_addressability_without_limiting_transcript_length() {
     for (chunks, valid) in [
         (1, true),
         (nanika_protocol::MAX_DETAIL_TEXT_CHUNKS, true),
         (nanika_protocol::MAX_DETAIL_TEXT_CHUNKS + 1, false),
-        (u32::MAX as usize, false)
+        (u32::MAX as usize, true)
     ] {
         let value = "\u{200b}".repeat(nanika_protocol::DETAIL_TEXT_BATCH_CHARS);
         let view = View::Detail {
@@ -749,6 +764,9 @@ fn list_empty_copy_is_bounded_before_rendering() {
             search_text: String::new(),
             empty_title: "No entries".into(),
             empty_description: String::new().into(),
+            has_more: false,
+            empty_loading: None,
+            empty_configuration: None,
             layout: ListLayout::Plain,
             sections: Vec::new(),
             collection_id: "test.collection".into(),
@@ -786,6 +804,9 @@ fn content_reads_require_matching_identity_and_complete_requested_window() {
             search_text: String::new(),
             empty_title: "Empty".into(),
             empty_description: String::new().into(),
+            has_more: false,
+            empty_loading: None,
+            empty_configuration: None,
             layout: ListLayout::Plain,
             collection_id: "collection".into(),
             selection: None,
@@ -867,6 +888,9 @@ fn action_groups_are_consistent_across_delivered_rows_and_offscreen_selection() 
         search_text: String::new(),
         empty_title: "Empty".into(),
         empty_description: String::new().into(),
+        has_more: false,
+        empty_loading: None,
+        empty_configuration: None,
         layout: ListLayout::Plain,
         collection_id: "collection".into(),
         selection: None,
@@ -913,5 +937,61 @@ fn action_groups_are_consistent_across_delivered_rows_and_offscreen_selection() 
                 assert_eq!(count, 2);
             }
         }
+    }
+}
+
+#[test]
+fn view_package_icons_reuse_scoped_package_path_validation() {
+    let mut list = ListView {
+        title: "Providers".into(),
+        search_placeholder: "Search".into(),
+        search_text: String::new(),
+        empty_title: "Empty".into(),
+        empty_description: "No providers".into(),
+        has_more: false,
+        empty_loading: None,
+        empty_configuration: None,
+        layout: ListLayout::Plain,
+        collection_id: "providers-1".into(),
+        selection: None,
+        detail: None,
+        filter: None,
+        sections: vec![ListSection {
+            id: "providers".into(),
+            title: None,
+            offset: 0,
+            total: 1,
+            items: vec![ListItem {
+                id: "codex".into(),
+                title: "Codex".into(),
+                subtitle: None,
+                icon: None,
+                actions: Vec::new()
+            }]
+        }]
+    };
+    for (path, valid) in [
+        ("assets/providers/codex.png", true),
+        ("../outside.png", false),
+        ("/private/icon.png", false),
+        ("https://example.com/icon.png", false),
+        ("assets/%2e%2e/icon.png", false),
+        ("assets/icon.svg", false)
+    ] {
+        list.sections[0].items[0].icon = Some(ViewItemIcon::Package { path: path.into() });
+        let view = View::List {
+            list: Box::new(list.clone())
+        };
+        assert_eq!(view.validate().is_ok(), valid, "{path}");
+    }
+}
+
+#[test]
+fn view_revision_identity_stays_exact_across_the_json_bridge() {
+    for revision in [1, 9_007_199_254_740_991] {
+        nanika_protocol::validate_view_revision(revision).unwrap();
+    }
+    for revision in [0, 9_007_199_254_740_992, 9_007_199_254_740_993, u64::MAX] {
+        assert!(nanika_protocol::validate_view_revision(revision).is_err());
     }
 }

@@ -1,47 +1,69 @@
 use std::io::{self, BufWriter};
 use std::process::ChildStdin;
-use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, SyncSender};
 use std::thread::JoinHandle;
 
-use nanika_protocol::{FrameError, Message, write_frame};
+use nanika_protocol::write_frame;
+
+/// Bounded capacity covering host requests plus concurrent state worker and rejection replies.
+const EXTENSION_INPUT_CAPACITY: usize = 32;
 
 /// One bounded writer per child. The process owner remains able to terminate a blocked pipe.
 pub(crate) struct ExtensionInput {
-    pub(crate) requests: SyncSender<Message>,
-    pub(crate) completions: Receiver<Result<(), FrameError>>,
+    _requests: Option<SyncSender<crate::ExtensionWrite>>,
+    _finished: Arc<AtomicBool>,
     _thread: JoinHandle<()>
 }
 
 impl ExtensionInput {
     pub(crate) fn spawn(input: ChildStdin) -> io::Result<Self> {
-        let (requests, pending) = mpsc::sync_channel(1);
-        let (completed, completions) = mpsc::sync_channel(1);
+        let (requests, pending) =
+            mpsc::sync_channel::<crate::ExtensionWrite>(EXTENSION_INPUT_CAPACITY);
+        let finished = Arc::new(AtomicBool::new(false));
+        let worker_finished = Arc::clone(&finished);
         let thread = std::thread::Builder::new()
             .name("nanika-extension-input".to_owned())
             .spawn(move || {
                 let mut input = BufWriter::new(input);
-                while let Ok(message) = pending.recv() {
-                    let result = write_frame(&mut input, &message);
+                while let Ok(write) = pending.recv() {
+                    let result = write_frame(&mut input, &write.message);
                     let failed = result.is_err();
-                    if completed.send(result).is_err() || failed {
+                    // A caller can stop observing an accepted write. Preserve
+                    // subsequent producers and never retry a partial frame.
+                    let _ = write.completion.send(result);
+                    if failed {
                         break;
                     }
                 }
                 // Discard any partial frame after a failed write. Drop must never retry a flush.
                 let _ = input.into_parts();
+                worker_finished.store(true, Ordering::Release);
             })?;
         Ok(Self {
-            requests,
-            completions,
+            _requests: Some(requests),
+            _finished: finished,
             _thread: thread
         })
     }
 
+    pub(crate) fn sender(&self) -> Option<&SyncSender<crate::ExtensionWrite>> {
+        self._requests.as_ref()
+    }
+
+    pub(crate) fn close_sender(&mut self) {
+        self._requests = None;
+    }
+
+    pub(crate) fn is_finished(&self) -> bool {
+        self._finished.load(Ordering::Acquire)
+    }
+
     /// After the last acknowledged write, closing the queue delivers EOF. On abort the owner
     /// must terminate the process tree first, which releases any blocked write before joining.
-    pub(crate) fn close(self) -> io::Result<()> {
-        drop(self.requests);
-        drop(self.completions);
+    pub(crate) fn close(mut self) -> io::Result<()> {
+        self._requests = None;
         self._thread
             .join()
             .map_err(|_| io::Error::other("extension input writer panicked"))

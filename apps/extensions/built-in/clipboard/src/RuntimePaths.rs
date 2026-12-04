@@ -1,7 +1,5 @@
 use std::path::PathBuf;
 
-use crate::EXTENSION_ID;
-
 pub struct RuntimePaths {
     pub data_root: PathBuf,
     pub cache_root: PathBuf
@@ -37,12 +35,10 @@ impl RuntimePaths {
     }
 
     pub fn database_path(&self) -> PathBuf {
-        self.data_root
-            .join("databases/extensions")
-            .join(format!("{EXTENSION_ID}.db"))
+        self.data_root.join("clipboard.db")
     }
 
     pub fn payload_root(&self) -> PathBuf {
-        self.data_root.join("payloads").join(EXTENSION_ID)
+        self.data_root.join("payloads")
     }
 }

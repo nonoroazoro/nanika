@@ -27,9 +27,9 @@ fn external_process_publishes_once_and_host_switches_retained_messages_without_r
         .register_source(
             &manifest.id,
             ExtensionRuntimeSource {
+                state_access: None,
                 localization: Some(resources.clone()),
                 activation: manifest.activation,
-                live_configuration: true,
                 start: Box::new(move |_| {
                     launched.fetch_add(1, Ordering::SeqCst);
                     ExtensionProcess::spawn(env!("CARGO_BIN_EXE_nanika-localization-example"))
@@ -49,8 +49,7 @@ fn external_process_publishes_once_and_host_switches_retained_messages_without_r
             instance,
             1,
             "example.files",
-            VIEW_OPEN_ACTION_ID,
-            ""
+            VIEW_OPEN_ACTION_ID
         )
         .unwrap()
         .recv_timeout(Duration::from_secs(5))

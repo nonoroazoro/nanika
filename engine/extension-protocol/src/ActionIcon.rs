@@ -12,5 +12,10 @@ pub enum ActionIcon {
     Moon,
     Power,
     RotateCw,
+    ArrowUp,
+    Square,
+    Plus,
+    History,
+    Pencil,
     Trash
 }

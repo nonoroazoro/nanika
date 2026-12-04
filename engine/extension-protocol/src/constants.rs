@@ -14,7 +14,12 @@ pub const DETAIL_TEXT_BATCH_CHARS: usize = 16_384;
 
 /// Resident plain-text preview budget, including chunks without visible glyphs.
 /// Full payload storage and copy actions remain the extension's responsibility.
-pub const MAX_DETAIL_TEXT_CHUNKS: usize = 64;
+// Keep metadata arithmetic exactly representable across Rust and JavaScript. This is
+// an addressability boundary, not a per-conversation retention or transmission budget.
+pub const MAX_DETAIL_TEXT_CHUNKS: usize = (1usize << 48) / (DETAIL_TEXT_BATCH_CHARS * 2);
+
+/// Maximum UTF-16 code units permitted for an inline conversation attachment payload (1 MiB delivery lane).
+pub const MAX_CONVERSATION_ATTACHMENT_CHARS: usize = 1_048_576;
 
 /// A delivery bound, never a limit on searchable or retained items.
 pub const MAX_VIEW_ITEMS: usize = 500;

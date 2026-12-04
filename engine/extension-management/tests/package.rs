@@ -156,7 +156,7 @@ fn resolution_error_preserves_safe_extension_context() {
 }
 
 #[test]
-fn manifest_preserves_acp_protocol_version() {
+fn manifest_rejects_obsolete_acp_protocol() {
     let root = temporary_root("acp-runtime");
     cleanup(&root);
     let paths = NanikaPaths::from_roots(
@@ -180,13 +180,17 @@ fn manifest_preserves_acp_protocol_version() {
         }))
     );
 
-    let installed = install_package(&package, &paths, &store, &[]).expect("install ACP package");
-
-    assert_eq!(
-        installed.protocol,
-        ExtensionProtocol::Acp {
-            protocol_version: 1
-        }
+    let error = install_package(&package, &paths, &store, &[])
+        .expect_err("obsolete ACP package must not install");
+    assert!(
+        error
+            .to_string()
+            .contains("ACP extension manifests are obsolete")
+    );
+    assert!(
+        error
+            .to_string()
+            .contains("migrate the extension to the Nanika protocol")
     );
     cleanup(&root);
 }
@@ -440,37 +444,11 @@ fn manifest_rejects_acp_command_contributions() {
         .expect_err("ACP command contributions must fail");
 
     assert!(
-        error.to_string().contains(
-            "command, view and settings action contributions require the Nanika protocol"
-        )
+        error
+            .to_string()
+            .contains("ACP extension manifests are obsolete")
     );
     cleanup(&root);
-}
-
-#[test]
-fn manifest_rejects_acp_view_contributions() {
-    let error = validate_extension_contributions(
-        ExtensionProtocol::Acp {
-            protocol_version: 1
-        },
-        &ExtensionContributions {
-            views: vec![ViewContribution {
-                id: "example.view".to_owned(),
-                title: "Example".to_owned().into(),
-                description: "Browse examples.".to_owned().into(),
-                category: None,
-                keywords: Vec::new(),
-                icon: None
-            }],
-            ..ExtensionContributions::default()
-        }
-    )
-    .expect_err("ACP view contributions must fail");
-    assert!(
-        error.to_string().contains(
-            "command, view and settings action contributions require the Nanika protocol"
-        )
-    );
 }
 
 #[test]
@@ -562,7 +540,7 @@ fn manifest_rejects_unsupported_acp_protocol_version() {
     assert!(
         error
             .to_string()
-            .contains("unsupported ACP protocol version")
+            .contains("ACP extension manifests are obsolete")
     );
     cleanup(&root);
 }
@@ -587,7 +565,7 @@ fn unsupported_manifest_version_is_rejected() {
         false,
         2,
         Some(serde_json::json!({
-            "protocol": "acp",
+            "protocol": "nanika",
             "protocolVersion": 1
         }))
     );

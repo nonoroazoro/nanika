@@ -4,9 +4,9 @@ use std::sync::{
 };
 
 use crate::SupervisorError;
-use nanika_protocol::{FrameError, Message, TextChunk, TextRead};
+use nanika_protocol::{FrameError, Message, SourceChunk, SourceRead};
 
-pub(crate) type TextReadCompletion = Box<dyn FnOnce(Result<TextChunk, SupervisorError>) + Send>;
+pub(crate) type TextReadCompletion = Box<dyn FnOnce(Result<SourceChunk, SupervisorError>) + Send>;
 
 /// A replaceable read slot. Background document responses never occupy the
 /// query/view receiver, including late responses to superseded reads.
@@ -21,7 +21,7 @@ impl TextReadReply {
         &self,
         id: String,
         generation: u64,
-        read: TextRead,
+        read: impl Into<SourceRead>,
         resources: Option<std::sync::Arc<nanika_localization::ResourceSet>>,
         completion: TextReadCompletion
     ) -> bool {
@@ -37,7 +37,7 @@ impl TextReadReply {
         let previous = pending.replace(crate::PendingTextRead {
             id,
             generation,
-            read,
+            read: read.into(),
             resources,
             completion
         });
@@ -84,6 +84,12 @@ impl TextReadReply {
                 } else {
                     chunk
                         .validate_for(&current.read)
+                        .and_then(|()| {
+                            nanika_localization::validate_source_presentation(
+                                chunk,
+                                current.resources.as_deref()
+                            )
+                        })
                         .map(|()| chunk.clone())
                         .map_err(SupervisorError::UnexpectedMessage)
                 };

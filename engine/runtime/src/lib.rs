@@ -1,5 +1,7 @@
 //! UI-independent host runtime and extension supervision boundaries.
 
+pub use nanika_extension_package::PreferredWindowSize;
+
 #[path = "OperationError.rs"]
 mod operation_error;
 pub use operation_error::OperationError;
@@ -20,13 +22,6 @@ pub use lifecycle_error::LifecycleError;
 mod extension_resource_scope;
 pub use extension_resource_scope::ExtensionResourceScope;
 
-#[path = "AcpConnectionContext.rs"]
-mod acp_connection_context;
-#[path = "AcpExtensionCommand.rs"]
-mod acp_extension_command;
-#[path = "AcpExtensionProcess.rs"]
-mod acp_extension_process;
-mod acp_transport;
 #[path = "BuiltInExtension.rs"]
 mod built_in_extension;
 #[path = "BuiltInExtensionInventory.rs"]
@@ -66,10 +61,6 @@ mod extension_interruption;
 mod extension_invocation;
 #[path = "ExtensionInvocationOutcome.rs"]
 mod extension_invocation_outcome;
-#[path = "ExtensionInvocationOutput.rs"]
-mod extension_invocation_output;
-#[path = "ExtensionInvocationOutputState.rs"]
-mod extension_invocation_output_state;
 #[path = "ExtensionLimits.rs"]
 mod extension_limits;
 #[path = "ExtensionNotifier.rs"]
@@ -113,12 +104,8 @@ mod runtime_extension_configuration;
 mod runtime_extension_info;
 #[path = "RuntimeInvocationCompletion.rs"]
 mod runtime_invocation_completion;
-#[path = "RuntimeOutputUpdate.rs"]
-mod runtime_output_update;
 #[path = "RuntimeService.rs"]
 mod runtime_service;
-#[path = "RuntimeUpdateBatch.rs"]
-mod runtime_update_batch;
 #[path = "RuntimeViewCompletion.rs"]
 mod runtime_view_completion;
 #[path = "RuntimeViewInvalidation.rs"]
@@ -126,10 +113,6 @@ mod runtime_view_invalidation;
 #[path = "SupervisorError.rs"]
 mod supervisor_error;
 
-pub(crate) use acp_connection_context::*;
-pub(crate) use acp_extension_command::*;
-pub use acp_extension_process::*;
-pub(crate) use acp_transport::*;
 pub use built_in_extension::*;
 pub use built_in_extension_inventory::*;
 pub(crate) use diagnostic_source::*;
@@ -140,8 +123,6 @@ pub(crate) use extension_configuration_update::*;
 pub use extension_interruption::*;
 pub(crate) use extension_invocation::*;
 pub use extension_invocation_outcome::*;
-pub(crate) use extension_invocation_output::*;
-pub(crate) use extension_invocation_output_state::*;
 pub use extension_limits::*;
 pub(crate) use extension_notifier::*;
 pub use extension_process::*;
@@ -162,9 +143,7 @@ pub(crate) use host_service_router::*;
 pub use runtime_extension_configuration::*;
 pub use runtime_extension_info::*;
 pub use runtime_invocation_completion::*;
-pub use runtime_output_update::*;
 pub use runtime_service::*;
-pub use runtime_update_batch::*;
 pub use runtime_view_completion::*;
 pub use runtime_view_invalidation::*;
 pub use supervisor_error::*;
@@ -212,9 +191,6 @@ pub(crate) fn search_candidates(
 }
 
 #[cfg(test)]
-#[path = "../tests/acp_transport.rs"]
-mod acp_transport_tests;
-#[cfg(test)]
 #[path = "../tests/BuiltInExtensionInventory.rs"]
 mod built_in_extension_inventory_tests;
 #[cfg(test)]
@@ -223,12 +199,6 @@ mod diagnostics_tests;
 #[cfg(test)]
 #[path = "../tests/ExtensionConfigurationRegistry.rs"]
 mod extension_configuration_registry_tests;
-#[cfg(test)]
-#[path = "../tests/ExtensionInvocationOutputState.rs"]
-mod extension_invocation_output_state_tests;
-#[cfg(test)]
-#[path = "../tests/ExtensionRuntime.rs"]
-mod extension_runtime_tests;
 #[cfg(test)]
 #[path = "../tests/ExtensionSearchWorker.rs"]
 mod extension_search_worker_tests;
@@ -290,6 +260,27 @@ use catalog_budget::CatalogBudget;
 #[path = "ExtensionInput.rs"]
 mod extension_input;
 use extension_input::ExtensionInput;
+#[path = "ExtensionWrite.rs"]
+mod extension_write;
+use extension_write::ExtensionWrite;
+#[path = "ExtensionStateAccess.rs"]
+mod extension_state_access;
+pub use extension_state_access::ExtensionStateAccess;
+#[path = "ExtensionStateOperation.rs"]
+mod extension_state_operation;
+use extension_state_operation::ExtensionStateOperation;
+#[path = "ExtensionStateDispatcher.rs"]
+mod extension_state_dispatcher;
+use extension_state_dispatcher::ExtensionStateDispatcher;
+#[path = "ExtensionStateWorker.rs"]
+mod extension_state_worker;
+use extension_state_worker::ExtensionStateWorker;
+#[path = "ExtensionStateConnection.rs"]
+mod extension_state_connection;
+use extension_state_connection::ExtensionStateConnection;
+#[path = "ExtensionStateConnectionPhase.rs"]
+mod extension_state_connection_phase;
+use extension_state_connection_phase::ExtensionStateConnectionPhase;
 
 #[path = "PreparedHostService.rs"]
 mod prepared_host_service;

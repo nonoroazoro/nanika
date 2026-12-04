@@ -1,13 +1,12 @@
 use crate::ExtensionRuntime;
 use nanika_extension_package::ExtensionActivation;
-use nanika_protocol::ExtensionConfiguration;
 
 /// Process ownership is transferred to the worker, including creation and initialization.
 pub struct ExtensionRuntimeSource {
+    pub state_access: Option<crate::ExtensionStateAccess>,
     pub localization: Option<std::sync::Arc<nanika_localization::ResourceSet>>,
     pub activation: ExtensionActivation,
-    pub live_configuration: bool,
-    pub start: Box<dyn FnOnce(ExtensionConfiguration) -> std::io::Result<ExtensionRuntime> + Send>
+    pub start: Box<dyn FnOnce() -> std::io::Result<ExtensionRuntime> + Send>
 }
 
 impl ExtensionRuntimeSource {
@@ -15,14 +14,7 @@ impl ExtensionRuntimeSource {
         self.activation == ExtensionActivation::OnDemand
     }
 
-    pub(crate) fn supports_live_configuration(&self) -> bool {
-        self.live_configuration
-    }
-
-    pub(crate) fn start(
-        self,
-        configuration: ExtensionConfiguration
-    ) -> std::io::Result<ExtensionRuntime> {
-        (self.start)(configuration)
+    pub(crate) fn start(self) -> std::io::Result<ExtensionRuntime> {
+        (self.start)()
     }
 }

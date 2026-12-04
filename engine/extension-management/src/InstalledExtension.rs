@@ -17,8 +17,10 @@ pub struct InstalledExtension {
     pub resource_root: PathBuf,
     pub localization: Option<Arc<ResourceSet>>,
     pub protocol: ExtensionProtocol,
+    pub preferred_window_size: crate::PreferredWindowSize,
     pub activation: crate::ExtensionActivation,
     pub permissions: Vec<String>,
+    pub state: Option<crate::ExtensionStateDeclaration>,
     pub contributes: ExtensionContributions
 }
 
@@ -75,8 +77,10 @@ impl InstalledExtension {
             resource_root,
             localization,
             protocol: manifest.runtime,
+            preferred_window_size: manifest.preferred_window_size,
             activation: manifest.activation,
             permissions: manifest.permissions,
+            state: manifest.state,
             contributes: manifest.contributes
         })
     }

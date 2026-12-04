@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ViewEvent {
+    Conversation {
+        event: crate::ConversationEvent
+    },
     /// Host-generated refresh after an extension invalidates an open view.
     Invalidated,
     Resumed,
@@ -39,6 +42,7 @@ impl ViewEvent {
     /// A structurally valid but unrelated snapshot cannot acknowledge delivered content.
     pub fn validate_response(&self, view: Option<&crate::View>) -> Result<(), String> {
         match self {
+            Self::Conversation { event } => event.validate_response(view)?,
             Self::SelectionChanged {
                 collection_id,
                 index

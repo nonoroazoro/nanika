@@ -9,12 +9,6 @@ autotests = false
 
 [dependencies]
 ts-rs = { workspace = true, optional = true }
-agent-client-protocol.workspace = true
-async-channel.workspace = true
-async-io.workspace = true
-async-process.workspace = true
-futures.workspace = true
-futures-lite.workspace = true
 nanika-foundation = { path = "../foundation" }
 nanika-config = { path = "../configuration" }
 nanika-extension-package = { path = "../extension-management" }

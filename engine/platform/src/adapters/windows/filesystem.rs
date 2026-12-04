@@ -58,3 +58,21 @@ pub fn open_regular_file(path: &Path) -> std::io::Result<fs::File> {
     }
     Ok(file)
 }
+
+/// Accept native executables and command shims; launch policy must handle shims explicitly.
+pub fn validate_executable_candidate(path: &Path, _metadata: &std::fs::Metadata) -> io::Result<()> {
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default();
+    if !["exe", "com", "cmd", "bat"]
+        .iter()
+        .any(|allowed| extension.eq_ignore_ascii_case(allowed))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "unsupported executable or command shim extension"
+        ));
+    }
+    Ok(())
+}

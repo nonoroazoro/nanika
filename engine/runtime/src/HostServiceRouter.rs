@@ -12,22 +12,22 @@ pub struct HostServiceRouter {
     system: OnceLock<Result<SystemActionService, String>>,
     launcher: Result<ProcessLauncher, String>,
     clipboard: Result<ClipboardService, String>,
-    payload_root: Result<PathBuf, String>,
+    extension_data_root: Result<PathBuf, String>,
     permissions: RwLock<HashMap<String, HashSet<String>>>
 }
 
 impl HostServiceRouter {
     pub fn spawn(app_data_root: &Path) -> (Self, Vec<String>) {
         let mut errors = Vec::new();
-        let payload_root = app_data_root.join("payloads");
-        let payload_root = std::fs::create_dir_all(&payload_root)
-            .and_then(|()| payload_root.canonicalize())
+        let extension_data_root = app_data_root.join("extension-data");
+        let extension_data_root = std::fs::create_dir_all(&extension_data_root)
+            .and_then(|()| extension_data_root.canonicalize())
             .map_err(|error| format!("extension payload service is unavailable: {error}"));
         let launcher = ProcessLauncher::spawn()
             .map_err(|error| format!("process launch service is unavailable: {error}"));
         let clipboard = ClipboardService::spawn()
             .map_err(|error| format!("clipboard service is unavailable: {error}"));
-        if let Err(error) = &payload_root {
+        if let Err(error) = &extension_data_root {
             errors.push(error.clone());
         }
         if let Err(error) = &launcher {
@@ -41,7 +41,7 @@ impl HostServiceRouter {
                 system: OnceLock::new(),
                 launcher,
                 clipboard,
-                payload_root,
+                extension_data_root,
                 permissions: RwLock::new(HashMap::new())
             },
             errors
@@ -49,7 +49,7 @@ impl HostServiceRouter {
     }
 
     fn payload_root(&self) -> Result<&Path, String> {
-        self.payload_root.as_deref().map_err(Clone::clone)
+        self.extension_data_root.as_deref().map_err(Clone::clone)
     }
 
     fn launcher(&self) -> Result<&ProcessLauncher, String> {
@@ -61,7 +61,7 @@ impl HostServiceRouter {
     }
 
     fn extension_payload_root(&self, extension_id: &str) -> Result<PathBuf, String> {
-        Ok(self.payload_root()?.join(extension_id))
+        Ok(self.payload_root()?.join(extension_id).join("payloads"))
     }
 
     pub(crate) fn register_permissions(

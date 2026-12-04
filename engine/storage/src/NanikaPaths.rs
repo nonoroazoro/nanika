@@ -57,7 +57,30 @@ impl NanikaPaths {
         self.database_dir().join("nanika.db")
     }
 
-    pub fn payload_dir(&self) -> PathBuf {
-        self.app_data_root.join("payloads")
+    /// Paths are derived only from a validated host-owned extension identity.
+    pub fn extension_data_root(&self, extension_id: &str) -> std::io::Result<PathBuf> {
+        Self::_extension_root(&self.extension_data_dir(), extension_id)
+    }
+
+    pub fn extension_cache_root(&self, extension_id: &str) -> std::io::Result<PathBuf> {
+        Self::_extension_root(&self.cache_root.join("extensions"), extension_id)
+    }
+
+    pub fn extension_state_database(&self, extension_id: &str) -> std::io::Result<PathBuf> {
+        Ok(self.extension_data_root(extension_id)?.join("state.db"))
+    }
+
+    pub fn extension_data_dir(&self) -> PathBuf {
+        self.app_data_root.join("extension-data")
+    }
+
+    fn _extension_root(root: &Path, extension_id: &str) -> std::io::Result<PathBuf> {
+        if !crate::is_valid_extension_id(extension_id) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid extension identity"
+            ));
+        }
+        Ok(root.join(extension_id))
     }
 }

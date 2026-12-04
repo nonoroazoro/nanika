@@ -28,6 +28,7 @@ pub struct ExtensionProcess {
     configuration_reply: Arc<crate::ConfigurationReply>,
     refresh_reply: Arc<crate::RefreshReply>,
     text_read_reply: Arc<crate::TextReadReply>,
+    _background_work: Arc<AtomicBool>,
     initialized: bool,
     query_generation: Option<u64>,
     clean_exit: bool,
@@ -40,7 +41,9 @@ pub struct ExtensionProcess {
     reader_thread: Option<JoinHandle<()>>,
     stderr_thread: Option<JoinHandle<io::Result<()>>>,
     extension_id: Option<String>,
-    host_services: Option<Arc<dyn HostServiceHandler>>
+    host_services: Option<Arc<dyn HostServiceHandler>>,
+    _state_connection: Arc<crate::ExtensionStateConnection>,
+    _state_worker: Option<crate::ExtensionStateWorker>
 }
 
 impl ExtensionProcess {
@@ -65,8 +68,16 @@ impl ExtensionProcess {
     ) -> io::Result<Self> {
         let command = ExtensionCommand {
             program: program.as_ref().to_path_buf(),
-            arguments: arguments.into_iter().collect()
+            arguments: arguments.into_iter().collect(),
+            environment: Vec::new()
         };
+        Self::spawn_command(command, limits)
+    }
+
+    pub(crate) fn spawn_command(
+        command: ExtensionCommand,
+        limits: ExtensionLimits
+    ) -> io::Result<Self> {
         Self::start(command, limits, Arc::new(Mutex::new(None)))
     }
 
@@ -78,6 +89,7 @@ impl ExtensionProcess {
         let mut process = Command::new(&command.program);
         process
             .args(&command.arguments)
+            .envs(command.environment.iter().cloned())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -115,17 +127,27 @@ impl ExtensionProcess {
         let reader_configuration = Arc::clone(&configuration_reply);
         let connection_exit = Arc::new(crate::ExtensionConnectionExit::default());
         let reader_exit = Arc::clone(&connection_exit);
+        let state_connection = Arc::new(crate::ExtensionStateConnection::default());
+        let reader_state = Arc::clone(&state_connection);
+        let background_work = Arc::new(AtomicBool::new(false));
+        let reader_work = Arc::clone(&background_work);
         let reader_thread = match std::thread::Builder::new()
             .name("nanika-extension-protocol".to_owned())
             .spawn(move || {
                 let mut reader = BufReader::new(output);
                 loop {
-                    let frame = read_frame(&mut reader);
+                    let Some(frame) = reader_state.dispatch(read_frame(&mut reader)) else {
+                        continue;
+                    };
                     // Dispatch failures to every independent reply owner before the main receiver.
                     if reader_text.dispatch(&frame) {
                         continue;
                     }
                     if reader_configuration.dispatch(&frame) || reader_refresh.dispatch(&frame) {
+                        continue;
+                    }
+                    if let Ok(Some(Message::BackgroundWorkChanged { active })) = &frame {
+                        reader_work.store(*active, Ordering::Release);
                         continue;
                     }
                     if matches!(frame, Ok(Some(Message::CandidatesChanged))) {
@@ -158,6 +180,7 @@ impl ExtensionProcess {
                         break;
                     }
                 }
+                reader_state.disconnect();
                 reader_configuration.fail(SupervisorError::ChannelClosed);
                 reader_refresh.fail(SupervisorError::ChannelClosed);
                 reader_text.fail(SupervisorError::ChannelClosed);
@@ -204,6 +227,7 @@ impl ExtensionProcess {
             configuration_reply,
             refresh_reply,
             text_read_reply,
+            _background_work: background_work,
             initialized: false,
             query_generation: None,
             clean_exit: false,
@@ -216,8 +240,14 @@ impl ExtensionProcess {
             reader_thread: Some(reader_thread),
             stderr_thread: Some(stderr_thread),
             extension_id: None,
-            host_services: None
+            host_services: None,
+            _state_connection: state_connection,
+            _state_worker: None
         })
+    }
+
+    pub(crate) fn background_work(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self._background_work)
     }
 
     pub(crate) fn observe_exit(&self, observer: Arc<dyn Fn(String) + Send + Sync>) {
@@ -254,6 +284,35 @@ impl ExtensionProcess {
         self.shutdown_requested = signal;
     }
 
+    pub(crate) fn set_state_service(
+        &mut self,
+        extension_id: String,
+        instance: Arc<crate::ExtensionInstance>,
+        access: Option<crate::ExtensionStateAccess>
+    ) -> io::Result<()> {
+        if self._state_worker.is_some() {
+            return Err(io::Error::other(
+                "extension state service is already configured"
+            ));
+        }
+        let input = self
+            .input
+            .as_ref()
+            .ok_or_else(|| io::Error::other("extension input closed"))?;
+        let (worker, dispatcher) = crate::ExtensionStateWorker::spawn(
+            extension_id,
+            instance,
+            access,
+            input
+                .sender()
+                .ok_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "extension input closed"))?
+                .clone()
+        )?;
+        self._state_connection.attach(dispatcher);
+        self._state_worker = Some(worker);
+        Ok(())
+    }
+
     fn check_shutdown(&mut self) -> Result<(), SupervisorError> {
         if self.shutdown_requested.load(Ordering::Acquire) {
             self.terminate()?;
@@ -264,17 +323,33 @@ impl ExtensionProcess {
 
     fn send(&mut self, message: Message) -> Result<(), SupervisorError> {
         self.check_shutdown()?;
-        self.input
-            .as_ref()
-            .ok_or(SupervisorError::ChannelClosed)?
-            .requests
-            .send(message)
-            .map_err(|_| SupervisorError::ChannelClosed)?;
+        let (completion, completed) = mpsc::sync_channel(1);
+        let mut pending = Some(crate::ExtensionWrite {
+            message,
+            completion
+        });
         loop {
             self.check_shutdown()?;
-            let input = self.input.as_ref().ok_or(SupervisorError::ChannelClosed)?;
+            let sender = self
+                .input
+                .as_ref()
+                .and_then(crate::ExtensionInput::sender)
+                .ok_or(SupervisorError::ChannelClosed)?;
+            match sender.try_send(pending.take().unwrap()) {
+                Ok(()) => break,
+                Err(mpsc::TrySendError::Full(write)) => {
+                    pending = Some(write);
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(mpsc::TrySendError::Disconnected(_)) => {
+                    return Err(SupervisorError::ChannelClosed);
+                }
+            }
+        }
+        loop {
+            self.check_shutdown()?;
             // This is shutdown observation, not an operation deadline. No write expires.
-            match input.completions.recv_timeout(Duration::from_millis(25)) {
+            match completed.recv_timeout(Duration::from_millis(25)) {
                 Ok(result) => return result.map_err(SupervisorError::Protocol),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return Err(SupervisorError::ChannelClosed)
@@ -466,7 +541,7 @@ impl ExtensionProcess {
         request_id: String,
         generation: u64,
         view_id: String,
-        read: nanika_protocol::TextRead,
+        read: nanika_protocol::SourceRead,
         completion: crate::TextReadCompletion
     ) {
         if let Err(error) = self.ensure_initialized() {
@@ -820,6 +895,8 @@ impl ExtensionProcess {
                         self._localization.as_deref()
                     )
                     .map_err(SupervisorError::UnexpectedMessage)?;
+                    nanika_protocol::validate_view_revision(response_revision)
+                        .map_err(SupervisorError::UnexpectedMessage)?;
                     if let Some(view) = &view {
                         if response_revision <= revision {
                             return Err(SupervisorError::UnexpectedMessage(
@@ -967,6 +1044,8 @@ impl ExtensionProcess {
         {
             first_error = Some(error);
         }
+        self._state_connection.disconnect();
+        self._state_connection.close();
         if let Some(input) = self.input.take()
             && let Err(error) = input.close()
         {
@@ -975,12 +1054,28 @@ impl ExtensionProcess {
         if let Err(error) = self.join_threads() {
             first_error.get_or_insert(error);
         }
+        if first_error.is_none() {
+            self._background_work.store(false, Ordering::Release);
+        }
         first_error.map_or(Ok(()), Err)
     }
 
     /// Close host input only after accepted operations have settled. EOF asks the
     /// extension to drain its durable work; only a successful exit completes stop.
     pub fn shutdown(&mut self) -> Result<(), SupervisorError> {
+        self.check_shutdown()?;
+        self._state_connection.close();
+        if let Some(input) = self.input.as_mut() {
+            input.close_sender();
+        }
+        while !self
+            .input
+            .as_ref()
+            .is_none_or(crate::ExtensionInput::is_finished)
+        {
+            self.check_shutdown()?;
+            std::thread::sleep(Duration::from_millis(10));
+        }
         if let Some(input) = self.input.take() {
             input.close()?;
         }
@@ -1009,6 +1104,7 @@ impl ExtensionProcess {
         }
         self.output.take();
         self.join_threads()?;
+        self._background_work.store(false, Ordering::Release);
         self.clean_exit = status.success();
         if !status.success() {
             failure.get_or_insert(SupervisorError::UnexpectedMessage(format!(
@@ -1039,6 +1135,11 @@ impl ExtensionProcess {
                     failure.get_or_insert(io::Error::other("extension stderr reader panicked"));
                 }
             }
+        }
+        if let Some(worker) = self._state_worker.take()
+            && let Err(error) = worker.join()
+        {
+            failure.get_or_insert(error);
         }
         failure.map_or(Ok(()), Err)
     }

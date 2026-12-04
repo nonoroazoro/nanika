@@ -16,6 +16,98 @@ fn fixture_path() -> PathBuf {
 }
 
 #[test]
+fn view_revisions_reject_precision_loss_before_reaching_the_frontend() {
+    for initial in [true, false] {
+        let owner = SearchOwner::spawn(UsageMap::new()).unwrap();
+        let coordinator = ExtensionSearchCoordinator::new();
+        let flag = if initial {
+            "--unsafe-view-revision"
+        } else {
+            "--unsafe-update-revision"
+        };
+        coordinator
+            .register_source(
+                "fixture.extension",
+                _fixture_source([flag.into(), "--view-update-title=literal".into()]),
+                owner.handle(),
+                fixture_contributions(),
+                Default::default()
+            )
+            .unwrap();
+        let instance = coordinator.instance_id("fixture.extension").unwrap();
+        let opened = coordinator
+            .invoke(
+                "fixture.extension",
+                instance,
+                1,
+                "fixture.view",
+                nanika_protocol::VIEW_OPEN_ACTION_ID
+            )
+            .unwrap()
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        let error = if initial {
+            opened.unwrap_err().to_string()
+        } else {
+            let nanika_host::ExtensionInvocationOutcome::Completed {
+                effect:
+                    nanika_protocol::NavigationEffect::Push {
+                        view_id, revision, ..
+                    },
+                ..
+            } = opened.unwrap()
+            else {
+                panic!("Expected a pushed view")
+            };
+            coordinator
+                .view_event(
+                    "fixture.extension",
+                    instance,
+                    1,
+                    view_id,
+                    revision,
+                    nanika_protocol::ViewEvent::Resumed
+                )
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(error.contains("JSON-safe integer"), "{error}");
+        coordinator.shutdown();
+        owner.shutdown();
+    }
+}
+
+#[test]
+fn background_work_is_instance_scoped_and_updates_without_an_open_view() {
+    let owner = SearchOwner::spawn(UsageMap::new()).unwrap();
+    let coordinator = ExtensionSearchCoordinator::new();
+    assert!(!coordinator.has_background_work());
+    coordinator
+        .register_source(
+            "fixture.work",
+            _fixture_source(["--background-work".into()]),
+            owner.handle(),
+            Default::default(),
+            Default::default()
+        )
+        .unwrap();
+    wait_for_review_condition(|| coordinator.has_background_work());
+    coordinator
+        .refresh("fixture.work", 1)
+        .unwrap()
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    assert!(!coordinator.has_background_work());
+    coordinator.shutdown();
+    assert!(!coordinator.has_background_work());
+    owner.shutdown();
+}
+
+#[test]
 fn refresh_failure_keeps_prepared_locales_and_source_after_the_process_stops() {
     use nanika_localization::{ResourceSet, SupportedLocale};
     for id in ["failed", "missing"] {
@@ -141,8 +233,7 @@ fn pushed_and_updated_view_messages_use_the_instance_resource_owner() {
                 instance,
                 1,
                 "fixture.view",
-                nanika_protocol::VIEW_OPEN_ACTION_ID,
-                ""
+                nanika_protocol::VIEW_OPEN_ACTION_ID
             )
             .unwrap()
             .recv_timeout(Duration::from_secs(5))
@@ -346,8 +437,7 @@ fn extension_invocation_uses_the_common_host_service_boundary() {
             coordinator.instance_id("fixture.extension").unwrap(),
             1,
             "fixture.entry",
-            "fixture.run",
-            "fixture"
+            "fixture.run"
         )
         .expect("action should enqueue");
 
@@ -660,8 +750,7 @@ fn coordinator_shutdown_cancels_a_running_action() {
             coordinator.instance_id("fixture.extension").unwrap(),
             1,
             "fixture.entry",
-            "fixture.run",
-            "fixture"
+            "fixture.run"
         )
         .expect("action should enqueue");
     let deadline = Instant::now() + Duration::from_secs(1);
@@ -790,8 +879,7 @@ fn cancellation_uses_the_actual_terminal_result_and_unique_invocation_ids() {
             coordinator.instance_id("fixture.extension").unwrap(),
             7,
             "fixture.entry",
-            "fixture.run",
-            "query"
+            "fixture.run"
         )
         .unwrap();
     wait_for_review_condition(|| marker.exists());
@@ -806,8 +894,7 @@ fn cancellation_uses_the_actual_terminal_result_and_unique_invocation_ids() {
             coordinator.instance_id("fixture.extension").unwrap(),
             7,
             "fixture.entry",
-            "fixture.run",
-            "query"
+            "fixture.run"
         )
         .unwrap();
     wait_for_review_condition(|| {
@@ -864,8 +951,7 @@ fn accepted_host_service_result_survives_action_cancellation() {
             coordinator.instance_id("fixture.extension").unwrap(),
             1,
             "fixture.entry",
-            "fixture.run",
-            "query"
+            "fixture.run"
         )
         .unwrap();
     wait_for_review_condition(|| services.submitted());
@@ -956,8 +1042,7 @@ fn host_service_failures_retain_admission_facts_and_localized_causes() {
                 coordinator.instance_id("fixture.extension").unwrap(),
                 7,
                 "fixture.entry",
-                "fixture.run",
-                "query"
+                "fixture.run"
             )
             .unwrap();
         if matches!(stage, "failed" | "unconfirmed") {
@@ -1037,8 +1122,7 @@ fn invocation_admission_waits_for_capacity_and_queued_cancellation_does_not_exec
             coordinator.instance_id("fixture.extension").unwrap(),
             1,
             "fixture.entry",
-            "fixture.run",
-            "query"
+            "fixture.run"
         )
         .unwrap();
     wait_for_review_condition(|| marker.exists());
@@ -1052,8 +1136,7 @@ fn invocation_admission_waits_for_capacity_and_queued_cancellation_does_not_exec
                     coordinator.instance_id("fixture.extension").unwrap(),
                     1,
                     "fixture.entry",
-                    "fixture.run",
-                    "query"
+                    "fixture.run"
                 )
                 .unwrap()
         );
@@ -1073,8 +1156,7 @@ fn invocation_admission_waits_for_capacity_and_queued_cancellation_does_not_exec
                 submitting.instance_id("fixture.extension").unwrap(),
                 1,
                 "fixture.entry",
-                "fixture.run",
-                "query"
+                "fixture.run"
             ))
             .unwrap();
     });
@@ -1708,8 +1790,7 @@ fn root_and_view_termination_preserve_the_same_host_admission_boundary() {
                             instance,
                             1,
                             "fixture.entry",
-                            "fixture.run",
-                            ""
+                            "fixture.run"
                         )
                         .unwrap()
                 );
@@ -1763,15 +1844,61 @@ fn root_and_view_termination_preserve_the_same_host_admission_boundary() {
     }
 }
 
+#[test]
+fn idle_instance_state_requests_complete_without_query_or_view() {
+    let root = std::env::temp_dir().join(format!("nanika-idle-state-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let owner = SearchOwner::spawn(UsageMap::new()).unwrap();
+    let coordinator = ExtensionSearchCoordinator::default();
+    let mut source = _fixture_source([
+        "--state-on-idle".into(),
+        format!("--data-root={}", root.display()).into()
+    ]);
+    source.state_access = Some(nanika_host::ExtensionStateAccess {
+        database: root.join("state.db"),
+        declaration: serde_json::from_value(serde_json::json!({
+            "maxBytes": 512,
+            "schema": {"type": "object", "properties": {"id": {"type": "string", "maxLength": 128}}}
+        }))
+        .unwrap(),
+        writable: true
+    });
+    coordinator
+        .register_source(
+            "fixture.state",
+            source,
+            owner.handle(),
+            Default::default(),
+            Default::default()
+        )
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !root.join("state-verified").exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let verified = std::fs::read_to_string(root.join("state-verified"));
+    coordinator.shutdown();
+    owner.shutdown();
+    let persisted =
+        nanika_storage::ExtensionStateStore::open(&root.join("state.db"), "fixture.state", 512)
+            .unwrap()
+            .read()
+            .unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(verified.unwrap(), "1");
+    assert_eq!(persisted.revision, 1);
+    assert_eq!(persisted.value, serde_json::json!({}));
+}
+
 fn _fixture_source(
     arguments: impl IntoIterator<Item = std::ffi::OsString>
 ) -> nanika_host::ExtensionRuntimeSource {
     let arguments: Vec<_> = arguments.into_iter().collect();
     nanika_host::ExtensionRuntimeSource {
+        state_access: None,
         localization: None,
         activation: nanika_extension_package::ExtensionActivation::Startup,
-        live_configuration: true,
-        start: Box::new(move |_| {
+        start: Box::new(move || {
             ExtensionProcess::spawn_with(fixture_path(), arguments, ExtensionLimits::default())
                 .map(Into::into)
         })

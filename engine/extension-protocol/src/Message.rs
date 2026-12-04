@@ -33,6 +33,11 @@ pub enum Message {
     ViewsChanged {
         text: crate::TextInvalidation
     },
+    /// Instance-scoped accepted work, independent of open views. Publish true before
+    /// acknowledging work that outlives a response, and false only after it settles.
+    BackgroundWorkChanged {
+        active: bool
+    },
     /// Best-effort hint for entries that are about to be visible in the host UI.
     PrepareEntries {
         generation: u64,
@@ -88,12 +93,12 @@ pub enum Message {
         request_id: String,
         generation: u64,
         view_id: String,
-        read: crate::TextRead
+        read: crate::SourceRead
     },
     TextReadResult {
         request_id: String,
         generation: u64,
-        chunk: crate::TextChunk
+        chunk: crate::SourceChunk
     },
     ViewClosed {
         request_id: String,
@@ -133,6 +138,15 @@ pub enum Message {
         parent_request_id: String,
         generation: u64,
         response: HostServiceResponse
+    },
+    /// Authority is the authenticated connection, independent of any open view.
+    StateRequest {
+        request_id: String,
+        request: crate::ExtensionStateRequest
+    },
+    StateResponse {
+        request_id: String,
+        response: crate::ExtensionStateResponse
     },
     Error {
         request_id: Option<String>,

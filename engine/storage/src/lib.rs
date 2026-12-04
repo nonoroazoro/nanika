@@ -60,3 +60,13 @@ pub use storage_commit::StorageCommit;
 #[path = "PersistedUsageChange.rs"]
 mod persisted_usage_change;
 pub(crate) use persisted_usage_change::PersistedUsageChange;
+
+#[path = "ExtensionState.rs"]
+mod extension_state;
+#[path = "ExtensionStateError.rs"]
+mod extension_state_error;
+#[path = "ExtensionStateStore.rs"]
+mod extension_state_store;
+pub use extension_state::ExtensionState;
+pub use extension_state_error::ExtensionStateError;
+pub use extension_state_store::{ExtensionStateStore, MAX_EXTENSION_STATE_BYTES};

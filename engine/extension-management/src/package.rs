@@ -673,6 +673,8 @@ pub fn validate_extension_manifest(
         if !matches!(
             permission.as_str(),
             "process.launch"
+                | "state.read"
+                | "state.write"
                 | "clipboard.write"
                 | "files.reveal"
                 | "system.lock"
@@ -693,6 +695,25 @@ pub fn validate_extension_manifest(
                 "duplicate extension permission: {permission}"
             )));
         }
+    }
+    let state_read = manifest
+        .permissions
+        .iter()
+        .any(|value| value == "state.read");
+    let state_write = manifest
+        .permissions
+        .iter()
+        .any(|value| value == "state.write");
+    if manifest.state.is_some() != state_read || (state_write && !state_read) {
+        return Err(ExtensionPackageError::Manifest(
+            "state requires a declaration and state.read permission; state.write also requires state.read"
+                .into()
+        ));
+    }
+    if let Some(state) = &manifest.state {
+        state.validate_definition().map_err(|error| {
+            ExtensionPackageError::Manifest(format!("extension state: {error}"))
+        })?;
     }
     let mut dependencies = HashSet::new();
     for dependency in &manifest.dependencies {
@@ -718,8 +739,7 @@ pub fn validate_extension_manifest(
         ));
     }
     if manifest.activation == crate::ExtensionActivation::OnDemand
-        && (manifest.contributes.root_search.is_some()
-            || !matches!(manifest.runtime, ExtensionProtocol::Nanika { .. }))
+        && manifest.contributes.root_search.is_some()
     {
         return Err(ExtensionPackageError::Manifest(
             "onDemand activation requires a Nanika extension without dynamic Root Search"
@@ -747,28 +767,9 @@ pub fn validate_extension_contributions(
     protocol: ExtensionProtocol,
     contributions: &ExtensionContributions
 ) -> Result<(), ExtensionPackageError> {
-    if (!contributions.commands.is_empty()
-        || !contributions.views.is_empty()
-        || contributions
-            .configuration
-            .as_ref()
-            .is_some_and(|configuration| !configuration.actions.is_empty()))
-        && !matches!(protocol, ExtensionProtocol::Nanika { .. })
-    {
-        return Err(ExtensionPackageError::Manifest(
-            "command, view and settings action contributions require the Nanika protocol"
-                .to_owned()
-        ));
-    }
-    if contributions
-        .root_search
-        .is_some_and(|root| root.mode == crate::RootSearchMode::Catalog)
-        && !matches!(protocol, ExtensionProtocol::Nanika { .. })
-    {
-        return Err(ExtensionPackageError::Manifest(
-            "catalog contributions require the Nanika protocol".into()
-        ));
-    }
+    protocol
+        .validate()
+        .map_err(ExtensionPackageError::Manifest)?;
     validate_command_contributions(&contributions.commands)?;
     validate_view_contributions(&contributions.views)?;
     let command_ids = contributions

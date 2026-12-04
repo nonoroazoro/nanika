@@ -45,3 +45,14 @@ fn same_file_identity(before: &fs::Metadata, after: &fs::Metadata) -> bool {
 
     before.dev() == after.dev() && before.ino() == after.ino()
 }
+
+/// Preliminary permission check; the supervised probe establishes actual launchability.
+pub fn validate_executable_candidate(_path: &Path, metadata: &fs::Metadata) -> io::Result<()> {
+    if metadata.permissions().mode() & 0o111 == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "file has no executable permission"
+        ));
+    }
+    Ok(())
+}
