@@ -2,7 +2,6 @@ import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, test } from "vitest";
 
-import { buildSlotLocks } from "../../build/with-build-lock.ts";
 import { withBuildTarget } from "../../build/with-build-target.ts";
 
 test("repeated builds reuse compiler output and preserve unrelated artifacts", async () =>
@@ -27,7 +26,6 @@ test("repeated builds reuse compiler output and preserve unrelated artifacts", a
                 expect(await Bun.file(join(fixture, "target/cargo/object")).exists()).toBe(true);
             });
             expect((await readdir(join(fixture, "target"))).sort()).toEqual([
-                buildSlotLocks,
                 "cargo",
                 "dev-work",
                 "keep"
@@ -137,7 +135,6 @@ test("a forcibly killed owner releases its slot and preserves reusable output", 
             });
         }
         expect((await readdir(join(fixture, "target"))).sort()).toEqual([
-            buildSlotLocks,
             "cargo",
             "dev-work"
         ]);
@@ -187,7 +184,6 @@ test.runIf(process.platform === "darwin")(
                 expect(await Bun.file(join(fixture, "stopped")).text()).toBe("done");
             });
             expect((await readdir(join(fixture, "target"))).sort()).toEqual([
-                buildSlotLocks,
                 "cargo",
                 "dev-work"
             ]);
@@ -199,6 +195,28 @@ test.runIf(process.platform === "darwin")(
         }
     }
 );
+
+test("deleting target cannot release an active build lock", async () =>
+{
+    const fixture = await _fixture();
+    try
+    {
+        await withBuildTarget(fixture, "dev", async () =>
+        {
+            await rm(join(fixture, "target"), { recursive: true });
+            await expect(withBuildTarget(fixture, "build", async () =>
+            {})).rejects.toThrow("Build output is in use");
+        });
+        await withBuildTarget(fixture, "build", async target =>
+        {
+            expect(await readdir(target)).toEqual([]);
+        });
+    }
+    finally
+    {
+        await rm(fixture, { recursive: true });
+    }
+});
 
 async function _fixture(): Promise<string>
 {

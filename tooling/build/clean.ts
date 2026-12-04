@@ -1,7 +1,9 @@
 import "../runtime.ts";
 
-import { rm } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 
-// Manual cleanup: stop builds and the development app before running this script.
-await rm(new URL("../../target", import.meta.url), { recursive: true, force: true });
-console.log("Removed target.");
+import { cleanBuildOutputs, withCleanup } from "./cleanup.ts";
+
+const root = fileURLToPath(new URL("../..", import.meta.url));
+await withCleanup(root, async () => cleanBuildOutputs(root));
+console.log("Removed build output and caches.");

@@ -54,7 +54,6 @@ test.runIf(process.platform === "darwin").each(["SIGINT", "SIGTERM"] as const)(
             expect(await Bun.file(join(fixture, "stopped")).text()).toBe("done");
             expect(stderr).toContain(signal);
             expect((await readdir(join(fixture, "target"))).sort(), stderr).toEqual([
-                ".build-locks",
                 "cargo",
                 "check-work"
             ]);
@@ -116,7 +115,7 @@ test("full validation without explicit scope exits before creating build output"
         const [code, stderr] = await Promise.all([check.exited, new Response(check.stderr).text()]);
         expect(code).not.toBe(0);
         expect(stderr).toContain("requires --all");
-        expect(await Bun.file(join(fixture, "target/.build-locks/cargo.sqlite")).exists()).toBe(false);
+        await expect(readdir(join(fixture, "target"))).rejects.toMatchObject({ code: "ENOENT" });
     }
     finally
     {

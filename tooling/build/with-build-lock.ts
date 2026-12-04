@@ -1,13 +1,13 @@
 import { Database } from "bun:sqlite";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { lstat, mkdir } from "node:fs/promises";
+import { lstat, mkdir, realpath } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-export const buildSlotLocks = ".build-locks";
 
 /**
  * Holds an OS-backed exclusive lock for a build pipeline.
- * Manual cleanup may remove the lock files only after builds have stopped.
+ * Locks live outside build output so cleanup cannot unlink an active lock.
  *
  * @param root Repository root
  * @param slot Build or test ownership boundary
@@ -23,13 +23,8 @@ export async function withBuildLock(
     {
         throw new Error(`Unsupported build platform: ${process.platform}`);
     }
-    const target = join(root, "target");
-    await mkdir(target, { recursive: true });
-    const directory = join(target, buildSlotLocks);
-    if ((await lstat(target)).isSymbolicLink())
-    {
-        throw new Error("Build output must not be a symbolic link.");
-    }
+    const identity = createHash("sha256").update(await realpath(root)).digest("hex");
+    const directory = join(tmpdir(), "nanika-build-locks", identity);
     await mkdir(directory, { recursive: true });
     const path = join(directory, `${slot}.sqlite`);
     if ((await lstat(directory)).isSymbolicLink() || (existsSync(path) && (await lstat(path)).isSymbolicLink()))

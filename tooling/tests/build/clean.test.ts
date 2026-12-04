@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, test } from "vitest";
 
+import { withBuildLock } from "../../build/with-build-lock.ts";
+
 test("manual clean deletes the entire repository target, ignores cwd and tolerates an absent target", async () =>
 {
     const repository = resolve(import.meta.dirname, "../../..");
@@ -11,15 +13,51 @@ test("manual clean deletes the entire repository target, ignores cwd and tolerat
     const fixture = await mkdtemp(join(root, "clean-test-"));
     try
     {
-        for (const file of ["tooling/runtime.ts", "tooling/build/clean.ts"])
+        for (
+            const file of [
+                "tooling/runtime.ts",
+                "tooling/build/clean.ts",
+                "tooling/build/cleanup.ts",
+                "tooling/build/cleanup-step.ts",
+                "tooling/build/with-build-lock.ts"
+            ]
+        )
         {
             await Bun.write(join(fixture, file), Bun.file(join(repository, file)));
         }
+        await Bun.write(
+            join(fixture, "tooling/development/processes.ts"),
+            'export function nanikaProcesses() { return Bun.file(new URL("../../running", import.meta.url)).size ? ["123"] : []; }'
+        );
         await Bun.write(join(fixture, "package.json"), JSON.stringify({ engines: { bun: ">=1.3.6" } }));
         await Bun.write(join(fixture, "target/cargo/debug/deps/object"), "cached compiler output");
         await Bun.write(join(fixture, "target/release/bundle/app"), "published bundle");
         await Bun.write(join(fixture, "target/.build-locks/dev.sqlite"), "lock");
         await Bun.write(join(fixture, "unrelated/target/keep"), "unrelated output");
+        await Bun.write(join(fixture, "node_modules/.vite/old"), "cached frontend");
+        await Bun.write(join(fixture, "apps/desktop/frontend/dist/old"), "bundled frontend");
+        const run = async () =>
+        {
+            const child = Bun.spawn(["bun", join(fixture, "tooling/build/clean.ts")], {
+                stdout: "pipe",
+                stderr: "pipe"
+            });
+            return { code: await child.exited, stderr: await new Response(child.stderr).text() };
+        };
+        for (const slot of ["cargo", "supervisor", "test"] as const)
+        {
+            await withBuildLock(fixture, slot, async () =>
+            {
+                const result = await run();
+                expect(result.code).not.toBe(0);
+                expect(result.stderr).toContain("Build output is in use");
+                expect(existsSync(join(fixture, "target"))).toBe(true);
+            });
+        }
+        await Bun.write(join(fixture, "running"), "active");
+        expect((await run()).stderr).toContain("Stop the running Nanika");
+        expect(existsSync(join(fixture, "target"))).toBe(true);
+        await rm(join(fixture, "running"));
         for (let attempt = 0; attempt < 2; attempt++)
         {
             const child = Bun.spawn(["bun", join(fixture, "tooling/build/clean.ts")], {
@@ -30,6 +68,8 @@ test("manual clean deletes the entire repository target, ignores cwd and tolerat
             const [exitCode, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
             expect(exitCode, stderr).toBe(0);
             expect(existsSync(join(fixture, "target"))).toBe(false);
+            expect(existsSync(join(fixture, "node_modules/.vite"))).toBe(false);
+            expect(existsSync(join(fixture, "apps/desktop/frontend/dist"))).toBe(false);
             expect(await Bun.file(join(fixture, "unrelated/target/keep")).text()).toBe("unrelated output");
         }
     }

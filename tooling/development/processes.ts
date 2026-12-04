@@ -5,7 +5,10 @@ export function nanikaProcesses(): string[]
 {
     if (process.platform === "darwin")
     {
-        const result = Bun.spawnSync(["lsof", "-t", "-c", "nanika-desktop"], { stderr: "pipe" });
+        const result = Bun.spawnSync(["lsof", "-nP", "-t", "-c", "nanika-desktop"], {
+            stderr: "pipe",
+            timeout: 10_000
+        });
         if ((result.exitCode !== 0 && result.exitCode !== 1) || result.stderr.length > 0)
         {
             throw new Error(
@@ -20,6 +23,7 @@ export function nanikaProcesses(): string[]
     if (process.platform === "win32")
     {
         const result = Bun.spawnSync(["tasklist", "/FI", "IMAGENAME eq nanika-desktop.exe", "/FO", "CSV", "/NH"], {
+            timeout: 10_000,
             windowsHide: true,
             stderr: "pipe"
         });

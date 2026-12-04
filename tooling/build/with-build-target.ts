@@ -25,7 +25,13 @@ export async function withBuildTarget(
     // Lock through staging and launch; Cargo's lock ends before executables can be replaced.
     await withBuildLock(root, slot === "test" ? "test" : "cargo", async () =>
     {
-        const target = join(root, "target", `${slot}-work`);
+        const outputRoot = join(root, "target");
+        await mkdir(outputRoot, { recursive: true });
+        if ((await lstat(outputRoot)).isSymbolicLink())
+        {
+            throw new Error("Build output must not be a symbolic link.");
+        }
+        const target = join(outputRoot, `${slot}-work`);
         const cargoTarget = join(root, "target/cargo");
         await mkdir(cargoTarget, { recursive: true });
         if ((await lstat(cargoTarget)).isSymbolicLink())

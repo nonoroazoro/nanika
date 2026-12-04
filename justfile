@@ -8,10 +8,9 @@ default:
 dev:
     bun run dev
 
-# Delete Nanika development state, then start from a clean baseline.
-dev-fresh:
-    bun tooling/development/reset-state.ts
-    just dev
+# Delete build output and all Nanika data. Use `just reset dev` for a fresh start.
+reset:
+    bun tooling/development/reset.ts
 
 # Activate an existing development process, rejecting a different target.
 activate pid:
@@ -41,6 +40,6 @@ bench family *args:
 build:
     bun run build
 
-# Delete the entire target directory. Stop builds and the development app first.
+# Delete build output and caches. Use `just clean dev` to rebuild and start.
 clean:
     bun tooling/build/clean.ts
