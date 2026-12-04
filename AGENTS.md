@@ -4,6 +4,38 @@
 
 Build an exceptionally high-quality native launcher app.
 
+## Highest Implementation Principles
+
+Modeless interaction, state continuity and the principle of least astonishment govern
+all Nanika features and extensions. They take precedence over implementation convenience
+and existing designs. Users must not need to understand internal states or coordinate
+background work before acting. Keep complexity inside the software.
+
+- **Modeless interaction:** Keep independent actions available while work is running or
+  loading. Users can continue editing, submit input, navigate, switch sessions, create
+  sessions and hide Nanika without waiting for unrelated operations. Status communicates
+  what is happening; it must not become a blanket interaction gate. Handle concurrency,
+  request cancellation, coalescing and stale responses internally instead of disabling
+  controls for implementation convenience.
+- **State continuity:** Navigation and visibility changes do not imply cancellation,
+  reset or loss of work. Preserve each session's content and execution state independently:
+  running work continues, and stopped work stays stopped until explicitly started again.
+  Only explicit user intent, actual task completion or a reported failure changes the
+  corresponding execution state. Bind asynchronous results to their owning session,
+  regardless of which view is currently visible.
+- **Principle of least astonishment:** Give each action a consistent, predictable meaning
+  throughout Nanika. Back means back, hide means hide, new means new and stop means stop.
+  Do not overload navigation with execution control, repurpose Send as Stop, or introduce
+  hidden destructive side effects. Preserve established keyboard and native interaction
+  semantics. Explain genuine failures without obstructing unrelated actions.
+
+These are interaction and lifecycle principles, not a blanket requirement to introduce
+autosave, crash recovery or persistence into every feature. Reflect authoritative backend
+state honestly; never fabricate completion or successful cancellation. Keep necessary
+permission, validation and resource boundaries explicit and narrowly scoped. Confirmation
+to stop accepted work belongs at extension disable or application quit, not ordinary
+navigation, hiding or session creation and switching.
+
 ## Core Principle
 
 Before Nanika v1.0:
@@ -19,7 +51,7 @@ Before Nanika v1.0:
 ### Workflow
 
 - Follow the user's latest requirements, using current code and tests to establish implementation status.
-- Leave changes unstaged unless requested. Use just dev and just check.
+- Leave changes unstaged unless requested. Use just dev to run the application. Validate only the affected scope by default.
 
 ### Architecture
 
@@ -29,6 +61,16 @@ Before Nanika v1.0:
 - Extensions provide domain capabilities under identical built-in and external runtime contracts. Host inventory establishes built-in identity.
 - The host renders bounded declarative extension UI. Protect frontend and host-service boundaries through typed bridges, explicit permissions, Rust validation and session/instance-scoped authority.
 - Preserve user data and accepted work, report failures explicitly, and bound queued work. New automatic lifecycle or data-management policies require explicit user authorization.
+
+### Chat provider boundary
+
+- Chat is a modeless GUI over provider capabilities. Do not add connection, execution,
+  submission or refresh gates to independent user actions. Report provider outcomes honestly.
+- Shared Chat code depends on a provider-neutral adapter contract. Each provider implementation
+  owns command syntax, completion entries, argument validation, native RPC and configuration
+  semantics. Do not interpret Codex commands as universal commands for Claude or another CLI.
+- Route input and asynchronous results to their owning provider and conversation. Unsupported
+  commands produce explicit errors; never silently convert them into prompts or substitute providers.
 
 ### UX and motion
 
@@ -48,8 +90,15 @@ Nanika's product principles and native conventions govern how these skills are a
 
 ### Validation
 
+- Before running validation, identify the changed modules, affected callers/contracts and the concrete behavior to verify. Choose the smallest sufficient commands and state their scope.
+- Do not run repository-wide checks for routine edits. Full-workspace Cargo checks/tests, unfiltered Vitest, global lint/format checks and documentation builds are reserved for an explicit user request or a defined CI/release workflow. A failed scoped check is not a reason to expand to the entire repository.
+- Use Cargo package/test filters for Rust, Vitest file filters through Bun for TypeScript, and explicit changed-file paths for lint/format checks. Type-check the smallest owning project when file-level checking would violate framework contracts. Expand to affected dependents only when a shared contract changes.
+- Do not rerun already-passing stages after an unrelated failure. Fix the cause and rerun the failed stage plus checks affected by the fix.
+- Static checks do not establish UX correctness. UI changes require the relevant interaction, motion, layout and screenshot verification; native behavior requires the relevant native scenario.
+- The explicit full-repository entry point is `just check-all`. Do not invoke it, `bun run check:all` or the underlying `--all` script without the full-check condition above.
+
 - Run checks appropriate to the change and preserve zero-extension, extension-equivalence, failure, security, protocol/storage and concurrency coverage.
-- Rust functional tests use Cargo; TypeScript functional tests use Vitest through Bun. Keep source and test paths corresponding. Ordinary checks and non-UI benchmarks must not launch browsers or WebViews, and `just check` must not run benchmark measurements.
+- Rust functional tests use Cargo; TypeScript functional tests use Vitest through Bun. Keep source and test paths corresponding. Ordinary checks and non-UI benchmarks must not launch browsers or WebViews, and `just check-all` must not run benchmark measurements.
 - Use agent-browser with standard Chromium for comprehensive frontend UI/UX verification: DOM/CSS, layout, screenshots, states and page interactions. Prefer headless execution. Do not require a duplicate Tauri pass of these cases or introduce a separate Chrome for Testing workflow.
 - Use Tauri for representative performance, resource usage and specific native WebView behavior. Reuse product components and the desktop shell, not separate platform-specific WebView hosts.
 - Run final end-to-end acceptance through scripted automation of the real application and backend. Prefer maintained WebDriver implementations over custom drivers. Keep automation plugins and endpoints out of production and performance builds. DOM-generated input does not establish native shortcut, IME or OS focus behavior; report these capabilities separately and explicitly.
