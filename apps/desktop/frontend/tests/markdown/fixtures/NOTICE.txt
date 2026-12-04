@@ -1,0 +1,12 @@
+CommonMark 0.31.2 examples: https://spec.commonmark.org/0.31.2/spec.json
+Copyright John MacFarlane and contributors. CC BY-SA 4.0.
+
+GFM 0.29 examples: https://github.github.com/gfm/
+Extracted without changing Markdown or expected HTML from the published examples.
+Based on the CommonMark specification by John MacFarlane. CC BY-SA 4.0.
+https://creativecommons.org/licenses/by-sa/4.0/
+
+The test profile combines current CommonMark core with every GFM extension example.
+Old duplicated core examples are preserved for provenance, not used to override the
+newer CommonMark core specification. Raw HTML is parsed but displayed as inert text
+by Nanika, a deliberate safety policy, independently tested in the actual renderer.

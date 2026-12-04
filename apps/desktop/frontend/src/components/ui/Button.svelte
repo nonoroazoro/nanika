@@ -59,7 +59,9 @@ let {
   :global(.ui-button[data-press-feedback]) { transform: none !important; transition: none; }
 }
 :global(.ui-button[data-variant="danger"]) { color: var(--danger-foreground); border-color: var(--danger-solid); background: var(--danger-solid); }
-:global(.ui-button[data-variant="danger"]:hover:not(:disabled, [aria-disabled="true"])) { border-color: var(--danger-solid-hover); background: var(--danger-solid-hover); }
+@media (hover: hover) and (pointer: fine) {
+  :global(.ui-button[data-variant="danger"]:hover:not(:disabled, [aria-disabled="true"])) { border-color: var(--danger-solid-hover); background: var(--danger-solid-hover); }
+}
 :global(.ui-button[data-variant="danger"]:active:not(:disabled, [aria-disabled="true"])) { border-color: var(--danger-solid-pressed); background: var(--danger-solid-pressed); }
 /* The frame stays still while its button presses inward. It never intercepts input. */
 .button-focus-frame { display: inline-flex; min-width: 0; max-width: 100%; border-radius: var(--control-radius); }
@@ -68,5 +70,7 @@ let {
 .button-focus-frame[data-variant="danger"]:has(> :global(:focus)) { outline-color: var(--danger-solid); }
 /* Window deactivation changes control presentation, not destructive semantics. */
 :global(:root[data-ui-active="false"] .ui-button[data-variant="danger"]) { color: var(--control-foreground); border-color: var(--control-border); background: var(--control-surface); }
-:global(:root[data-ui-active="false"] .ui-button[data-variant="danger"]:hover:not(:disabled, [aria-disabled="true"])) { border-color: var(--control-border-hover); background: var(--control-surface-hover); }
+@media (hover: hover) and (pointer: fine) {
+  :global(:root[data-ui-active="false"] .ui-button[data-variant="danger"]:hover:not(:disabled, [aria-disabled="true"])) { border-color: var(--control-border-hover); background: var(--control-surface-hover); }
+}
 </style>

@@ -1,11 +1,3 @@
-/* Settings has two explicit scroll viewports. The shell must not become another
-   scroll container when focus or field navigation reveals an offscreen element. */
-:root[data-surface="settings"],
-:root[data-surface="settings"] body,
-:root[data-surface="settings"] #app {
-  overflow: clip;
-}
-
 /* Settings-specific visual tokens.
    Keep the scope on the document so portaled controls inherit the same tokens.
    Surface defaults have lower specificity than shared window activity states. */

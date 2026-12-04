@@ -29,6 +29,10 @@ export class TextSurface
 
     append(text: string): void
     {
+        if (!text)
+        {
+            return;
+        }
         this.clearCachedLayout();
         const fragment = document.createDocumentFragment();
         let start = 0;

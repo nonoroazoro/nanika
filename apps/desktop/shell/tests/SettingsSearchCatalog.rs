@@ -243,6 +243,7 @@ fn _extension() -> ExtensionLifecycle {
     })).unwrap();
     ExtensionLifecycle {
         info: nanika_host::RuntimeExtensionInfo {
+            preferred_window_size: Default::default(),
             resource_scope: None,
             id: "test.applications".into(),
             name: "Applications".into(),

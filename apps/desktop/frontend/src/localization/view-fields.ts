@@ -1,6 +1,7 @@
 import { actionFields } from "./action-fields";
 
 import type { PresentationField } from "./PresentationField";
+import type { ConversationView } from "../generated/ConversationView";
 import type { DetailView } from "../generated/DetailView";
 import type { ListItem } from "../generated/ListItem";
 import type { View } from "../generated/View";
@@ -12,6 +13,10 @@ import type { View } from "../generated/View";
  */
 export function viewFields(view: View): PresentationField[]
 {
+    if (view.kind === "conversation")
+    {
+        return _conversationFields(view.conversation);
+    }
     if (view.kind === "detail")
     {
         return _detailFields(view.detail);
@@ -23,6 +28,14 @@ export function viewFields(view: View): PresentationField[]
         { value: list.empty_title, maximum: 256 },
         { value: list.empty_description, maximum: 512, allowEmpty: true }
     ];
+    if (list.empty_loading)
+    {
+        fields.push({ value: list.empty_loading, maximum: 128 });
+    }
+    if (list.empty_configuration)
+    {
+        fields.push({ value: list.empty_configuration.title, maximum: 128 });
+    }
     for (const section of list.sections)
     {
         if (section.title !== null)
@@ -45,6 +58,75 @@ export function viewFields(view: View): PresentationField[]
     for (const option of list.filter?.options ?? [])
     {
         fields.push({ value: option.title, maximum: 128 });
+        if (option.group)
+        {
+            fields.push({ value: option.group, maximum: 128 });
+        }
+    }
+    return fields;
+}
+
+function _conversationFields(view: ConversationView): PresentationField[]
+{
+    const fields: PresentationField[] = [
+        { value: view.title, maximum: 256 },
+        { value: view.composer.placeholder, maximum: 256, allowEmpty: true },
+        ...actionFields(view.actions)
+    ];
+    if (view.setup)
+    {
+        fields.push(
+            { value: view.setup.title, maximum: 256 },
+            { value: view.setup.description, maximum: 512 }
+        );
+    }
+    for (const select of view.selects)
+    {
+        fields.push({ value: select.title, maximum: 128 });
+        for (const option of select.options)
+        {
+            fields.push({ value: option.title, maximum: 128 });
+            if (option.group)
+            {
+                fields.push({ value: option.group, maximum: 128 });
+            }
+        }
+    }
+    for (const entry of view.summary ?? [])
+    {
+        fields.push({ value: entry.title, maximum: 128 }, { value: entry.value, maximum: 512 });
+    }
+    for (const entry of view.metadata)
+    {
+        fields.push({ value: entry.title, maximum: 128 }, { value: entry.value, maximum: 4096 });
+    }
+    if (view.rename)
+    {
+        fields.push({ value: view.rename.placeholder, maximum: 256, allowEmpty: true });
+    }
+    if (view.loading)
+    {
+        fields.push({ value: view.loading, maximum: 256 });
+    }
+    if (view.disabledReason)
+    {
+        fields.push({ value: view.disabledReason, maximum: 512 });
+    }
+    if (view.operation?.state.kind === "failed")
+    {
+        fields.push({ value: view.operation.state.message, maximum: 2048 });
+    }
+    for (const permission of view.permissions)
+    {
+        fields.push({ value: permission.description, maximum: 2048 });
+        if (permission.details !== null)
+        {
+            fields.push({ value: permission.details, maximum: 2048 });
+        }
+        for (const option of permission.options)
+        {
+            fields.push({ value: option.title, maximum: 128 });
+        }
     }
     return fields;
 }

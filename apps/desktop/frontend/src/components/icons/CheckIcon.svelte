@@ -1,10 +1,10 @@
 <script lang="ts">
-import Icon from "./Icon.svelte";
+import MorphIcon from "./MorphIcon.svelte";
+import { check } from "./paths";
+
 import type { IconProps } from "../../types/IconProps";
 
 const props: IconProps = $props();
 </script>
 
-<Icon {...props}>
-    <path d="M20 6 9 17l-5-5" />
-</Icon>
+<MorphIcon icon={check} {...props} />

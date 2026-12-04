@@ -4,18 +4,27 @@ import type { ListLayout } from "./ListLayout";
 import type { ListSection } from "./ListSection";
 import type { ListSelection } from "./ListSelection";
 import type { LocalizedText } from "./LocalizedText";
+import type { ViewConfigurationControl } from "./ViewConfigurationControl";
 import type { ViewFilter } from "./ViewFilter";
 
 export type ListView = {
+    /**
+     * Whether a range request near the known prefix end can request a continuation.
+     * Appends preserve collection identity and existing item positions.
+     * False also covers loading and failure states; it does not establish an exhaustive total.
+     */
+    has_more: boolean;
     title: LocalizedText;
     search_placeholder: LocalizedText;
     search_text: string;
     empty_title: LocalizedText;
     empty_description: LocalizedText;
+    empty_configuration?: ViewConfigurationControl;
+    empty_loading?: LocalizedText;
     layout: ListLayout;
     sections: Array<ListSection>;
     /**
-     * Immutable query/order identity. Change when matching IDs or their order change,
+     * Query/order identity. Preserve for prefix appends; change when existing IDs or their order change,
      * not when selection or the delivered window changes.
      */
     collection_id: string;

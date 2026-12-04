@@ -17,6 +17,7 @@ import type { SearchResult } from "../../generated/SearchResult";
 import type { TargetPlatform } from "../../generated/TargetPlatform";
 import { clampIndex } from "../../logic";
 import StatusBar from "../ui/StatusBar.svelte";
+import ScanProgress from "../ui/ScanProgress.svelte";
 import ResultRow from "./ResultRow.svelte";
 
 interface Props
@@ -306,6 +307,15 @@ function _handleVisibilityChange(): void
             })}
             onkeydown={handleKeydown}
         />
+        <ScanProgress
+            delay={200}
+            label={snapshot.pendingExtensions.length > 0
+            ? localization.text({
+                message: "launcher-searching-count",
+                args: { count: snapshot.pendingExtensions.length }
+            })
+            : null}
+        />
     </div>
 
     <!-- Keep keyboard navigation and typing in the combobox across the whole results surface. -->
@@ -315,12 +325,16 @@ function _handleVisibilityChange(): void
         aria-busy={busy && !inputError}
         onmousedowncapture={event =>
         {
+            if (event.target instanceof Element && event.target.closest(".warning"))
+            {
+                return;
+            }
             event.preventDefault();
             focusQuery();
         }}
     >
         {#if inputError}
-            <div id="query-error" class="warning" role="alert">{inputError}</div>
+            <div id="query-error" class="warning error" role="alert">{inputError}</div>
         {/if}
         {#if warning}
             <div class="warning" role="status">
@@ -386,16 +400,12 @@ function _handleVisibilityChange(): void
         {/if}
     </section>
     <StatusBar
-        trailingEntries={snapshot.pendingExtensions.length
-        ? [{
-            id: "pending-search",
-            title: localization.text({
-                message: "launcher-searching-count",
-                args: { count: snapshot.pendingExtensions.length }
-            }),
-            interactive: false
-        }]
-        : []}
+        trailingText={snapshot.pendingExtensions.length
+        ? localization.text({
+            message: "launcher-searching-count",
+            args: { count: snapshot.pendingExtensions.length }
+        })
+        : null}
         leadingEntries={[{
             id: "app-menu",
             title: localization.text({ message: "launcher-menu" }),
@@ -433,7 +443,7 @@ function _handleVisibilityChange(): void
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: var(--space-2);
+  padding: var(--space-2) 0 var(--space-2) var(--space-2);
 }
 
 :global(.root-viewport) { overflow-anchor: none; }
@@ -452,6 +462,7 @@ ul {
   height: 100%;
   place-content: center;
   gap: var(--space-1);
+  padding-inline-end: var(--space-2);
   color: var(--text-secondary);
   text-align: center;
 }
@@ -459,6 +470,7 @@ ul {
 .warning {
   max-height: 25vh;
   flex-shrink: 0;
+  margin-inline-end: var(--space-2);
   overflow: auto;
   overflow-anchor: none;
   overflow-wrap: anywhere;
@@ -467,5 +479,11 @@ ul {
   color: var(--text-secondary);
   font-size: var(--font-meta);
   white-space: pre-wrap;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.warning.error {
+  color: var(--text-danger);
 }
 </style>

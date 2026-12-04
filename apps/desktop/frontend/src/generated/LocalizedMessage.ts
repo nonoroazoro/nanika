@@ -4,6 +4,32 @@ export type LocalizedMessage =
     | { message: "action-confirm"; args?: Record<string, never>; }
     | { message: "action-retry"; args?: Record<string, never>; }
     | { message: "actions-label"; args?: Record<string, never>; }
+    | { message: "composer-attach-files"; args?: Record<string, never>; }
+    | { message: "conversation-activity"; args?: Record<string, never>; }
+    | { message: "conversation-code-copied"; args?: Record<string, never>; }
+    | { message: "conversation-code-copy"; args?: Record<string, never>; }
+    | { message: "conversation-code-copy-failed"; args?: Record<string, never>; }
+    | { message: "conversation-copy-diagnostic"; args?: Record<string, never>; }
+    | { message: "conversation-diagnostic-copied"; args?: Record<string, never>; }
+    | { message: "conversation-edit-title"; args?: Record<string, never>; }
+    | { message: "conversation-empty-description"; args?: Record<string, never>; }
+    | { message: "conversation-empty-title"; args?: Record<string, never>; }
+    | { message: "conversation-filter-questions"; args?: Record<string, never>; }
+    | { message: "conversation-image-unavailable"; args?: Record<string, never>; }
+    | { message: "conversation-latest"; args?: Record<string, never>; }
+    | { message: "conversation-link-open-failed"; args?: Record<string, never>; }
+    | { message: "conversation-navigation"; args?: Record<string, never>; }
+    | { message: "conversation-newer-questions"; args?: Record<string, never>; }
+    | { message: "conversation-newline"; args?: Record<string, never>; }
+    | { message: "conversation-no-questions"; args?: Record<string, never>; }
+    | { message: "conversation-older-questions"; args?: Record<string, never>; }
+    | { message: "conversation-role-assistant"; args?: Record<string, never>; }
+    | { message: "conversation-role-system"; args?: Record<string, never>; }
+    | { message: "conversation-role-tool"; args?: Record<string, never>; }
+    | { message: "conversation-role-user"; args?: Record<string, never>; }
+    | { message: "conversation-technical-details"; args?: Record<string, never>; }
+    | { message: "conversation-worked-for"; args: { "seconds": string | number; }; }
+    | { message: "conversation-working-label"; args?: Record<string, never>; }
     | { message: "error-configuration-applied-not-saved"; args?: Record<string, never>; }
     | { message: "error-configuration-rejected"; args?: Record<string, never>; }
     | { message: "error-configuration-save-failed"; args?: Record<string, never>; }
@@ -127,6 +153,10 @@ export type LocalizedMessage =
     | { message: "localization-load-failed"; args?: Record<string, never>; }
     | { message: "native-add-folder"; args?: Record<string, never>; }
     | { message: "notification-dismiss"; args?: Record<string, never>; }
+    | { message: "quit-work-description"; args?: Record<string, never>; }
+    | { message: "quit-work-keep"; args?: Record<string, never>; }
+    | { message: "quit-work-stop"; args?: Record<string, never>; }
+    | { message: "quit-work-title"; args?: Record<string, never>; }
     | { message: "search-empty-description"; args?: Record<string, never>; }
     | { message: "search-input-too-long"; args: { "maximum": string | number; }; }
     | { message: "settings-about"; args?: Record<string, never>; }

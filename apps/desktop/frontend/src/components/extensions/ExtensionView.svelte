@@ -1,21 +1,23 @@
 <script lang="ts">
-import { Tooltip } from "bits-ui";
+import ScanProgress from "../ui/ScanProgress.svelte";
 import { operationErrorText, operationFailure } from "../../localization/operation-errors";
 import type { OperationError } from "../../generated/OperationError";
 import { localization } from "../../localization/state.svelte";
 import type { TextPresentation } from "../../localization/TextPresentation";
 import { isCompositionKey } from "../../ui/keyboard";
 import { initialListItemCount } from "../../ui/list-loading";
-import ChevronLeftIcon from "../icons/ChevronLeftIcon.svelte";
+import BackButton from "../ui/BackButton.svelte";
 import SearchIcon from "../icons/SearchIcon.svelte";
 import FolderOpenIcon from "../icons/FolderOpenIcon.svelte";
 import EmptyState from "../ui/EmptyState.svelte";
 import ScrollArea from "../ui/ScrollArea.svelte";
 import Button from "../ui/Button.svelte";
-import TruncatedButton from "../ui/TruncatedButton.svelte";
+import SegmentedControl from "../ui/SegmentedControl.svelte";
+import Select from "../ui/Select.svelte";
 import Input from "../ui/Input.svelte";
 import { confirmAction } from "../../ui/confirmation";
 import { onDestroy, onMount, untrack } from "svelte";
+import { styleMotion } from "../motion/style";
 import { scrollGeometry } from "../../ui/scroll-geometry";
 import { RangeReadState } from "../../ui/RangeReadState.svelte";
 import { uiActivity } from "../../ui/activity";
@@ -24,6 +26,7 @@ import type { ListItem } from "../../generated/ListItem";
 import type { DetailView } from "../../generated/DetailView";
 import type { ExtensionViewSnapshot } from "../../generated/ExtensionViewSnapshot";
 import type { ViewInteraction } from "../../types/ViewInteraction";
+import ExtensionIcon from "./ExtensionIcon.svelte";
 import CachedFileIcon from "./CachedFileIcon.svelte";
 import StatusBar from "../ui/StatusBar.svelte";
 import SemanticContentIcon from "./SemanticContentIcon.svelte";
@@ -50,7 +53,8 @@ const {
     onBack,
     onContextMenu,
     menuOpen,
-    onMenu
+    onMenu,
+    onConfigure
 }: {
     textScope: string;
     onReadText: (read: TextRead) => Promise<TextChunk>;
@@ -68,6 +72,7 @@ const {
     onBack: () => void;
     menuOpen: boolean;
     onMenu: (trigger: HTMLButtonElement) => void;
+    onConfigure: () => Promise<void>;
     onContextMenu: (itemId: string | null, position: [number, number] | null) => Promise<void>;
 } = $props();
 const list = $derived(snapshot.view.kind === "list" ? snapshot.view.list : null);
@@ -127,7 +132,7 @@ const leadingStatusEntries = $derived(secondaryActions.map(action => ({
     id: `action:${action.id}`,
     title: actionPresentation.text(action.title, localization.locale),
     destructive: action.style === "destructive",
-    disabled: busy || confirming || !action.enabled
+    disabled: confirming || !action.enabled
 })));
 let detectedLanguage = $state<{ document: TextDocument; label: string | null; } | null>(null);
 // Follow the displayed preview, which remains visible while a selection is pending.
@@ -143,13 +148,18 @@ const trailingStatusEntries = $derived(
         ? [{
             id: `action:${primaryAction.id}`,
             title: actionPresentation.text(primaryAction.title, localization.locale),
-            interactive: list === null,
-            disabled: busy,
+            disabled: !primaryAction.enabled,
             keys: ["↵"],
             ariaShortcut: "Enter"
         }]
         : []
 );
+const showSplit = $derived(list?.layout === "split" && (totalItems > 0 || list.has_more || detail !== null));
+const errorMotion = styleMotion({
+    properties: ["opacity", "transform"],
+    enterFrom: { opacity: "0", transform: "translateY(-4px)" },
+    duration: "--motion-enter"
+});
 let input = $state<HTMLInputElement>();
 let listPane = $state<HTMLDivElement | null>(null);
 let detailPane = $state<HTMLDivElement | null>(null);
@@ -226,14 +236,24 @@ let listScope: string | null = null;
 $effect(() =>
 {
     const scope = JSON.stringify([snapshot.routeId, list?.search_text, list?.filter?.selected_value]);
-    if (listPane && listScope !== scope)
+    if (listScope === null)
     {
-        listPane.scrollTop = 0;
+        listScope = scope;
+        return;
+    }
+    if (listScope !== scope)
+    {
+        listScope = scope;
+        selection = null;
+        settledPreview = null;
         scrollTop = 0;
         scrollAnchor = null;
         pendingKeyboard = null;
         rangeRead.reset();
-        listScope = scope;
+        if (listPane)
+        {
+            listPane.scrollTop = 0;
+        }
     }
 });
 
@@ -260,13 +280,14 @@ $effect(() =>
         }
     }
     const range = collectionWindow(list.sections, logicalTop, viewportHeight, rowHeight, headingHeight);
-    if (range.total === 0 || (range.covered && keyboard === null))
+    const append = list.has_more && range.offset + range.count >= range.total;
+    if (!append && (range.total === 0 || (range.covered && keyboard === null)))
     {
         return;
     }
     const offset = keyboard === null ? range.offset : Math.max(0, keyboard - Math.floor(range.count / 2));
     const collectionId = list.collection_id;
-    const key = JSON.stringify([collectionId, offset, range.count]);
+    const key = JSON.stringify([collectionId, offset, range.count, list.has_more ? range.total : null]);
     void rangeRead.read(key, () =>
         onEvent({
             kind: "listRangeChanged",
@@ -449,10 +470,6 @@ function focusSearch(): void
 
 function activateItem(item: typeof items[number]): void
 {
-    if (busy)
-    {
-        return;
-    }
     const primary = item.actions.find(action =>
         action.style === "primary" && action.enabled && action.allow_default_execution && !action.confirmation_title
     );
@@ -464,7 +481,7 @@ function activateItem(item: typeof items[number]): void
 
 async function invokeAction(actionId: string): Promise<void>
 {
-    if (busy || confirming)
+    if (confirming)
     {
         return;
     }
@@ -475,7 +492,7 @@ async function invokeAction(actionId: string): Promise<void>
     }
     const current = snapshot;
     const itemId = selected?.id ?? null;
-    confirming = true;
+    confirming = Boolean(action.confirmation_title);
     confirmationError = null;
     try
     {
@@ -496,7 +513,7 @@ async function invokeAction(actionId: string): Promise<void>
             })
             : false;
         if (
-            !alive || busy || snapshot.routeId !== current.routeId || snapshot.instanceId !== current.instanceId
+            !alive || snapshot.routeId !== current.routeId || snapshot.instanceId !== current.instanceId
             || snapshot.revision !== current.revision || itemId !== (selected?.id ?? null)
             || (action.confirmation_title && !confirmed)
         )
@@ -533,10 +550,7 @@ function handleKeydown(event: KeyboardEvent): void
     if (event.key === "Escape")
     {
         event.preventDefault();
-        if (!busy)
-        {
-            onBack();
-        }
+        onBack();
         return;
     }
     const verticalNavigation = (event.key === "ArrowDown" || event.key === "ArrowUp")
@@ -549,7 +563,7 @@ function handleKeydown(event: KeyboardEvent): void
     if (verticalNavigation)
     {
         event.preventDefault();
-        if (busy || !list || !totalItems)
+        if (!list || !totalItems)
         {
             return;
         }
@@ -579,7 +593,7 @@ function handleKeydown(event: KeyboardEvent): void
         }
     }
     if (
-        event.key === "Enter" && !busy && pendingKeyboard === null
+        event.key === "Enter" && pendingKeyboard === null
         && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey
     )
     {
@@ -604,7 +618,7 @@ function handleKeydown(event: KeyboardEvent): void
 function _openContextMenu(itemId: string | null, event: MouseEvent): void
 {
     event.preventDefault();
-    if (busy || (list && !itemId))
+    if (list && !itemId)
     {
         return;
     }
@@ -623,9 +637,7 @@ function _openContextMenu(itemId: string | null, event: MouseEvent): void
     oncontextmenu={list ? undefined : event => _openContextMenu(null, event)}
 >
     <header class="collection-header" class:has-filter={Boolean(list?.filter)}>
-        <Button class="back" onclick={onBack} disabled={busy} aria-label={localization.text({ message: "view-back" })}>
-            <ChevronLeftIcon size={16} />
-        </Button>
+        <BackButton onclick={onBack} />
         {#if list}
             <Input
                 variant="search"
@@ -646,37 +658,67 @@ function _openContextMenu(itemId: string | null, event: MouseEvent): void
                 })}
             />
             {#if list.filter}
-                <Tooltip.Provider>
-                    <div class="filter" role="group" aria-label={localization.text({ message: "view-content-filter" })}>
-                        {#each list.filter.options as option (option.value)}
-                            <TruncatedButton
-                                label={presentation.text(option.title, localization.locale)}
-                                aria-pressed={option.value === list.filter.selected_value}
-                                aria-disabled={busy}
-                                onmousedown={(event => event.preventDefault())}
-                                onclick={() =>
+                {#if list.filter.options.length <= 5}
+                    <SegmentedControl
+                        class="filter"
+                        compact
+                        preserveFocus
+                        value={list.filter.selected_value}
+                        label={localization.text({ message: "view-content-filter" })}
+                        options={list.filter.options.map(option => ({
+                            value: option.value,
+                            label: presentation.text(option.title, localization.locale)
+                        }))}
+                        onChange={value =>
+                        {
+                            if (list?.filter && value !== list.filter.selected_value)
+                            {
+                                onEvent({
+                                    kind: "filterChanged",
+                                    filter_id: list.filter.id,
+                                    value,
+                                    minimum_items: _initialItemCount()
+                                });
+                            }
+                        }}
+                    />
+                {:else}
+                    <div class="filter">
+                        <Select
+                            value={list.filter.selected_value}
+                            label={localization.text({ message: "view-content-filter" })}
+                            options={list.filter.options.map(option => ({
+                                value: option.value,
+                                label: presentation.text(option.title, localization.locale)
+                            }))}
+                            onChange={value =>
+                            {
+                                if (list?.filter && value !== list.filter.selected_value)
                                 {
-                                    if (!busy && list?.filter && option.value !== list.filter.selected_value)
-                                    {
-                                        onEvent({
-                                            kind: "filterChanged",
-                                            filter_id: list.filter.id,
-                                            value: option.value,
-                                            minimum_items: _initialItemCount()
-                                        });
-                                    }
-                                }}
-                            />
-                        {/each}
+                                    onEvent({
+                                        kind: "filterChanged",
+                                        filter_id: list.filter.id,
+                                        value,
+                                        minimum_items: _initialItemCount()
+                                    });
+                                }
+                            }}
+                        />
                     </div>
-                </Tooltip.Provider>
+                {/if}
             {/if}
         {:else}
             <h1>{detailTitle ?? localization.text({ message: "view-details" })}</h1>
         {/if}
+        <ScanProgress
+            label={list?.empty_loading ? presentation.text(list.empty_loading, localization.locale) : null}
+            delay={200}
+        />
     </header>
-    {#if error || confirmationErrorText}<div class="error" role="alert">{error ?? confirmationErrorText}</div>{/if}
-    <div class="content" class:split={list?.layout === "split"} aria-busy={busy}>
+    {#if error || confirmationErrorText}<div class="error" role="alert" {@attach errorMotion}>
+            {error ?? confirmationErrorText}
+        </div>{/if}
+    <div class="content" class:split={showSplit} aria-busy={busy}>
         {#if list}
             <!-- The combobox owns list navigation, including clicks on empty space. -->
             <div
@@ -694,7 +736,7 @@ function _openContextMenu(itemId: string | null, event: MouseEvent): void
             >
                 <div class="row-measure" bind:this={rowMeasure} aria-hidden="true"></div>
                 <div class="heading-measure" bind:this={headingMeasure} aria-hidden="true">Section</div>
-                {#if totalItems > 0}
+                {#if totalItems > 0 || list.has_more}
                     <ScrollArea
                         bind:viewport={listPane}
                         onscroll={event =>
@@ -718,7 +760,7 @@ function _openContextMenu(itemId: string | null, event: MouseEvent): void
                                 <li role="presentation">
                                     {#if section.title}<h2
                                             class="section-heading"
-                                            style:top={`${sectionStarts[sectionIndex]!.top - coordinateShift}px`}
+                                            style:transform={`translate3d(0, ${sectionStarts[sectionIndex]!.top - coordinateShift}px, 0)`}
                                         >
                                             {presentation.text(section.title, localization.locale)}
                                         </h2>{/if}
@@ -726,10 +768,10 @@ function _openContextMenu(itemId: string | null, event: MouseEvent): void
                                         class="section-window"
                                         role="group"
                                         aria-label={section.title ? presentation.text(section.title, localization.locale) : localization.text({ message: "view-items" })}
-                                        style:top={`${
+                                        style:transform={`translate3d(0, ${
                                             sectionStarts[sectionIndex]!.top + (section.title ? headingHeight : 0) + section.offset * rowHeight
                                             - coordinateShift
-                                        }px`}
+                                        }px, 0)`}
                                     >
                                         {#each section.items as item, index (item.id)}
                                             <li
@@ -738,20 +780,33 @@ function _openContextMenu(itemId: string | null, event: MouseEvent): void
                                                 aria-posinset={sectionStarts[sectionIndex]!.index + section.offset + index + 1}
                                                 aria-setsize={totalItems}
                                                 aria-selected={item.id === selected?.id}
-                                                aria-disabled={busy}
+                                                aria-disabled={false}
                                                 oncontextmenu={event =>
                                                 {
                                                     void _openContextMenu(item.id, event);
                                                 }}
-                                                onclick={() =>
+                                                onclick={event =>
                                                 {
                                                     focusSearch();
-                                                    if (!busy && item.id !== selected?.id)
+                                                    if (list.layout === "plain")
+                                                    {
+                                                        if (event.detail <= 1)
+                                                        {
+                                                            activateItem(item);
+                                                        }
+                                                    }
+                                                    else if (item.id !== selected?.id)
                                                     {
                                                         selectItem(item.id);
                                                     }
                                                 }}
-                                                ondblclick={() => activateItem(item)}
+                                                ondblclick={() =>
+                                                {
+                                                    if (list.layout === "split")
+                                                    {
+                                                        activateItem(item);
+                                                    }
+                                                }}
                                                 onkeydown={(event =>
                                                 {
                                                     if (event.key === "Enter" || event.key === " ")
@@ -766,6 +821,10 @@ function _openContextMenu(itemId: string | null, event: MouseEvent): void
                                                         {#if item.icon}
                                                             {#if typeof item.icon === "string"}
                                                                 <SemanticContentIcon kind={item.icon} />
+                                                            {:else if "package" in item.icon}
+                                                                <ExtensionIcon
+                                                                    src={`${resourceOrigin}/${snapshot.extensionId}/package/${item.icon.package.path}`}
+                                                                />
                                                             {:else}
                                                                 <CachedFileIcon
                                                                     reference={item.icon.native}
@@ -800,30 +859,37 @@ function _openContextMenu(itemId: string | null, event: MouseEvent): void
                     {#if rangeRead.failed}
                         <div class="range-error" role="status">
                             <span>{localization.text({ message: "view-items-load-failed" })}</span>
-                            <Button disabled={!canLoadMore} onclick={() => rangeRead.reset()}>{
+                            <Button variant="outline" disabled={!canLoadMore} onclick={() => rangeRead.reset()}>{
                                 localization.text({ message: "action-retry" })
                             }</Button>
                         </div>
                     {/if}
                 {:else}
                     <div class="list-empty">
-                        <EmptyState
-                            title={presentation.text(list.empty_title, localization.locale)}
-                            description={presentation.text(list.empty_description, localization.locale)}
-                        >
-                            {#snippet icon()}
-                                {#if list.search_text.trim()}
-                                    <SearchIcon size={48} strokeWidth={1.5} />
-                                {:else}
-                                    <FolderOpenIcon size={48} strokeWidth={1.5} />
-                                {/if}
-                            {/snippet}
-                        </EmptyState>
+                        {#if !list.empty_loading}
+                            <EmptyState
+                                title={presentation.text(list.empty_title, localization.locale)}
+                                description={presentation.text(list.empty_description, localization.locale)}
+                            >
+                                {#snippet icon()}
+                                    {#if list.search_text.trim()}
+                                        <SearchIcon size={48} strokeWidth={1.5} />
+                                    {:else}
+                                        <FolderOpenIcon size={48} strokeWidth={1.5} />
+                                    {/if}
+                                {/snippet}
+                            </EmptyState>
+                            {#if list.empty_configuration}
+                                <Button variant="outline" size="action" onclick={onConfigure}>{
+                                    presentation.text(list.empty_configuration.title, localization.locale)
+                                }</Button>
+                            {/if}
+                        {/if}
                     </div>
                 {/if}
             </div>
         {/if}
-        {#if !list || list.layout === "split"}<div
+        {#if !list || showSplit}<div
                 class="detail-pane"
                 aria-busy={detailPending}
             >
@@ -874,39 +940,40 @@ function _openContextMenu(itemId: string | null, event: MouseEvent): void
 
 <style>
 .extension-view { display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; border: 0; border-radius: var(--radius-window); background: var(--surface-window); color: var(--text-primary); }
+header { position: relative; }
 header.has-filter { grid-template-columns: var(--icon-size) minmax(0, 1fr) fit-content(50%); }
 h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-search); line-height: 1.2; }
-/* Pending view requests keep toolbar contrast stable; native disabled and aria-busy still expose the interaction state. */
+/* Pending requests retain toolbar contrast; aria-busy communicates activity without gating input. */
 header :global(button:disabled) { opacity: 1; }
-header :global(.back) { display: grid; justify-self: center; width: 2rem; height: 2rem; place-items: center; padding: 0; background: transparent; border: 0; }
-header :global(.back svg) { width: 1rem; height: 1rem; }
 .content { display: flex; flex: 1; min-height: 0; }
 .list-pane, .detail-pane { display: flex; min-width: 0; min-height: 0; flex: 1; overflow: hidden; }
 .split .list-pane { flex: 0 1 38%; }
-.split .detail-pane { flex: 1 1 62%; border-left: 1px solid var(--border-subtle); }
+.split .detail-pane { flex: 1 1 62%; border-inline-start: 1px solid var(--border-subtle); }
 ul { list-style: none; margin: 0; padding: 0; }
 .collection-track { position: relative; flex: none; overflow: hidden; }
-.section-window, .section-heading { position: absolute; left: 0; width: 100%; }
+.section-window, .section-heading { position: absolute; top: 0; left: 0; width: 100%; }
 .list-pane [role='group'] { display: grid; grid-template-columns: minmax(0, 1fr); }
 .heading-measure { position: absolute; visibility: hidden; pointer-events: none; }
 .row-measure { position: absolute; height: var(--row-height); width: 0; visibility: hidden; pointer-events: none; }
-.list-pane { position: relative; flex-direction: column; padding: var(--space-2); overflow-x: hidden; }
+.list-pane { position: relative; flex-direction: column; padding: var(--space-2) 0 var(--space-2) var(--space-2); overflow-x: hidden; }
 :global(.extension-viewport) { overflow-anchor: none; }
-.loading-items { position: absolute; inset: var(--space-5) 0 auto; text-align: center; color: var(--text-secondary); font-size: var(--font-meta); pointer-events: none; }
-.range-error { position: absolute; z-index: 2; right: var(--space-2); bottom: var(--space-2); left: var(--space-2); display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--border-subtle); border-radius: var(--control-radius); background: var(--surface-popup); font-size: var(--font-meta); }
-h2, .heading-measure { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-meta); font-weight: 500; color: var(--text-secondary); padding: var(--space-2); margin: 0; }
+.loading-items { position: absolute; inset: var(--space-5) var(--space-2) auto 0; text-align: center; color: var(--text-secondary); font-size: var(--font-meta); pointer-events: none; opacity: 0; animation: loading-reveal var(--motion-enter) var(--motion-ease) 180ms forwards; }
+@keyframes loading-reveal { to { opacity: 1; } }
+:global(:root[data-ui-active="false"]) .loading-items { animation: loading-reveal 0s linear 180ms forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .loading-items { animation: loading-reveal 0s linear 180ms forwards; }
+}
+.range-error { position: absolute; z-index: 2; right: var(--space-2); bottom: var(--space-2); left: var(--space-2); display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border-danger); border-radius: var(--control-radius); background: var(--surface-popup); box-shadow: var(--shadow-popup); color: var(--text-primary); font-size: var(--font-meta); }
+h2, .heading-measure { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-meta); font-weight: 500; color: var(--text-secondary); padding: var(--space-2) var(--space-3); margin: 0; }
 [role='option'] { min-width: 0; }
 .option-surface { grid-template-columns: var(--icon-size) minmax(0, 1fr); }
-[role='option']:hover:not([aria-disabled='true']) > .option-surface { background-color: var(--surface-hovered); }
+@media (hover: hover) and (pointer: fine) {
+  [role='option']:hover:not([aria-disabled='true']) > .option-surface { background-color: var(--surface-hovered); }
+}
 [role='option'][aria-selected='true'] > .option-surface, [role='option'][aria-selected='true']:hover > .option-surface { background-color: var(--surface-selected); }
 .item-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; justify-content: center; line-height: 1.25; }
 .item-copy > span, .item-copy > small { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 small { color: var(--text-secondary); font-size: var(--font-meta); margin-top: var(--space-1); }
-.list-empty { display: grid; flex: 1; min-width: 0; place-items: center; }
-.filter { display: flex; align-items: center; gap: calc(var(--space-1) / 2); min-width: 0; overflow-x: auto; white-space: nowrap; }
-.filter :global(button) { flex: 0 1 auto; min-width: 0; max-width: 100%; border-color: transparent; border-radius: 999px; background: transparent; padding: 0.35rem var(--space-2); }
-.filter :global(button:hover:not(:disabled, [aria-disabled="true"])) { border-color: transparent; background: var(--surface-hovered); }
-.filter :global(button[aria-pressed='true']) { background: var(--surface-selected); }
-.filter :global(button[aria-pressed='true']:hover) { background: var(--surface-selected); }
-.error { padding: var(--space-2) var(--space-5); font-size: var(--font-meta); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 35%; overflow: auto; flex-shrink: 0; }
+.list-empty { display: flex; flex: 1; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); padding-inline-end: var(--space-2); }
+.error { margin: var(--space-2) var(--space-4) 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-danger); border-radius: var(--control-radius); background: var(--surface-popup); color: var(--text-danger); font-size: var(--font-meta); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 35%; overflow: auto; flex-shrink: 0; -webkit-user-select: text; user-select: text; }
 </style>

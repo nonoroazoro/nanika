@@ -16,7 +16,11 @@ fn startup_diagnostics_require_the_current_launcher_session() {
             ..
         })
     ));
-    runtime.session = Some(SearchSession::new(7, tauri::ipc::Channel::new(|_| Ok(()))));
+    runtime.session = Some(SearchSession::new(
+        7,
+        tauri::ipc::Channel::new(|_| Ok(())),
+        tauri::ipc::Channel::new(|_| Ok(()))
+    ));
     assert!(matches!(
         runtime.startup_diagnostic(8),
         Err(OperationError::Host {
@@ -41,7 +45,11 @@ fn startup_diagnostics_require_the_current_launcher_session() {
 #[test]
 fn a_healthy_runtime_does_not_invent_a_startup_diagnostic() {
     let runtime = DesktopRuntime {
-        session: Some(SearchSession::new(1, tauri::ipc::Channel::new(|_| Ok(())))),
+        session: Some(SearchSession::new(
+            1,
+            tauri::ipc::Channel::new(|_| Ok(())),
+            tauri::ipc::Channel::new(|_| Ok(()))
+        )),
         ..Default::default()
     };
     assert!(matches!(

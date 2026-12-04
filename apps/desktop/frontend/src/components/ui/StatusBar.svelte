@@ -1,6 +1,4 @@
 <script lang="ts">
-import { cubicBezier } from "animejs/easings/cubic-bezier";
-import { repeatMotion } from "../motion/repeat";
 import ExtensionIcon from "../extensions/ExtensionIcon.svelte";
 import AppMark from "../icons/AppMark.svelte";
 import { menuIconMotion } from "./menu-icon-motion";
@@ -8,15 +6,6 @@ import Button from "./Button.svelte";
 import ShortcutKeys from "./ShortcutKeys.svelte";
 
 import type { StatusBarEntry } from "../../types/StatusBarEntry";
-
-const shimmer = repeatMotion({
-    keyframes: {
-        "0%": { backgroundPosition: "100% 0px" },
-        "18%": { backgroundPosition: "100% 0px", ease: cubicBezier(0.42, 0, 0.58, 1) },
-        "82%": { backgroundPosition: "0% 0px" },
-        "100%": { backgroundPosition: "0% 0px" }
-    }
-}, "--motion-progress-duration");
 
 const { leadingEntries = [], trailingEntries = [], trailingText = null, onInvoke }: {
     leadingEntries?: StatusBarEntry[];
@@ -77,9 +66,7 @@ function handleInvoke(event: MouseEvent): void
                 {#if entry.pending}
                     <span class="entry-label-reserve">{entry.pending.title}</span>
                 {/if}
-                <span class="entry-label" {@attach entry.pending?.active ? shimmer : undefined}>{
-                    displayedTitle(entry)
-                }</span>
+                <span class="entry-label">{displayedTitle(entry)}</span>
             </span>
         {/if}
         {#if entry.keys?.length}<ShortcutKeys keys={entry.keys} />{/if}
@@ -154,10 +141,10 @@ function handleInvoke(event: MouseEvent): void
 .status-bar :global(.status-entry) { display: inline-flex; min-width: 0; max-width: 40vw; flex: 0 1 auto; align-items: center; gap: var(--space-2); white-space: nowrap; }
 .passive { min-height: var(--control-height); padding: 0.25rem 0.375rem; border: 1px solid transparent; color: var(--text-primary); font-size: var(--font-meta); font-weight: 500; line-height: 1.2; }
 .metadata { color: var(--text-secondary); font-weight: 400; }
-.status-bar :global(button.icon-only) { width: var(--control-height); min-width: var(--control-height); height: var(--control-height); min-height: var(--control-height); flex: 0 0 var(--control-height); align-self: flex-end; justify-content: center; border: 0; border-radius: 0.625rem; background: transparent; color: var(--text-tertiary); padding: 0; }
+.status-bar :global(button.icon-only) { width: var(--control-height); min-width: var(--control-height); height: var(--control-height); min-height: var(--control-height); flex: 0 0 var(--control-height); align-self: flex-end; justify-content: center; border: 0; border-radius: var(--popup-item-radius); background: transparent; color: var(--text-tertiary); padding: 0; }
 /* Match the collection icon center: outer inset + row padding + half the icon width. */
 .leading-entries :global(button.icon-only:first-child) { margin-inline-start: calc(var(--collection-icon-inset) - var(--space-2) + (var(--icon-size) - var(--control-height)) / 2); }
-.status-bar :global(.menu-icon-motion) { display: inline-flex; --icon-size: 20px; color: var(--text-secondary); opacity: 0.48; transform: scale(1); transform-origin: center; }
+.status-bar :global(.menu-icon-motion) { display: inline-flex; --icon-size: 20px; color: var(--text-secondary); opacity: 0.72; transform: scale(1); transform-origin: center; }
 .status-bar :global(button.icon-only.selected .menu-icon-motion) { opacity: 0.82; }
 .status-bar :global(button.icon-only:focus-visible .menu-icon-motion) { opacity: 0.9; }
 .status-bar :global(button.icon-only:active:not(:disabled) .menu-icon-motion) { opacity: 0.95; }
@@ -169,13 +156,26 @@ function handleInvoke(event: MouseEvent): void
 .entry-label-stack { display: grid; min-width: 0; max-width: 40vw; }
 .entry-label, .entry-label-reserve { grid-area: 1 / 1; min-width: 0; white-space: nowrap; }
 .entry-label { overflow: hidden; text-overflow: ellipsis; }
-.entry-label-reserve { visibility: hidden; }
+.entry-label-reserve { overflow: hidden; visibility: hidden; }
 :global(.pending) .entry-label { color: var(--text-secondary); }
 @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
   :global(:root[data-ui-active="true"]) .status-bar :global(button.icon-only[data-hovered]:not(:disabled, :focus-visible) .menu-icon-motion) { --motion-ease: var(--motion-popup-ease); transform: scale(1.16); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  :global(:root[data-ui-active="true"]) :global(.pending) .entry-label { background: linear-gradient(100deg, var(--text-secondary) 20%, var(--text-primary) 50%, var(--text-secondary) 80%); background-position: 100% 0; background-size: 250% 100%; background-clip: text; color: transparent; -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  :global(:root[data-ui-active="true"]) :global(.pending) .entry-label {
+    background: linear-gradient(100deg, var(--text-secondary) 20%, var(--text-primary) 50%, var(--text-secondary) 80%);
+    background-position: 100% 0;
+    background-size: 250% 100%;
+    background-clip: text;
+    color: transparent;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: status-shimmer var(--motion-progress-duration) cubic-bezier(0.42, 0, 0.58, 1) infinite;
+  }
+}
+@keyframes status-shimmer {
+  0%, 18% { background-position: 100% 0; }
+  82%, 100% { background-position: 0% 0; }
 }
 .separator { width: 1px; height: 1rem; margin: 0 var(--space-1); background: var(--border-subtle); }
 .status-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

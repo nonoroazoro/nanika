@@ -7,7 +7,11 @@ fn resource_reads_require_the_current_session_on_the_requested_surface() {
         identity: "a".repeat(64)
     };
     let mut settings = SettingsApplications::default();
-    let mut launcher = SearchSession::new(11, tauri::ipc::Channel::new(|_| Ok(())));
+    let mut launcher = SearchSession::new(
+        11,
+        tauri::ipc::Channel::new(|_| Ok(())),
+        tauri::ipc::Channel::new(|_| Ok(()))
+    );
     let request = LocalizationResourceRequest::Settings {
         session_id: 0,
         scope: scope.clone()

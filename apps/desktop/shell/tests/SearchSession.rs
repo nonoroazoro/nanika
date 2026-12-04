@@ -85,6 +85,9 @@ fn list_and_detail_menus_exclude_the_same_action_as_enter_and_row_activation() {
                         search_placeholder: "Search".into(),
                         empty_title: "No items".into(),
                         empty_description: "Items will appear here when available.".into(),
+                        has_more: false,
+                        empty_loading: None,
+                        empty_configuration: None,
                         search_text: String::new(),
                         layout: ListLayout::Split,
                         sections: vec![ListSection {
@@ -207,6 +210,95 @@ fn menus_reject_stale_sessions_rankings_and_busy_navigation() {
     );
 }
 
+#[test]
+fn inline_directory_authority_requires_the_published_key_and_current_route() {
+    let mut session = _session();
+    let list = ListView {
+        title: "Providers".into(),
+        search_placeholder: "Search".into(),
+        search_text: String::new(),
+        empty_title: "Choose a folder".into(),
+        empty_description: "Start here".into(),
+        has_more: false,
+        empty_loading: None,
+        empty_configuration: Some(nanika_protocol::ViewConfigurationControl {
+            title: "Choose folder".into(),
+            directory_key: Some("chat.directory".into())
+        }),
+        layout: ListLayout::Plain,
+        sections: Vec::new(),
+        collection_id: "empty".into(),
+        selection: None,
+        detail: None,
+        filter: None
+    };
+    session.navigation.stack.push(ExtensionViewSnapshot {
+        resource_scope: None,
+        route_id: 1,
+        extension_id: "test.extension".into(),
+        extension_name: "Test".into(),
+        extension_icon_url: "icon.png".into(),
+        instance_id: 1,
+        generation: 1,
+        view_id: "setup".into(),
+        revision: 1,
+        view: Arc::new(View::List {
+            list: Box::new(list)
+        })
+    });
+    let request = crate::ConfigurationMenuRequest {
+        session_id: 1,
+        route_id: 1,
+        instance_id: 1
+    };
+    assert!(
+        session
+            .directory_configuration_route(&request, "chat.directory")
+            .is_ok()
+    );
+    assert!(
+        session
+            .directory_configuration_route(&request, "other.directory")
+            .is_err()
+    );
+    for stale in [
+        crate::ConfigurationMenuRequest {
+            session_id: 2,
+            ..request.clone()
+        },
+        crate::ConfigurationMenuRequest {
+            route_id: 2,
+            ..request.clone()
+        },
+        crate::ConfigurationMenuRequest {
+            instance_id: 2,
+            ..request.clone()
+        }
+    ] {
+        assert!(
+            session
+                .directory_configuration_route(&stale, "chat.directory")
+                .is_err()
+        );
+    }
+    session.navigation.busy = true;
+    assert!(
+        session
+            .directory_configuration_route(&request, "chat.directory")
+            .is_err()
+    );
+    session.navigation.busy = false;
+    let View::List { list } = Arc::make_mut(&mut session.navigation.stack[0].view) else {
+        panic!()
+    };
+    list.empty_configuration = None;
+    assert!(
+        session
+            .directory_configuration_route(&request, "chat.directory")
+            .is_err()
+    );
+}
+
 fn _extra(id: &str, title: &str) -> Action {
     let mut action = Action::primary(id, title);
     action.style = ActionStyle::Secondary;
@@ -215,7 +307,11 @@ fn _extra(id: &str, title: &str) -> Action {
 }
 
 fn _session() -> SearchSession {
-    SearchSession::new(1, tauri::ipc::Channel::new(|_| Ok(())))
+    SearchSession::new(
+        1,
+        tauri::ipc::Channel::new(|_| Ok(())),
+        tauri::ipc::Channel::new(|_| Ok(()))
+    )
 }
 
 fn _root(actions: Vec<Action>) -> (SearchSession, ContextMenuRequest) {

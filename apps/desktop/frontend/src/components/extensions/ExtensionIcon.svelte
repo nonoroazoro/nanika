@@ -1,4 +1,8 @@
 <script lang="ts">
+import { fitIcon } from "morphicons";
+import MorphIcon from "../icons/MorphIcon.svelte";
+
+const fallback = fitIcon("M13 8H8v6a3 3 0 1 0 0 6v4h6a3 3 0 1 1 6 0h4v-6a3 3 0 1 0 0-6V8h-5a3 3 0 1 0-6 0Z", 32);
 const { src }: { src: string | null; } = $props();
 let failed = $state<string | null>(null);
 let loaded = $state<string | null>(null);
@@ -39,17 +43,11 @@ $effect(() =>
         }}
     />
 {:else}
-    <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
-        <rect x="1" y="1" width="30" height="30" rx="7" fill="currentColor" opacity="0.12" />
-        <path
-            d="M13 8H8v6a3 3 0 1 0 0 6v4h6a3 3 0 1 1 6 0h4v-6a3 3 0 1 0 0-6V8h-5a3 3 0 1 0-6 0Z"
-            stroke="currentColor"
-            stroke-width="1.5"
-        />
-    </svg>
+    <span class="fallback"><MorphIcon icon={fallback} size="100%" strokeWidth={1.125} /></span>
 {/if}
 
 <style>
-img, svg { display: block; width: var(--icon-size); height: var(--icon-size); object-fit: contain; color: var(--text-secondary); filter: saturate(var(--icon-saturation)); }
+img, .fallback { display: block; width: var(--icon-size); height: var(--icon-size); object-fit: contain; color: var(--text-secondary); filter: saturate(var(--icon-saturation)); }
+.fallback { border-radius: 22%; background: color-mix(in srgb, var(--text-secondary) 12%, transparent); }
 .pending { visibility: hidden; }
 </style>

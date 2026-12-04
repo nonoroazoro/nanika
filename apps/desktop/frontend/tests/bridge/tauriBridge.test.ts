@@ -3,6 +3,7 @@ import { beforeEach, expect, expectTypeOf, test, vi } from "vitest";
 
 import { TestSearchChannel } from "./TestSearchChannel";
 import { tauriBridge } from "../../src/bridge/tauriBridge";
+import { conversationView } from "../fixtures/conversation";
 
 import type { NanikaBridge } from "../../src/bridge/NanikaBridge";
 import type { RootSearchSnapshot as SearchUpdate } from "../../src/generated/RootSearchSnapshot";
@@ -23,6 +24,54 @@ beforeEach(() =>
 {
     TestSearchChannel.instances.length = 0;
     harness.invoke.mockClear();
+});
+
+test("conversation authority updates independently of retained view and clears on exit", async () =>
+{
+    const snapshots: RootSearchSnapshot[] = [];
+    await tauriBridge.openSession(snapshot =>
+    {
+        snapshots.push(snapshot);
+    }, vi.fn<(error: unknown) => void>());
+    const channel = TestSearchChannel.instances[0];
+    assert.ok(channel);
+    const initial = _update();
+    initial.navigation.routeIds = [1];
+    initial.navigation.current = {
+        extensionName: "Fixture",
+        extensionIconUrl: "icon.png",
+        routeId: 1,
+        extensionId: "fixture.extension",
+        instanceId: 1,
+        generation: 1,
+        viewId: "conversation",
+        revision: 1,
+        view: { kind: "conversation", conversation: structuredClone(conversationView) }
+    };
+    initial.navigation.conversationInput = {
+        routeId: 1,
+        binding: "session-binding",
+        nextSubmission: 1,
+        consumedPermissions: []
+    };
+    channel.onmessage(initial);
+    const next = _update();
+    next.navigation.routeIds = [1];
+    next.revision = 2;
+    next.navigation.revision = 2;
+    delete next.navigation.current;
+    next.navigation.conversationInput = {
+        routeId: 1,
+        binding: "session-binding",
+        nextSubmission: 2,
+        consumedPermissions: ["permission-1"]
+    };
+    channel.onmessage(next);
+    expect(snapshots[1]?.navigation.current).toBe(snapshots[0]?.navigation.current);
+    expect(snapshots[1]?.navigation.conversationInput?.nextSubmission).toBe(2);
+    expect(snapshots[1]?.navigation.conversationInput?.consumedPermissions).toEqual(["permission-1"]);
+    channel.onmessage({ ..._update(), revision: 3 });
+    expect(snapshots[2]?.navigation.conversationInput).toBeUndefined();
 });
 
 test("launcher resources carry instance and session authority without paths", async () =>
@@ -168,7 +217,7 @@ test("the bridge supplies range IDs and resets their sequence when opening a ses
 function _update(): SearchUpdate
 {
     return {
-        navigation: { revision: 1, current: null, busy: false, error: null, dismissCount: 0 },
+        navigation: { revision: 1, routeIds: [], current: null, busy: false, error: null },
         sessionId: 1,
         localization: { preference: "system", locale: "en", revision: 1 },
         requestId: 1,
@@ -194,4 +243,32 @@ test("configuration menu bridge preserves route authority and typed operation", 
     const operation = { kind: "set" as const, key: "example.colors", value: false, revision: 5 };
     await tauriBridge.invokeConfigurationMenu(request, operation);
     expect(harness.invoke).toHaveBeenLastCalledWith("invoke_configuration_menu", { request, operation });
+});
+
+test("composer file picker carries route and binding authority and drops flow through the session channel", async () =>
+{
+    const received: unknown[] = [];
+    const unsubscribe = tauriBridge.subscribeComposerDrops(event =>
+    {
+        received.push(event);
+    });
+    await tauriBridge.openSession(vi.fn<(snapshot: RootSearchSnapshot) => void>(), vi.fn<(error: unknown) => void>());
+    const dropChannel = TestSearchChannel.instances[1];
+    assert.ok(dropChannel);
+    const drop = {
+        kind: "files",
+        routeId: 3,
+        binding: "session-binding",
+        x: 40,
+        y: 20,
+        files: []
+    };
+    dropChannel.onmessage(drop);
+    expect(received).toEqual([drop]);
+    unsubscribe();
+    dropChannel.onmessage(drop);
+    expect(received).toHaveLength(1);
+    const request = { sessionId: 7, routeId: 3, binding: "session-binding" };
+    await tauriBridge.pickComposerFiles(request);
+    expect(harness.invoke).toHaveBeenLastCalledWith("pick_composer_files", { request });
 });

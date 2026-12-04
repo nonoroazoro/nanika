@@ -55,6 +55,7 @@ fn export() {
     crate::InvokeCandidateRequest::export_all(&config).expect("export InvokeCandidateRequest");
     crate::ReadResultsRequest::export_all(&config).expect("export ReadResultsRequest");
     crate::ReadTextRequest::export_all(&config).expect("export ReadTextRequest");
+    nanika_protocol::SourceChunk::export_all(&config).expect("export SourceChunk");
     nanika_protocol::TextChunk::export_all(&config).expect("export TextChunk");
     nanika_host::OperationError::export_all(&config).expect("export OperationError");
     crate::ConfigurationMenuRequest::export_all(&config).expect("export ConfigurationMenuRequest");
@@ -66,6 +67,8 @@ fn export() {
     crate::ContextMenuRequest::export_all(&config).expect("export ContextMenuRequest");
     crate::ViewEventRequest::export_all(&config).expect("export ViewEventRequest");
     crate::ViewEventReceipt::export_all(&config).expect("export ViewEventReceipt");
+    crate::PickComposerFilesRequest::export_all(&config).expect("export PickComposerFilesRequest");
+    crate::ComposerDropEvent::export_all(&config).expect("export ComposerDropEvent");
     crate::SettingsSnapshot::export_all(&config).expect("export SettingsSnapshot");
     crate::SettingsEvent::export_all(&config).expect("export SettingsEvent");
     crate::SettingsActionRequest::export_all(&config).expect("export SettingsActionRequest");
@@ -79,11 +82,12 @@ fn export() {
     crate::SettingsWriteResult::<nanika_config::LauncherPreferences>::export_all(&config)
         .expect("export SettingsWriteResult");
     std::fs::write(config.out_dir().join("limits.ts"), format!(
-        "// Generated from Rust boundary constants.\nexport const DETAIL_TEXT_BATCH_CHARS = {};\nexport const MAX_DETAIL_TEXT_CHUNKS = {};\nexport const MAX_CONFIGURATION_STRING_BYTES = {};\nexport const MAX_VIEW_SEARCH_CHARS = {};\n",
+        "// Generated from Rust boundary constants.\nexport const DETAIL_TEXT_BATCH_CHARS = {};\nexport const MAX_DETAIL_TEXT_CHUNKS = {};\nexport const MAX_CONFIGURATION_STRING_BYTES = {};\nexport const MAX_VIEW_SEARCH_CHARS = {};\nexport const MAX_CONVERSATION_ATTACHMENT_CHARS = {};\n",
         nanika_protocol::DETAIL_TEXT_BATCH_CHARS,
         nanika_protocol::MAX_DETAIL_TEXT_CHUNKS,
         nanika_host::MAX_CONFIGURATION_STRING_BYTES,
-        nanika_protocol::MAX_VIEW_SEARCH_CHARS
+        nanika_protocol::MAX_VIEW_SEARCH_CHARS,
+        nanika_protocol::MAX_CONVERSATION_ATTACHMENT_CHARS
     )).expect("export boundary limits");
     contracts::write(
         &config.out_dir().parent().unwrap().join("contracts.ts"),

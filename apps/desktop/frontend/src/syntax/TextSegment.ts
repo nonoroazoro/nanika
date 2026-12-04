@@ -27,9 +27,21 @@ export class TextSegment
 
     append(text: string): void
     {
+        if (!text)
+        {
+            return;
+        }
         this.text += text;
         this._revision++;
-        this.element.append(document.createTextNode(text));
+        const tail = this.element.lastChild;
+        if (tail?.nodeType === Node.TEXT_NODE)
+        {
+            (tail as Text).appendData(text);
+        }
+        else
+        {
+            this.element.append(document.createTextNode(text));
+        }
     }
 
     paint(tokens: Uint32Array | null, from = this.start, to = this.end): void
@@ -41,13 +53,18 @@ export class TextSegment
         {
             return;
         }
+        // Plain append already updates the source DOM. Replacing it again loses native selection.
+        const decorated = this._tokens !== null;
         this._tokens = tokens;
         this._paintedRevision = this._revision;
         this._paintedStart = from;
         this._paintedEnd = to;
         if (!tokens)
         {
-            this.element.textContent = this.text;
+            if (decorated)
+            {
+                this.element.textContent = this.text;
+            }
             return;
         }
         const fragment = document.createDocumentFragment();

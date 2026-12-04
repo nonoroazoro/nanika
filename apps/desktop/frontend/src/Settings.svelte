@@ -888,7 +888,7 @@ function _windowAction(action: SettingsWindowAction): void
     white-space: pre-wrap;
 }
 
-.configuration-group > h2 { margin: 0 0 var(--space-3); font-size: var(--font-meta); color: var(--text-secondary); font-weight: 600; }
+.configuration-group > h2 { margin: 0 0 var(--space-2); font-size: var(--settings-description-size); line-height: var(--settings-description-line-height); color: var(--text-secondary); font-weight: var(--settings-heading-weight); }
 .settings-window { --settings-sidebar-width: 13rem; position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; overflow: clip; border: 1px solid var(--border-subtle); border-radius: var(--radius-window); background: var(--surface-window); }
 .settings-window.maximized { border: 0; border-radius: 0; }
 /* macOS owns the outer clipping and overlays native controls on these surfaces. */
@@ -903,7 +903,7 @@ function _windowAction(action: SettingsWindowAction): void
 .extension-heading { display: flex; align-items: center; gap: 12px; }
 .heading-icon { --icon-size: 48px; display: block; flex-shrink: 0; }
 .content { position: relative; isolation: isolate; min-width: 0; min-height: 100%; }
-.extension-page { max-width: 52rem; margin: 0 auto; padding: var(--space-4) var(--space-6) 0; }
+.extension-page { max-width: 52rem; margin: 0 auto; padding: var(--space-4) var(--space-6) var(--space-6); }
 .extension-page { display: flex; flex-direction: column; min-height: 100%; overflow-wrap: anywhere; }
 header { margin-bottom: var(--settings-group-gap); }
 h1 { margin: 0; font-size: 20px; line-height: 26px; font-weight: var(--settings-heading-weight); }
@@ -911,5 +911,5 @@ p { color: var(--text-secondary); font-size: var(--settings-description-size); l
 form { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .empty-state p { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
 .empty-state { display: grid; min-height: 100%; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; }
-@media (width < 800px) { .settings-window { --settings-sidebar-width: 12rem; } .extension-page { padding: var(--space-4) var(--space-4) 0; } }
+@media (width < 800px) { .settings-window { --settings-sidebar-width: 12rem; } .extension-page { padding: var(--space-4) var(--space-4) var(--space-6); } }
 </style>

@@ -2,4 +2,11 @@
 import type { LocalizedText } from "./LocalizedText";
 import type { ViewMetadataValue } from "./ViewMetadataValue";
 
-export type ViewMetadata = { title: LocalizedText; value: ViewMetadataValue; };
+export type ViewMetadata = {
+    title: LocalizedText;
+    /**
+     * Offers copying the displayed value without interpreting localized labels.
+     */
+    copyable?: boolean;
+    value: ViewMetadataValue;
+};

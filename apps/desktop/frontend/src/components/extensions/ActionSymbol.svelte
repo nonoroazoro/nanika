@@ -1,32 +1,44 @@
 <script module lang="ts">
-import type { Component } from "svelte";
+import type { IconNode } from "morphicons";
 import type { ActionIcon } from "../../generated/ActionIcon";
 import type { TargetPlatform } from "../../generated/TargetPlatform";
-import type { IconProps } from "../../types/IconProps";
-import FolderOpenIcon from "../icons/FolderOpenIcon.svelte";
-import LockKeyholeIcon from "../icons/LockKeyholeIcon.svelte";
-import LogOutIcon from "../icons/LogOutIcon.svelte";
-import MonitorOffIcon from "../icons/MonitorOffIcon.svelte";
-import MoonIcon from "../icons/MoonIcon.svelte";
-import PowerIcon from "../icons/PowerIcon.svelte";
-import RotateCwIcon from "../icons/RotateCwIcon.svelte";
-import TrashIcon from "../icons/TrashIcon.svelte";
+import MorphIcon from "../icons/MorphIcon.svelte";
+import {
+    arrowUp,
+    folderOpen,
+    history,
+    lockKeyhole,
+    logOut,
+    monitorOff,
+    moon,
+    pencil,
+    plus,
+    power,
+    rotateCw,
+    square,
+    trash
+} from "../icons/paths";
 
-// Protocol values select compiled host components, never extension-supplied SVG.
-const symbols: Record<ActionIcon, Component<IconProps>> = {
-    "folder-open": FolderOpenIcon,
-    "lock-keyhole": LockKeyholeIcon,
-    "log-out": LogOutIcon,
-    "monitor-off": MonitorOffIcon,
-    "moon": MoonIcon,
-    "power": PowerIcon,
-    "rotate-cw": RotateCwIcon,
-    "trash": TrashIcon
+// Protocol values select trusted host geometry, never extension-supplied SVG.
+const symbols: Record<ActionIcon, IconNode> = {
+    "arrow-up": arrowUp,
+    square,
+    plus,
+    history,
+    pencil,
+    "folder-open": folderOpen,
+    "lock-keyhole": lockKeyhole,
+    "log-out": logOut,
+    "monitor-off": monitorOff,
+    moon,
+    power,
+    "rotate-cw": rotateCw,
+    trash
 };
 
 // Shared code points in Segoe Fluent Icons (Windows 11) and Segoe MDL2 Assets (Windows 10).
 // https://learn.microsoft.com/windows/apps/design/iconography/segoe-fluent-icons-font
-const windowsSymbols: Record<ActionIcon, string> = {
+const windowsSymbols: Partial<Record<ActionIcon, string>> = {
     "folder-open": "\uED25",
     "lock-keyhole": "\uE72E",
     "log-out": "\uF3B1",
@@ -39,15 +51,15 @@ const windowsSymbols: Record<ActionIcon, string> = {
 </script>
 
 <script lang="ts">
-const { name, platform }: { name: ActionIcon; platform?: TargetPlatform | null; } = $props();
-const SymbolIcon = $derived(symbols[name]);
+const { name, platform, plain = false }: { name: ActionIcon; platform?: TargetPlatform | null; plain?: boolean; } =
+    $props();
 </script>
 
-{#if platform === "windows"}
+{#if platform === "windows" && windowsSymbols[name] && !plain}
     <span class="windows-icon" aria-hidden="true">{windowsSymbols[name]}</span>
 {:else}
-    <span class="action-icon" aria-hidden="true">
-        <SymbolIcon size="var(--action-symbol-size, 1.125rem)" strokeWidth={1.8} />
+    <span class="action-icon" class:plain aria-hidden="true">
+        <MorphIcon icon={symbols[name]} size="var(--action-symbol-size, 1.125rem)" strokeWidth={1.8} />
     </span>
 {/if}
 
@@ -58,6 +70,7 @@ const SymbolIcon = $derived(symbols[name]);
   height: var(--icon-size);
   place-items: center;
   color: var(--text-primary);
+  filter: saturate(var(--icon-saturation));
   font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
   font-size: 20px;
   font-weight: 400;
@@ -73,6 +86,8 @@ const SymbolIcon = $derived(symbols[name]);
   border-radius: 25%;
   background: linear-gradient(to bottom, #a8a8ae, #828287 50%, #5b5b60);
   color: #fff;
+  filter: saturate(var(--icon-saturation));
   box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 12%), 0 0.5px 1px rgb(0 0 0 / 12%);
 }
+.action-icon.plain { width: 1rem; height: 1rem; border-radius: 0; background: none; color: inherit; box-shadow: none; --action-symbol-size: 1rem; }
 </style>

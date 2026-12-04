@@ -25,7 +25,7 @@ onMount(() =>
 function _setOpen(next: boolean): void
 {
     // Measure only on interaction, after layout; fitting labels need no duplicate hint.
-    open = next && active && Boolean(text && text.scrollWidth > text.clientWidth);
+    open = next && active && Boolean(text && text.scrollWidth > text.clientWidth + 1);
 }
 </script>
 
@@ -55,5 +55,4 @@ function _setOpen(next: boolean): void
 
 <style>
 .truncated-label { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:global(.truncated-label-tooltip) { z-index: 10; max-width: min(20rem, calc(100vw - 16px)); padding: var(--space-2); border: 1px solid var(--border-subtle); border-radius: var(--control-radius); background: var(--surface-form); color: var(--text-primary); box-shadow: var(--shadow-popup); font-size: var(--font-control); line-height: var(--control-line-height); overflow-wrap: anywhere; }
 </style>

@@ -4,7 +4,7 @@ settings-open-launcher = Open launcher
 settings-hide-on-blur = Hide when focus is lost
 settings-appearance = Appearance
 settings-theme = Theme
-settings-theme-system = Follow System
+settings-theme-system = System
 settings-theme-light = Light
 settings-theme-dark = Dark
 settings-language = Language
@@ -260,3 +260,43 @@ error-operation-localization-scope-invalid = The translation request is invalid.
 error-operation-localization-resources-unavailable = The extension has no available translations. Check its package and try again.
 error-operation-localization-package-changed = The translations belong to a different package. Reopen the extension and try again.
 error-operation-localization-instance-retired = The extension instance for these translations has ended. Reopen the extension and try again.
+conversation-edit-title = Rename conversation
+conversation-empty-title = Start a conversation
+conversation-empty-description = Ask a question or work on something in your selected folder.
+conversation-role-user = You
+conversation-role-assistant = Assistant
+conversation-role-tool = Tool
+conversation-role-system = System
+conversation-newline = New line
+
+conversation-latest = Latest messages
+
+quit-work-title = Quit while tasks are running?
+quit-work-description = Accepted tasks are still running. Keep Nanika open to let them continue, or stop them and quit. Completed changes are not undone.
+quit-work-stop = Stop tasks and quit
+quit-work-keep = Keep running
+
+conversation-working-label = Working
+
+conversation-technical-details = Error details
+conversation-copy-diagnostic = Copy diagnostic information
+conversation-diagnostic-copied = Copied
+
+conversation-navigation = Questions in this conversation
+conversation-filter-questions = Find
+conversation-no-questions = No matching questions
+
+
+conversation-image-unavailable = Image unavailable
+conversation-code-copy = Copy
+conversation-code-copied = Copied
+conversation-code-copy-failed = Could not copy code.
+conversation-link-open-failed = Could not open the link.
+
+conversation-activity = Activity
+conversation-worked-for = Worked for { $seconds }s
+
+composer-attach-files = Attach files
+
+conversation-newer-questions = Newer questions
+conversation-older-questions = Older questions

@@ -1,5 +1,5 @@
 <script lang="ts">
-import { settledGroups } from "./settledPreviewGroups";
+import { hasSettledGroup, markSettledGroup } from "./settledPreviewGroups";
 import type { DetailView } from "../../generated/DetailView";
 import fileIcon from "../../assets/clipboard-file.png";
 import CachedFileIcon from "./CachedFileIcon.svelte";
@@ -12,7 +12,7 @@ const { files, resourceOrigin, extensionId, groupKey }: {
 } = $props();
 let completion = $state<{ key: string; indices: number[]; } | null>(null);
 const ready = $derived(
-    (completion?.key === groupKey && completion.indices.length === files.length) || settledGroups.has(groupKey)
+    (completion?.key === groupKey && completion.indices.length === files.length) || hasSettledGroup(groupKey)
 );
 const handlers = $derived.by(() =>
 {
@@ -32,7 +32,7 @@ function markReady(key: string, index: number): void
         completion = { key, indices: [...indices, index] };
         if (completion.indices.length === files.length)
         {
-            settledGroups.add(key);
+            markSettledGroup(key);
         }
     }
 }
@@ -40,8 +40,8 @@ function markReady(key: string, index: number): void
 
 <div class="collection-stack" class:ready aria-hidden="true">
     {#each files as file, index (index)}
-        <span>
-            <img class="placeholder" src={fileIcon} alt="" />
+        <div class="collection-card">
+            <img class="placeholder" src={fileIcon} alt="" decoding="async" />
             <div class="artwork">
                 <CachedFileIcon
                     reference={file.icon}
@@ -51,20 +51,24 @@ function markReady(key: string, index: number): void
                     onReady={ready ? undefined : handlers[index]}
                 />
             </div>
-        </span>
+        </div>
     {/each}
 </div>
 
 <style>
 .collection-stack { display: flex; isolation: isolate; width: min(100%, 15rem); height: 7rem; align-items: center; justify-content: center; }
-.collection-stack > span { position: relative; display: grid; place-items: center; flex: 0 0 5.5rem; height: 5.5rem; min-width: 0; margin: 0 -0.5rem; }
-.collection-stack > span:first-child { transform: translateY(0.25rem) rotate(-4deg); }
-.collection-stack > span:last-child { transform: translateY(0.25rem) rotate(4deg); }
-.collection-stack > span:nth-child(1) { z-index: 0; }
-.collection-stack > span:nth-child(2) { z-index: 1; }
-.collection-stack > span:nth-child(3) { z-index: 2; }
-.placeholder { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.artwork { width: 100%; height: 100%; visibility: hidden; }
-.ready .artwork { visibility: visible; }
-.ready .placeholder { visibility: hidden; }
+.collection-stack > .collection-card { position: relative; display: grid; place-items: center; flex: 0 0 5.5rem; height: 5.5rem; min-width: 0; margin: 0 -0.5rem; }
+.collection-stack > .collection-card:first-child { transform: translateY(0.25rem) rotate(-4deg); }
+.collection-stack > .collection-card:last-child { transform: translateY(0.25rem) rotate(4deg); }
+.collection-stack > .collection-card:nth-child(1) { z-index: 0; }
+.collection-stack > .collection-card:nth-child(2) { z-index: 1; }
+.collection-stack > .collection-card:nth-child(3) { z-index: 2; }
+.placeholder { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 1; transition: opacity var(--motion-enter) var(--motion-ease); }
+.artwork { width: 100%; height: 100%; opacity: 0; transition: opacity var(--motion-enter) var(--motion-ease); }
+.ready .artwork { opacity: 1; }
+.ready .placeholder { opacity: 0; pointer-events: none; }
+:global(:root[data-ui-active="false"]) :is(.placeholder, .artwork) { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .placeholder, .artwork { transition: none; }
+}
 </style>

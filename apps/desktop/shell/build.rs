@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "dismiss_launcher",
     "read_context_menu",
     "read_keyboard_layout",
+    "pick_composer_files",
     "read_configuration_menu",
     "invoke_configuration_menu",
     "invoke_context_menu",

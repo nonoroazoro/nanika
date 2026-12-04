@@ -79,25 +79,26 @@ fn refresh_invalidated_views(
         let _operation_guard = operation_lock
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let Some((runtime, route)) = ({
+        let Some((runtime, route, revocation_seq)) = ({
             let state = shared.lock().unwrap_or_else(|error| error.into_inner());
             state.runtime.as_ref().and_then(|runtime| {
                 state
                     .session
                     .as_ref()
                     .filter(|session| session.id == session_id)
-                    .and_then(|session| session.navigation.stack.last())
-                    .filter(|route| {
-                        route.instance_id == invalidation.instance_id
-                            && route.extension_id == invalidation.extension_id
+                    .and_then(|session| {
+                        let route = session.navigation.stack.last().filter(|route| {
+                            route.instance_id == invalidation.instance_id
+                                && route.extension_id == invalidation.extension_id
+                        })?;
+                        let revocation_seq = session.navigation.text_revocation_seq(route.route_id);
+                        Some((Arc::clone(runtime), route.clone(), revocation_seq))
                     })
-                    .cloned()
-                    .map(|route| (Arc::clone(runtime), route))
             })
         }) else {
             continue;
         };
-        let result = _refresh_route(shared, &runtime, &route);
+        let result = refresh_route(shared, &runtime, &route);
         let completion = match result {
             Ok(completion) => completion,
             Err(error) => {
@@ -117,7 +118,8 @@ fn refresh_invalidated_views(
                 session_id,
                 &route,
                 completion.revision,
-                completion.view
+                completion.view,
+                revocation_seq
             );
         });
     }
@@ -128,14 +130,17 @@ pub(crate) fn apply_completion(
     session_id: u64,
     route: &crate::ExtensionViewSnapshot,
     revision: u64,
-    view: Option<nanika_protocol::View>
+    view: Option<nanika_protocol::View>,
+    revocation_seq: Option<u64>
 ) {
     let Some(session) = _current_session(state, session_id, route) else {
         return;
     };
-    session
-        .navigation
-        .finish_refresh(route.route_id, Ok(view.map(|view| (revision, view))));
+    session.navigation.finish_refresh(
+        route.route_id,
+        Ok(view.map(|view| (revision, view))),
+        revocation_seq
+    );
 }
 
 pub(crate) fn apply_failure(
@@ -147,11 +152,11 @@ pub(crate) fn apply_failure(
     if let Some(session) = _current_session(state, session_id, route) {
         session
             .navigation
-            .finish_refresh(route.route_id, Err(error));
+            .finish_refresh(route.route_id, Err(error), None);
     }
 }
 
-fn _refresh_route(
+pub(crate) fn refresh_route(
     shared: &Mutex<DesktopRuntime>,
     runtime: &nanika_host::RuntimeService,
     route: &crate::ExtensionViewSnapshot

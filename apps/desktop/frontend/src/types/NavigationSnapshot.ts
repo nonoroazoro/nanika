@@ -3,4 +3,4 @@ import type { NavigationSnapshot as NavigationUpdate } from "../generated/Naviga
 /**
  * Complete navigation after the bridge applies an incremental update.
  */
-export type NavigationSnapshot = Required<NavigationUpdate>;
+export type NavigationSnapshot = Omit<NavigationUpdate, "current"> & Required<Pick<NavigationUpdate, "current">>;

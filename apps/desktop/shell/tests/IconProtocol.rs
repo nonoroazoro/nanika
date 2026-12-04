@@ -14,7 +14,7 @@ fn image_resources_are_bounded_and_content_addressed() {
     ));
     let cache_root = root.join("cache");
     let payload_root = root.join("payloads");
-    let extension_root = payload_root.join("com.nanika.clipboard");
+    let extension_root = payload_root.join("com.nanika.clipboard/payloads");
     std::fs::create_dir_all(&extension_root).expect("resource root");
     write_png(&extension_root.join(RESOURCE_NAME));
 
@@ -85,7 +85,7 @@ fn write_png(path: &Path) {
 fn cached_file_icons_support_large_previews_and_reject_arbitrary_sizes() {
     let root =
         std::env::temp_dir().join(format!("nanika-file-icon-protocol-{}", std::process::id()));
-    let directory = root.join("icons/com.nanika.clipboard/file-icon");
+    let directory = root.join("extensions/com.nanika.clipboard/icons/file-icon");
     std::fs::create_dir_all(&directory).expect("icon directory");
     write_png(&directory.join("512.png"));
     let response = resolve_request(

@@ -21,6 +21,7 @@ import { configurationMenuOperation, configurationMenuSections } from "./logic/c
 import type { ConfigurationMenu } from "./generated/ConfigurationMenu";
 import ExtensionMenuIdentity from "./components/extensions/ExtensionMenuIdentity.svelte";
 import Button from "./components/ui/Button.svelte";
+import { styleMotion } from "./components/motion/style";
 import LauncherFailure from "./components/launcher/LauncherFailure.svelte";
 import type { OperationError } from "./generated/OperationError";
 import { resolveActionShortcut } from "./logic/action-shortcuts";
@@ -31,12 +32,14 @@ import { uiActivity } from "./ui/activity";
 import { tauriBridge } from "./bridge";
 import { orderedViewEvents } from "./bridge/orderedViewEvents";
 import { viewInputScheduler } from "./bridge/viewInputScheduler";
+import { ConversationDraftStore } from "./bridge/ConversationDraftStore";
 import ContextMenu from "./components/ui/ContextMenu.svelte";
 import AppMenuBrand from "./components/launcher/AppMenuBrand.svelte";
 import type { ExtensionViewSnapshot } from "./generated/ExtensionViewSnapshot";
 import type { ContextMenuPresentation } from "./types/ContextMenuPresentation";
 import type { MenuTarget } from "./generated/MenuTarget";
 import { syntaxService } from "./syntax/service";
+import ConversationView from "./components/extensions/ConversationView.svelte";
 import ExtensionView from "./components/extensions/ExtensionView.svelte";
 import RootSearch from "./components/launcher/RootSearch.svelte";
 import type { ApplicationSnapshot } from "./generated/ApplicationSnapshot";
@@ -52,7 +55,14 @@ $effect(() =>
     document.documentElement.lang = localization.locale;
 });
 
+const failureMotion = styleMotion({
+    properties: ["opacity", "transform"],
+    enterFrom: { opacity: "0", transform: "translateY(6px) scale(0.98)" },
+    duration: "--motion-enter"
+});
+
 let application = $state<ApplicationSnapshot | null>(null);
+const conversationDrafts = new ConversationDraftStore();
 const resources = new ResourceCache(tauriBridge.readResources);
 let viewPresentation = $state.raw<ExtensionPresentation | null>(null);
 let viewTexts = $state.raw<TextPresentation | null>(null);
@@ -96,10 +106,10 @@ let operationFailure = $state<SettingsError | null>(null);
 let hasCompletedSearch = $state(false);
 let navigation = $state.raw<NavigationSnapshot>({
     revision: 0,
+    routeIds: [],
     current: null,
     busy: false,
-    error: null,
-    dismissCount: 0
+    error: null
 });
 let viewPending = $state(false);
 let viewCanLoadMore = $state(false);
@@ -123,7 +133,7 @@ const operationErrorText = $derived(
         : settingsErrorText(operationFailure, localization.locale, value => localization.text(value))
 );
 const rootSearchState = new RootSearchState({
-    navigation: { revision: 0, current: null, busy: false, error: null, dismissCount: 0 },
+    navigation: { revision: 0, routeIds: [], current: null, busy: false, error: null },
     sessionId: 0,
     localization: { preference: "system", locale: "en", revision: 0 },
     requestId: 0,
@@ -144,12 +154,34 @@ let latestRequestId = $state(0);
 let desiredQuery = "";
 let lastRevision = 0;
 let pendingRootSearch: RootSearchSnapshot | null = null;
+let deferredRootSearch: RootSearchSnapshot | null = null;
+let presentationVisible = false;
 let disposed = false;
 
 onMount(() =>
 {
     const stopActivity = uiActivity.subscribe(activity =>
     {
+        presentationVisible = activity.visible;
+        if (!activity.visible)
+        {
+            if (
+                preparingPresentation && pendingPresentation
+                && (!deferredRootSearch || pendingPresentation.revision > deferredRootSearch.revision)
+            )
+            {
+                deferredRootSearch = pendingPresentation;
+            }
+            // Retire in-flight preparation as well as later hidden publications.
+            presentationAttempt++;
+            preparingPresentation = false;
+        }
+        else if (deferredRootSearch)
+        {
+            const latest = deferredRootSearch;
+            deferredRootSearch = null;
+            void updateRootSearch(latest).catch(fail);
+        }
         if (!activity.visible || !activity.focused)
         {
             closeContextMenu();
@@ -314,10 +346,6 @@ async function invokeContextMenu(actionId: string): Promise<void>
             const request = current.request;
             if (request.target.kind === "view")
             {
-                if (viewInput.busy)
-                {
-                    return;
-                }
                 await runViewInput(
                     {
                         kind: "actionInvoked",
@@ -665,6 +693,16 @@ async function updateRootSearch(next: RootSearchSnapshot): Promise<void>
             }
         }
     }
+    if (!presentationVisible)
+    {
+        // Every invalidation above still applies before the transport acknowledges
+        // this update. Only presentation is coalesced, never native task execution.
+        if (!deferredRootSearch || next.revision > deferredRootSearch.revision)
+        {
+            deferredRootSearch = next;
+        }
+        return;
+    }
     const localizationChanged = localization.accept(next.sessionId, next.localization);
     const pending = pendingPresentation;
     if (
@@ -791,7 +829,6 @@ function updateNavigation(next: NavigationSnapshot): void
     {
         return;
     }
-    const dismiss = next.dismissCount > navigation.dismissCount;
     if (next.error)
     {
         console.error("View operation failed", next.error);
@@ -803,12 +840,9 @@ function updateNavigation(next: NavigationSnapshot): void
     {
         closeContextMenu();
     }
+    conversationDrafts.retain(next.routeIds);
     navigation = next;
     viewInput.update(next);
-    if (dismiss)
-    {
-        void tauriBridge.dismissLauncher().catch(fail);
-    }
     reconcileViewInput();
 }
 
@@ -844,7 +878,7 @@ function reconcileViewInput(): void
 async function sendViewEvent(event: ViewInteraction | null): Promise<number | null>
 {
     const current = navigation.current;
-    if (!application || !current || viewInput.busy)
+    if (!application || !current)
     {
         return null;
     }
@@ -855,6 +889,44 @@ async function sendViewEvent(event: ViewInteraction | null): Promise<number | nu
         operation: event === null ? { kind: "back" as const } : { kind: "event" as const, event }
     };
     return runViewInput(event, () => submitViewEvent.event(request));
+}
+
+async function configureView(): Promise<void>
+{
+    const current = navigation.current;
+    const configuration = current?.view.kind === "list" ? current.view.list.empty_configuration : undefined;
+    if (!application || !current || !configuration || configurationPending)
+    {
+        return;
+    }
+    configurationPending = true;
+    operationFailure = null;
+    const sessionId = application.sessionId;
+    try
+    {
+        if (configuration.directoryKey)
+        {
+            await tauriBridge.invokeConfigurationMenu(
+                { sessionId, routeId: current.routeId, instanceId: current.instanceId },
+                { kind: "pickDirectory", key: configuration.directoryKey }
+            );
+        }
+        else
+        {
+            await openSettings(current.extensionId);
+        }
+    }
+    catch (error)
+    {
+        if (application?.sessionId === sessionId && navigation.current?.routeId === current.routeId)
+        {
+            operationFailure = settingsFailure(error);
+        }
+    }
+    finally
+    {
+        configurationPending = false;
+    }
 }
 
 async function runViewInput(
@@ -899,7 +971,7 @@ function observeSearch(requestId: number, stage: SearchObservation["stage"]): vo
 
 function controlLauncherKeyboard(event: KeyboardEvent): void
 {
-    if (confirmationPending())
+    if (confirmationPending() || isCompositionKey(event))
     {
         return;
     }
@@ -907,7 +979,7 @@ function controlLauncherKeyboard(event: KeyboardEvent): void
         ? event.metaKey && !event.ctrlKey
         : application?.platform === "windows" && event.ctrlKey && !event.metaKey;
     if (
-        !isCompositionKey(event) && settingsModifier
+        settingsModifier
         && event.key === "," && !event.altKey && !event.shiftKey
     )
     {
@@ -924,7 +996,7 @@ function controlLauncherKeyboard(event: KeyboardEvent): void
     {
         return;
     }
-    if (event.key === "Tab")
+    if (event.key === "Tab" && navigation.current?.view.kind !== "conversation")
     {
         event.preventDefault();
     }
@@ -952,34 +1024,66 @@ function _menuText(value: LocalizedText): string
     <svelte:boundary onerror={(error => fail(error))}>
         {#if navigation.current}
             {#key navigation.current.routeId}
-                <ExtensionView
-                    canLoadMore={viewCanLoadMore}
-                    snapshot={navigation.current}
-                    extensionName={viewPresentation!.name(localization.locale)}
-                    presentation={viewTexts!}
-                    resourceOrigin={application?.resourceOrigin ?? ""}
-                    query={viewQuery}
-                    busy={viewPending || viewInputError !== null}
-                    error={viewInputError ? localization.text(viewInputError) : operationErrorText ?? navigationError}
-                    onQuery={changeViewQuery}
-                    onEvent={sendViewEvent}
-                    textScope={JSON.stringify([application?.sessionId ?? 0, navigation.current.extensionId, navigation.current.instanceId])}
-                    onReadText={read => tauriBridge.readText({ sessionId: application?.sessionId ?? 0, routeId: navigation.current!.routeId, read })}
-                    onResume={resumeView}
-                    menuOpen={menuOpen && contextMenu?.settingsExtensionId === navigation.current.extensionId}
-                    onMenu={trigger => showAppMenu(trigger, navigation.current!)}
-                    onContextMenu={(itemId, position) =>
-                    {
-                        const route = navigation.current;
-                        return route
-                            ? showContextMenu({ kind: "view", routeId: route.routeId, revision: route.revision, itemId }, position)
-                            : Promise.resolve();
-                    }}
-                    onBack={() =>
-                    {
-                        void sendViewEvent(null);
-                    }}
-                />
+                {#if navigation.current.view.kind === "conversation"}
+                    {@const currentRouteId = navigation.current.routeId}
+                    {@const currentBinding = navigation.current.view.conversation.binding}
+                    {#key currentBinding}
+                        <ConversationView
+                            view={navigation.current.view.conversation}
+                            routeId={currentRouteId}
+                            revision={navigation.current.revision}
+                            authority={navigation.conversationInput}
+                            draftStore={conversationDrafts}
+                            presentation={viewTexts!}
+                            scope={JSON.stringify([application?.sessionId ?? 0, navigation.current.extensionId, navigation.current.instanceId])}
+                            busy={viewPending || configurationPending || viewInputError !== null}
+                            error={viewInputError ? localization.text(viewInputError) : operationErrorText ?? navigationError}
+                            onEvent={sendViewEvent}
+                            onSourceRead={read => tauriBridge.readSource({ sessionId: application?.sessionId ?? 0, routeId: currentRouteId, read })}
+                            onPickFiles={() =>
+                            tauriBridge.pickComposerFiles({
+                                sessionId: application?.sessionId ?? 0,
+                                routeId: currentRouteId,
+                                binding: currentBinding
+                            })}
+                            onListenDrop={tauriBridge.subscribeComposerDrops}
+                            onBack={() =>
+                            {
+                                void sendViewEvent(null);
+                            }}
+                        />
+                    {/key}
+                {:else}
+                    <ExtensionView
+                        canLoadMore={viewCanLoadMore}
+                        snapshot={navigation.current}
+                        extensionName={viewPresentation!.name(localization.locale)}
+                        presentation={viewTexts!}
+                        resourceOrigin={application?.resourceOrigin ?? ""}
+                        query={viewQuery}
+                        busy={viewPending || configurationPending || viewInputError !== null}
+                        error={viewInputError ? localization.text(viewInputError) : operationErrorText ?? navigationError}
+                        onQuery={changeViewQuery}
+                        onEvent={sendViewEvent}
+                        onConfigure={configureView}
+                        textScope={JSON.stringify([application?.sessionId ?? 0, navigation.current.extensionId, navigation.current.instanceId])}
+                        onReadText={read => tauriBridge.readText({ sessionId: application?.sessionId ?? 0, routeId: navigation.current!.routeId, read })}
+                        onResume={resumeView}
+                        menuOpen={menuOpen && contextMenu?.settingsExtensionId === navigation.current.extensionId}
+                        onMenu={trigger => showAppMenu(trigger, navigation.current!)}
+                        onContextMenu={(itemId, position) =>
+                        {
+                            const route = navigation.current;
+                            return route
+                                ? showContextMenu({ kind: "view", routeId: route.routeId, revision: route.revision, itemId }, position)
+                                : Promise.resolve();
+                        }}
+                        onBack={() =>
+                        {
+                            void sendViewEvent(null);
+                        }}
+                    />
+                {/if}
             {/key}
         {:else}
             <RootSearch
@@ -1016,25 +1120,32 @@ function _menuText(value: LocalizedText): string
                 }, position)}
             />
         {/if}
-        {#if presentationError}
-            <div class="operation-failure" role="alert">
-                <span>{
-                    formatOperationError(presentationError, localization.locale, value => localization.text(value))
-                }</span>
-                <Button
-                    disabled={preparingPresentation}
-                    onclick={() =>
-                    {
-                        if (pendingPresentation)
-                        {
-                            void updateRootSearch(pendingPresentation);
-                        }
-                    }}
-                >{localization.text({ message: "action-retry" })}</Button>
+        {#if presentationError || ((operationFailure || navigationError) && !navigation.current)}
+            <div class="operation-failure-stack">
+                {#if presentationError}
+                    <div class="operation-failure" role="alert" {@attach failureMotion}>
+                        <span class="operation-failure-message">{
+                            formatOperationError(presentationError, localization.locale, value => localization.text(value))
+                        }</span>
+                        <Button
+                            variant="outline"
+                            disabled={preparingPresentation}
+                            onclick={() =>
+                            {
+                                if (pendingPresentation)
+                                {
+                                    void updateRootSearch(pendingPresentation);
+                                }
+                            }}
+                        >{localization.text({ message: "action-retry" })}</Button>
+                    </div>
+                {/if}
+                {#if (operationFailure || navigationError) && !navigation.current}
+                    <div class="operation-failure" role="alert" {@attach failureMotion}>
+                        <span class="operation-failure-message">{operationErrorText ?? navigationError}</span>
+                    </div>
+                {/if}
             </div>
-        {/if}
-        {#if (operationFailure || navigationError) && !navigation.current}
-            <div class="operation-failure" role="alert">{operationErrorText ?? navigationError}</div>
         {/if}
         {#snippet failed()}
             <main class="fatal" role="alert">{localization.text({ message: "launcher-display-failed" })}</main>
@@ -1086,20 +1197,38 @@ function _menuText(value: LocalizedText): string
   text-align: center;
 }
 
-.operation-failure {
+.operation-failure-stack {
   position: absolute;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 35%;
+  inset-inline: var(--space-4);
+  bottom: calc(3rem + var(--space-3));
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+
+.operation-failure {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  max-height: 35vh;
   overflow: auto;
-  right: var(--space-4);
-  bottom: var(--space-4);
-  left: var(--space-4);
   padding: var(--space-3);
-  border: 1px solid var(--border-window);
+  border: 1px solid var(--border-danger);
   border-radius: var(--radius-row);
-  background: var(--surface-raised);
+  background: var(--surface-popup);
+  box-shadow: var(--shadow-popup);
   color: var(--text-primary);
   font-size: var(--font-meta);
+}
+
+.operation-failure-message {
+  min-width: 0;
+  flex: 1 1 auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 </style>

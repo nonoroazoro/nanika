@@ -17,6 +17,9 @@ pub(crate) fn configure_windows(config: &mut tauri::utils::config::Config) {
         }
     }
 }
-pub(crate) fn lost_window_focus(_window: &tauri::Window) -> Result<bool, String> {
-    Ok(true)
+pub(crate) fn lost_window_focus(window: &tauri::Window) -> Result<bool, String> {
+    window
+        .is_focused()
+        .map(|focused| !focused)
+        .map_err(|error| error.to_string())
 }

@@ -82,7 +82,9 @@ async function add(): Promise<void>
             {localization.text({ message: "settings-folder-add" })}
         </Button>
     </div>
-    {#if paths.length > 0}<ScrollArea style="max-height: 320px; flex: none;"><div class="directory-items">
+    {#if paths.length > 0}
+        {#snippet directoryItems()}
+            <div class="directory-items">
                 {#each paths as path, index (index)}
                     <div class="directory">
                         <FolderIcon size={18} strokeWidth={1.6} />
@@ -98,7 +100,16 @@ async function add(): Promise<void>
                         </Button>
                     </div>
                 {/each}
-            </div></ScrollArea>{/if}
+            </div>
+        {/snippet}
+        <div class="directory-list">
+            {#if paths.length > 7}
+                <ScrollArea style="max-height: 320px; flex: none;">{@render directoryItems()}</ScrollArea>
+            {:else}
+                {@render directoryItems()}
+            {/if}
+        </div>
+    {/if}
 
     {#if error}<p role="alert">
             {operationErrorText(error, localization.locale, value => localization.text(value))}
@@ -111,8 +122,16 @@ async function add(): Promise<void>
 .copy { min-width: 0; }
 h2 { margin: 0; font-size: var(--settings-label-size); line-height: var(--settings-label-line-height); font-weight: 400; }
 .copy p { margin: 4px 0 0; color: var(--text-secondary); font-size: var(--settings-description-size); line-height: var(--settings-description-line-height); }
-.directory-items { display: grid; gap: var(--space-2); border-top: 1px solid var(--border-subtle); padding-top: var(--space-2); }
-.directory { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.directory-list { border-top: 1px solid var(--border-subtle); padding-top: var(--space-2); }
+.directory-items { display: grid; gap: var(--space-1); }
+.directory { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 2px 2px 2px 6px; border-radius: var(--control-radius); transition: background-color var(--motion-control) var(--motion-ease); }
+@media (hover: hover) and (pointer: fine) {
+  .directory:hover { background: var(--surface-hovered); }
+}
+:global(:root[data-ui-active="false"]) .directory { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .directory { transition: none; }
+}
 .directory > :global(svg) { flex-shrink: 0; color: var(--text-secondary); }
 .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; -webkit-user-select: text; user-select: text; }
 .directory :global(button) { flex-shrink: 0; }

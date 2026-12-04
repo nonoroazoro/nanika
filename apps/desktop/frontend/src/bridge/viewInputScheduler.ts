@@ -11,10 +11,10 @@ export function viewInputScheduler()
 {
     let navigation: NavigationSnapshot = {
         revision: 0,
+        routeIds: [],
         current: null,
         busy: false,
-        error: null,
-        dismissCount: 0
+        error: null
     };
     let pending = 0;
     let blocking = 0;

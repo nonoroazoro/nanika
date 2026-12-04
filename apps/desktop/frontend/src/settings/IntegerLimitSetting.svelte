@@ -119,17 +119,19 @@ function _unlimited(): void
 </div>
 
 <style>
-.integer-limit { --limit-number-width: calc(3ch + 1.25rem); --limit-infinity-width: var(--limit-number-width); position: relative; isolation: isolate; display: inline-grid; grid-template-columns: var(--limit-number-width) var(--limit-infinity-width); width: auto; padding: 2px; gap: 2px; font-variant-numeric: tabular-nums; background: var(--surface-selected); }
-.selection { position: absolute; z-index: -1; top: 2px; bottom: 2px; left: 2px; width: var(--limit-number-width); border-radius: calc(var(--control-radius) - 2px); background: var(--control-surface); box-shadow: 0 1px 3px rgb(0 0 0 / 10%); transform: translateX(0); transition: transform var(--motion-switch) var(--motion-ease); pointer-events: none; }
+.integer-limit { --limit-number-width: calc(3ch + 1.25rem); --limit-infinity-width: var(--limit-number-width); position: relative; isolation: isolate; display: inline-grid; grid-template-columns: var(--limit-number-width) var(--limit-infinity-width); width: auto; padding: 2px; gap: 2px; border-color: var(--segmented-border); border-radius: calc(var(--control-radius) + 2px); font-variant-numeric: tabular-nums; background: var(--segmented-surface); }
+.selection { position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 2px; width: var(--limit-number-width); border-radius: var(--control-radius); background: var(--segmented-thumb); box-shadow: inset 0 0 0 1px var(--segmented-thumb-border), var(--segmented-thumb-shadow); transform: translateX(0); transition: transform var(--motion-switch) var(--motion-ease); pointer-events: none; }
 .unlimited .selection { transform: translateX(calc(var(--limit-number-width) + 2px)); }
-.finite { position: relative; display: flex; min-width: 0; align-items: center; }
-.finite :global(input), .integer-limit :global(button) { min-height: calc(var(--control-height) - 6px); height: calc(var(--control-height) - 6px); padding: 0 4px; border: 0; border-radius: calc(var(--control-radius) - 2px); text-align: center; font-variant-numeric: tabular-nums; }
+.finite { position: relative; z-index: 1; display: flex; min-width: 0; align-items: center; }
+.finite :global(input), .integer-limit :global(button) { min-height: calc(var(--control-height) - 6px); height: calc(var(--control-height) - 6px); padding: 0 4px; border: 0; border-radius: var(--control-radius); text-align: center; font-variant-numeric: tabular-nums; }
 .finite :global(input) { padding: 0 6px; }
 .unlimited .finite :global(input) { color: var(--text-tertiary); pointer-events: none; }
 .integer-limit :global(.finite-toggle) { position: absolute; inset: 0; width: 100%; }
-.integer-limit :global(.infinity-toggle) { width: var(--limit-infinity-width); color: var(--text-secondary); }
+.integer-limit :global(.infinity-toggle) { position: relative; z-index: 1; width: var(--limit-infinity-width); color: var(--text-secondary); }
 .integer-limit :global(.infinity-toggle[aria-pressed="true"]) { color: var(--accent); }
-.integer-limit :global(button:hover:not(:disabled)) { background: var(--surface-hovered); }
+@media (hover: hover) and (pointer: fine) {
+  .integer-limit :global(button:hover:not(:disabled)) { background: var(--surface-hovered); }
+}
 .integer-limit.invalid { border-color: var(--border-danger); }
 :global(:root[data-ui-active="false"]) .selection { transition: none; }
 @media (prefers-reduced-motion: reduce) { .selection { transition: none; } }

@@ -11,4 +11,9 @@ export type ActionIcon =
     | "moon"
     | "power"
     | "rotate-cw"
+    | "arrow-up"
+    | "square"
+    | "plus"
+    | "history"
+    | "pencil"
     | "trash";

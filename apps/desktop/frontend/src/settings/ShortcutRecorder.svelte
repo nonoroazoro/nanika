@@ -4,12 +4,19 @@ import type { LocalizedMessage } from "../generated/LocalizedMessage";
 import type { OperationError } from "../generated/OperationError";
 import { operationErrorText, operationFailure } from "../localization/operation-errors";
 
+import { styleMotion } from "../components/motion/style";
 import { isCompositionKey } from "../ui/keyboard";
 import Button from "../components/ui/Button.svelte";
 import { onDestroy } from "svelte";
 import { settingsBridge } from "../bridge/settingsBridge";
 import ShortcutKeys from "../components/ui/ShortcutKeys.svelte";
 import { shortcutFromKey, shortcutKeys, shortcutModifiers } from "./shortcut";
+
+const helpMotion = styleMotion({
+    properties: ["opacity", "transform"],
+    enterFrom: { opacity: "0", transform: "translateY(-4px) scale(0.97)" },
+    duration: "--motion-enter"
+});
 
 const { value, registeredValue, onChange }: {
     value: string;
@@ -191,7 +198,7 @@ onDestroy(() =>
             />{/if}
     </Button>
     {#if error}
-        <div class="help" id="shortcut-help" role="alert">{errorText}</div>
+        <div class="help" id="shortcut-help" role="alert" {@attach helpMotion}>{errorText}</div>
     {/if}
 </div>
 
@@ -199,7 +206,7 @@ onDestroy(() =>
 .recorder { position: relative; flex-shrink: 0; }
 .recording-prompt { color: var(--text-secondary); }
 .recorder :global(button) { min-width: 160px; gap: var(--space-1); }
-.help { position: absolute; z-index: 1; top: calc(100% + 8px); right: 0; width: max-content; max-width: 260px; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-window); border-radius: var(--control-radius); background: var(--surface-form); color: var(--text-secondary); font-size: var(--settings-description-size); line-height: var(--settings-description-line-height); box-shadow: var(--shadow-popup); }
+.help { position: absolute; z-index: 1; top: calc(100% + 8px); right: 0; width: max-content; max-width: 260px; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-window); border-radius: var(--control-radius); background: var(--surface-form); color: var(--text-secondary); font-size: var(--settings-description-size); line-height: var(--settings-description-line-height); box-shadow: var(--shadow-popup); transform-origin: top right; }
 .help[role="alert"] { color: var(--text-danger); overflow-wrap: anywhere; white-space: pre-wrap; max-height: 30vh; overflow: auto; }
 .recorder :global(button.recording), .recorder :global(button.recording:hover), .recorder :global(button.recording:focus-visible) { border-color: var(--accent); background: var(--surface-accent); }
 </style>

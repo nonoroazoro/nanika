@@ -12,13 +12,26 @@
         "test": "bun tooling/quality/test.ts",
         "format": "DPRINT_CACHE_DIR=\"$(pwd)/target/dprint-cache\" dprint fmt && cargo fmt --all -- --config trailing_comma=Never",
         "lint": "bun node_modules/eslint/bin/eslint.js apps/desktop/frontend apps/desktop/shell/tests apps/desktop/verification/tests tooling *.config.ts --max-warnings 0",
-        "check": "bun tooling/quality/check.ts"
+        "check:all": "bun tooling/quality/check.ts --all"
     },
     "dependencies": {
         "@fluent/bundle": "0.19.1",
+        "@lexical/history": "0.53.0",
+        "@lexical/plain-text": "0.53.0",
         "@tauri-apps/api": "2.12.3",
+        "@tauri-apps/plugin-opener": "2.7.3",
         "animejs": "4.5.0",
         "bits-ui": "2.19.5",
+        "decode-named-character-reference": "1.3.0",
+        "lexical": "0.53.0",
+        "mdast-util-find-and-replace": "3.0.4",
+        "mdast-util-from-markdown": "2.1.0",
+        "mdast-util-gfm": "3.1.0",
+        "mdast-util-to-hast": "13.2.2",
+        "micromark-extension-cjk-friendly": "2.0.2",
+        "micromark-extension-gfm": "3.0.0",
+        "morphicons": "2.0.2",
+        "remend": "1.4.0",
         "svelte": "5.57.2",
         "vscode-oniguruma": "2.0.1",
         "vscode-textmate": "9.3.2"
@@ -28,14 +41,18 @@
         "@tauri-apps/cli": "2.12.2",
         "@tsconfig/svelte": "5.0.8",
         "@types/bun": "1.4.3",
+        "@types/hast": "3.0.5",
+        "@types/mdast": "4.0.4",
         "@types/node": "24.19.2",
         "@typescript-eslint/eslint-plugin": "8.71.2",
         "@typescript-eslint/parser": "8.71.2",
-        "agent-browser": "0.38.1",
+        "agent-browser": "0.45.0",
         "dprint": "0.63.0",
         "eslint": "9.39.5",
         "eslint-config-zoro": "9.3.1",
         "eslint-plugin-svelte": "3.23.1",
+        "hast-util-from-html": "2.1.0",
+        "hast-util-to-html": "9.0.6",
         "svelte-check": "4.7.6",
         "typescript": "6.0.3",
         "vite": "8.3.4",
@@ -44,7 +61,10 @@
     },
     "packageManager": "bun@1.4.3",
     "engines": {
-        "bun": "1.4.3"
+        "bun": ">=1.3.6"
+    },
+    "patchedDependencies": {
+        "@preact/signals-core@1.14.5": "patches/@preact%2Fsignals-core@1.14.5.patch"
     },
     "trustedDependencies": [
         "dprint"

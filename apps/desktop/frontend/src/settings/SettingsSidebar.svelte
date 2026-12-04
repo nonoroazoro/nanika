@@ -1,4 +1,5 @@
 <script lang="ts">
+import MorphIcon from "../components/icons/MorphIcon.svelte";
 import { operationErrorText } from "../localization/operation-errors";
 import { localization } from "../localization/state.svelte";
 import { isCompositionKey } from "../ui/keyboard";
@@ -38,6 +39,11 @@ let { extensions, selection, revealed, search, input = $bindable(), searchShortc
         onQuery: (query: string) => void;
     } = $props();
 const shortcutMotion = styleMotion({ properties: ["opacity"], scope: ".search-field" });
+const clearMotion = styleMotion({
+    properties: ["opacity", "transform"],
+    enterFrom: { opacity: "0", transform: "scale(0.92)" },
+    duration: "--motion-control"
+});
 let composing = false;
 let navigation = $state<HTMLElement | null>(null);
 let selectedButton = $state<HTMLElement | null>(null);
@@ -103,15 +109,17 @@ function _resultSelected(entry: SettingsSearchEntry): boolean
             <ShortcutKeys keys={searchShortcut === "Meta+F" ? ["⌘", "F"] : ["Ctrl", "F"]} />
         </span>
         {#if search.query}
-            <DismissButton
-                label={localization.text({ message: "settings-search-clear" })}
-                onmousedown={event => event.preventDefault()}
-                onclick={() =>
-                {
-                    onQuery("");
-                    input?.focus({ preventScroll: true });
-                }}
-            />
+            <span class="search-clear" {@attach clearMotion}>
+                <DismissButton
+                    label={localization.text({ message: "settings-search-clear" })}
+                    onmousedown={event => event.preventDefault()}
+                    onclick={() =>
+                    {
+                        onQuery("");
+                        input?.focus({ preventScroll: true });
+                    }}
+                />
+            </span>
         {/if}
     </span>
 </div>
@@ -217,10 +225,11 @@ function _resultSelected(entry: SettingsSearchEntry): boolean
 {#snippet pageIcon(page: string)}
     <span class="nav-icon" aria-hidden="true">
         {#if page === "general"}
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.25">
-                <rect x="1.5" y="1.5" width="17" height="17" rx="3" />
-                <path d="M1.5 6.5h17M7 6.5v12" />
-            </svg>
+            <MorphIcon
+                icon="M5.4 1.8h13.2a3.6 3.6 0 0 1 3.6 3.6v13.2a3.6 3.6 0 0 1-3.6 3.6H5.4a3.6 3.6 0 0 1-3.6-3.6V5.4a3.6 3.6 0 0 1 3.6-3.6Z M1.8 7.8h20.4M8.4 7.8v14.4"
+                size={20}
+                strokeWidth={1.5}
+            />
         {:else if page === "about"}
             <InfoIcon size={20} strokeWidth={1.5} />
         {:else}
@@ -230,13 +239,19 @@ function _resultSelected(entry: SettingsSearchEntry): boolean
 {/snippet}
 
 <style>
-.search-field { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; flex-shrink: 0; align-items: center; gap: 8px; min-width: 0; height: 36px; margin: 0 4px; padding: 0 8px; border-radius: var(--control-radius); background: var(--surface-selected); color: var(--text-secondary); font-size: 14px; }
+.search-field { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; flex-shrink: 0; align-items: center; gap: 8px; min-width: 0; height: 36px; margin: 0 4px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--control-radius); background: var(--surface-selected); color: var(--text-secondary); font-size: 14px; transition: border-color var(--motion-control) var(--motion-ease), background-color var(--motion-control) var(--motion-ease); }
+.search-field:focus-within { border-color: var(--accent); background: var(--control-surface); }
 .search-field :global(.ui-input) { height: 100%; min-height: 0; padding: 0; font: inherit; }
 /* The hidden shortcut keeps the accessory track measured in every input state. */
 .search-accessory { display: grid; min-width: 24px; height: 24px; align-items: center; justify-items: end; }
 .search-accessory > :global(*) { grid-area: 1 / 1; }
+.search-clear { display: inline-flex; }
 .search-shortcut { opacity: 0.7; pointer-events: none; user-select: none; }
 .search-field:focus-within .search-shortcut, .search-field[data-state="filled"] .search-shortcut { opacity: 0; }
+:global(:root[data-ui-active="false"]) .search-field { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .search-field { transition: none; }
+}
 nav { position: relative; isolation: isolate; display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 2px; }
 nav :global(button) { position: relative; z-index: 2; justify-content: flex-start; gap: var(--space-2); flex: 0 0 auto; width: 100%; min-height: var(--settings-nav-height); border: 0; border-radius: var(--control-radius); padding: 6px 10px; background: transparent; color: var(--text-secondary); text-align: left; font-size: var(--font-control); line-height: 20px; }
 /* Hover uses foreground contrast; only SelectionHighlight paints a selection surface. */

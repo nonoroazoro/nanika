@@ -84,8 +84,10 @@ li {
   grid-template-columns: var(--icon-size) minmax(0, 1fr) auto;
 }
 
-li:hover:not(.active) {
-  background-color: var(--surface-hovered);
+@media (hover: hover) and (pointer: fine) {
+  li:hover:not(.active) {
+    background-color: var(--surface-hovered);
+  }
 }
 
 li.active {

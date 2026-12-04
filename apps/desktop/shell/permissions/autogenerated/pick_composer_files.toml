@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pick-composer-files"
+description = "Enables the pick_composer_files command without any pre-configured scope."
+commands.allow = ["pick_composer_files"]
+
+[[permission]]
+identifier = "deny-pick-composer-files"
+description = "Denies the pick_composer_files command without any pre-configured scope."
+commands.deny = ["pick_composer_files"]

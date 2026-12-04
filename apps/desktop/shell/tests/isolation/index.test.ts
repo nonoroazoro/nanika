@@ -57,3 +57,53 @@ test("only the launcher can request its retained startup diagnostic", () =>
         expect(capability.permissions.includes("allow-read-startup-diagnostic")).toBe(surface === "launcher");
     }
 });
+
+test("Markdown URL opener crosses isolation without admitting file or executable access", () =>
+{
+    const source = readFileSync(new URL("../../isolation/index.js", import.meta.url), "utf8");
+    const window: { __TAURI_ISOLATION_HOOK__?: (message: unknown) => unknown; } = {};
+    runInNewContext(source, { window });
+    const hook = window.__TAURI_ISOLATION_HOOK__;
+    if (!hook)
+    {
+        throw new Error("Missing isolation hook");
+    }
+    for (const url of ["https://example.com", "http://127.0.0.1:1234/opened", "mailto:user@example.com"])
+    {
+        const message = { cmd: "plugin:opener|open_url", payload: { url } };
+        expect(hook(message)).toBe(message);
+    }
+    for (
+        const payload of [null, {}, { url: "file:///tmp/test" }, { url: "javascript:alert(1)" }, {
+            url: "https://example.com",
+            with: "sh"
+        }]
+    )
+    {
+        expect(() => hook({ cmd: "plugin:opener|open_url", payload })).toThrow();
+    }
+    expect(() => hook({ cmd: "plugin:opener|open_path", payload: { path: "/tmp/test" } })).toThrow(
+        "Blocked IPC command"
+    );
+});
+
+test("raw Tauri event subscriptions and arbitrary file reads are blocked by isolation", () =>
+{
+    const source = readFileSync(new URL("../../isolation/index.js", import.meta.url), "utf8");
+    const window: { __TAURI_ISOLATION_HOOK__?: (message: unknown) => unknown; } = {};
+    runInNewContext(source, { window });
+    const hook = window.__TAURI_ISOLATION_HOOK__;
+    if (!hook)
+    {
+        throw new Error("Missing isolation hook");
+    }
+    const payload = { event: "tauri://drag-drop", target: { kind: "Webview", label: "launcher" }, handler: 1 };
+    expect(() => hook({ cmd: "plugin:event|listen", payload })).toThrow("Blocked IPC command");
+    expect(() => hook({ cmd: "plugin:event|unlisten", payload: { event: payload.event, eventId: 1 } })).toThrow(
+        "Blocked IPC command"
+    );
+    expect(() => hook({ cmd: "plugin:event|emit", payload })).toThrow("Blocked IPC command");
+    expect(() => hook({ cmd: "read_composer_files", payload: { paths: ["/etc/hosts"] } })).toThrow(
+        "Blocked IPC command"
+    );
+});

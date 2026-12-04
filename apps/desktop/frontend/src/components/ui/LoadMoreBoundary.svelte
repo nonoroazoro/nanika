@@ -23,7 +23,9 @@ let requested = $state.raw<
     } | null
 >(null);
 let paused = $state(false);
+let manualVisible = $state(false);
 const failed = $derived(requested?.scope === scope && requested.revision === null);
+const retrying = $derived(requested?.scope === scope && requested.revision === undefined);
 
 $effect(() =>
 {
@@ -36,7 +38,12 @@ $effect(() =>
     {
         requested = null;
         paused = false;
+        manualVisible = false;
         return;
+    }
+    if (!next)
+    {
+        manualVisible = false;
     }
     if (
         !root || !target || !next || busy || !$uiActivity.visible
@@ -51,6 +58,10 @@ $effect(() =>
         // Invisible/control-only chunks can leave the boundary inside the prefetch
         // region forever. Require user intent when a completed read makes no progress.
         paused = _position(root, target) <= pending.position + 1;
+        if (!paused)
+        {
+            manualVisible = false;
+        }
         requested = { ...pending, measured: true };
         return;
     }
@@ -105,19 +116,24 @@ function _position(root: HTMLElement, target: HTMLElement): number
 </script>
 
 {#if cursor}<div class="load-more-boundary" bind:this={boundary} aria-hidden="true"></div>{/if}
-{#if cursor && (paused || failed)}
-    <Button
-        disabled={busy}
-        onclick={() =>
-        {
-            if (viewport && boundary && cursor)
+{#if cursor && (paused || failed || manualVisible)}
+    <div class="load-more-action">
+        <Button
+            variant="outline"
+            disabled={busy || retrying}
+            onclick={() =>
             {
-                void _load(viewport, boundary, scope, cursor);
-            }
-        }}
-    >{localization.text({ message: failed ? "action-retry" : "view-text-load-more" })}</Button>
+                if (viewport && boundary && cursor)
+                {
+                    manualVisible = true;
+                    void _load(viewport, boundary, scope, cursor);
+                }
+            }}
+        >{localization.text({ message: failed ? "action-retry" : "view-text-load-more" })}</Button>
+    </div>
 {/if}
 
 <style>
 .load-more-boundary { height: 1px; pointer-events: none; }
+.load-more-action { display: flex; justify-content: center; padding-block: var(--space-2); }
 </style>

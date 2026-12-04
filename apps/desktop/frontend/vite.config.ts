@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vite";
 
@@ -28,9 +29,29 @@ export default defineConfig({
             }
         }
     }],
+    // Entity decoding runs in a Worker, where the DOM browser export is unavailable.
+    resolve: {
+        alias: {
+            "decode-named-character-reference": createRequire(import.meta.url).resolve(
+                "decode-named-character-reference"
+            )
+        }
+    },
     clearScreen: false,
     optimizeDeps: {
-        include: ["vscode-oniguruma", "vscode-textmate"]
+        // Worker imports are discovered only on first message otherwise, which makes
+        // Vite re-optimize and reload the entire launcher during history restoration.
+        include: [
+            "vscode-oniguruma",
+            "vscode-textmate",
+            "mdast-util-find-and-replace",
+            "mdast-util-from-markdown",
+            "mdast-util-gfm",
+            "mdast-util-to-hast",
+            "micromark-extension-cjk-friendly",
+            "micromark-extension-gfm",
+            "remend"
+        ]
     },
     server: {
         port: 1420,

@@ -28,18 +28,21 @@ $effect(() =>
     }
     const requestedSource = failedSource === source ? fileIcon : source;
     let active = true;
+    let settled = false;
     // Reused sources may emit no load event; decode explicitly and cancel on selection changes.
     void image.decode().then(() =>
     {
-        if (active && image.getAttribute("src") === requestedSource)
+        if (active && !settled && image.getAttribute("src") === requestedSource)
         {
+            settled = true;
             notify();
         }
     }, () =>
     {
-        if (active && image.getAttribute("src") === requestedSource)
+        if (active && !settled && image.getAttribute("src") === requestedSource)
         {
-            handleFailure();
+            settled = true;
+            handleFailure(requestedSource);
         }
     });
     return () =>
@@ -48,9 +51,9 @@ $effect(() =>
     };
 });
 
-function handleFailure(): void
+function handleFailure(attemptedSource = failedSource === source ? fileIcon : source): void
 {
-    if (!reference || failedSource === source)
+    if (attemptedSource === fileIcon || !reference || failedSource === source)
     {
         onReady?.();
         return;
@@ -66,11 +69,12 @@ function handleFailure(): void
     src={failedSource === source ? fileIcon : source}
     alt=""
     aria-hidden="true"
-    onerror={handleFailure}
+    decoding="async"
+    onerror={() => handleFailure(failedSource === source ? fileIcon : source)}
 />
 
 <style>
-img { display: block; width: var(--icon-size); height: var(--icon-size); object-fit: contain; }
+img { display: block; width: var(--icon-size); height: var(--icon-size); object-fit: contain; filter: saturate(var(--icon-saturation)); }
 img.preview { width: min(100%, 16rem); height: 12rem; margin: 0 auto; }
 img.collection { width: 100%; height: 100%; min-width: 0; min-height: 0; }
 </style>

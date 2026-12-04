@@ -1,14 +1,12 @@
-import type { RootSearchSnapshot } from "../../src/generated/RootSearchSnapshot";
-
-export class TestSearchChannel
+export class TestSearchChannel<T = unknown>
 {
     static readonly instances: TestSearchChannel[] = [];
 
-    onmessage: (update: RootSearchSnapshot) => void;
+    onmessage: (update: T) => void;
 
-    constructor(listener: (update: RootSearchSnapshot) => void)
+    constructor(listener: (update: T) => void)
     {
         this.onmessage = listener;
-        TestSearchChannel.instances.push(this);
+        TestSearchChannel.instances.push(this as TestSearchChannel);
     }
 }

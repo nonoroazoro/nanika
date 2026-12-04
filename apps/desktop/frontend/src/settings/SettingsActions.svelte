@@ -129,6 +129,5 @@ async function _invoke(item: SettingsAction): Promise<void>
 {/each}
 
 <style>
-.action-group { margin-top: var(--space-6); }
-.action-group > h2 { margin: 0 0 var(--space-3); font-size: var(--font-meta); color: var(--text-secondary); font-weight: 600; }
+.action-group > h2 { margin: 0 0 var(--space-2); font-size: var(--settings-description-size); line-height: var(--settings-description-line-height); color: var(--text-secondary); font-weight: var(--settings-heading-weight); }
 </style>

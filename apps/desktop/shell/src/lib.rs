@@ -12,6 +12,9 @@ use localization_resource_request::LocalizationResourceRequest;
 mod localization_read_permit;
 use localization_read_permit::LocalizationReadPermit;
 mod commands;
+#[path = "LauncherLayout.rs"]
+mod launcher_layout;
+use launcher_layout::LauncherLayout;
 #[path = "ConfigurationMenuRequest.rs"]
 mod configuration_menu_request;
 use configuration_menu_request::*;
@@ -64,6 +67,21 @@ use navigation_snapshot::*;
 #[path = "NavigationState.rs"]
 mod navigation_state;
 use navigation_state::*;
+#[path = "ConversationAdmission.rs"]
+mod conversation_admission;
+use conversation_admission::ConversationAdmission;
+#[path = "ConversationInputSnapshot.rs"]
+mod conversation_input_snapshot;
+use conversation_input_snapshot::ConversationInputSnapshot;
+#[path = "ComposerDropEvent.rs"]
+mod composer_drop_event;
+use composer_drop_event::ComposerDropEvent;
+#[path = "PickComposerFilesRequest.rs"]
+mod pick_composer_files_request;
+use pick_composer_files_request::PickComposerFilesRequest;
+#[cfg(test)]
+#[path = "../../../../engine/extension-protocol/tests/fixtures/conversation.rs"]
+mod conversation_fixture;
 #[path = "ViewEventRequest.rs"]
 mod view_event_request;
 use view_event_request::*;
@@ -96,6 +114,12 @@ use settings_navigation::*;
 #[path = "SettingsActionRequest.rs"]
 mod settings_action_request;
 use settings_action_request::*;
+#[path = "FilePicker.rs"]
+mod file_picker;
+use file_picker::FilePicker;
+#[path = "FilePickerGuard.rs"]
+mod file_picker_guard;
+use file_picker_guard::FilePickerGuard;
 #[path = "SettingsWindow.rs"]
 mod settings_window;
 use settings_window::*;
@@ -107,8 +131,14 @@ mod settings_operation_error;
 #[path = "SettingsSnapshot.rs"]
 mod settings_snapshot;
 use settings_operation_error::SettingsOperationError;
+#[cfg(target_os = "macos")]
+mod application_menu;
+#[path = "LauncherVisibilityAction.rs"]
+mod launcher_visibility_action;
+mod quit;
 mod tray;
 mod window;
+use launcher_visibility_action::LauncherVisibilityAction;
 use settings_snapshot::*;
 
 use application_snapshot::*;
@@ -143,6 +173,20 @@ const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Space";
 #[cfg(feature = "e2e")]
 pub fn native_tray_labels(app: &tauri::AppHandle) -> tauri::Result<[String; 2]> {
     app.state::<NativeLocalization>().labels()
+}
+
+/// Lets isolated E2E cleanup settle its own work before requesting app exit.
+#[cfg(feature = "e2e")]
+pub fn native_background_work(app: &tauri::AppHandle) -> bool {
+    app.state::<DesktopState>().has_background_work()
+}
+
+/// The isolated runner owns its test work, including cancellation after owner
+/// loss. Settle that runtime before exit so cleanup cannot prompt the desktop user.
+#[cfg(feature = "e2e")]
+pub fn close_owned_test(app: &tauri::AppHandle, exit_code: i32) {
+    app.state::<DesktopState>().shutdown();
+    app.exit(exit_code);
 }
 
 pub fn run() -> Result<(), String> {
@@ -190,13 +234,15 @@ pub fn run_with(
     host_resources::resources()?;
     let icon_protocol = std::sync::Arc::new(icon_protocol::IconProtocol::spawn(
         paths.cache_root().to_path_buf(),
-        paths.payload_dir().to_path_buf()
+        paths.extension_data_dir().to_path_buf()
     )?);
 
     adapters::configure_windows(context.config_mut());
 
     builder
         .manage(SettingsWindow::default())
+        .manage(FilePicker::default())
+        .manage(LauncherLayout::default())
         .manage(host_settings)
         .manage(std::sync::Arc::clone(&icon_protocol))
         .register_asynchronous_uri_scheme_protocol(
@@ -207,11 +253,18 @@ pub fn run_with(
         )
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("nanika-navigation-guard")
+                .on_navigation(|_webview, url| _allow_webview_navigation(url))
+                .build()
+        )
         .manage(DesktopState::new(instance, diagnostics, localization)?)
         .invoke_handler(tauri::generate_handler![
             dismiss_launcher,
             read_context_menu,
             read_keyboard_layout,
+            pick_composer_files,
             read_configuration_menu,
             invoke_configuration_menu,
             invoke_context_menu,
@@ -242,6 +295,8 @@ pub fn run_with(
         ])
         .on_window_event(handle_window_event)
         .setup(move |app| {
+            app.state::<DesktopState>()
+                .attach_shell(app.handle().clone());
             tray::install(app.handle())?;
             app.state::<NativeLocalization>().apply(
                 app.handle(),
@@ -306,7 +361,8 @@ pub fn run_with(
                 .spawn(move || {
                     while let Ok(event) = events.recv() {
                         if event == nanika_platform::PlatformEvent::Open
-                            && let Err(error) = show_launcher(&handle)
+                            && let Err(error) =
+                                request_launcher_visibility(&handle, LauncherVisibilityAction::Show)
                         {
                             tracing::error!(%error, "instance activation could not show launcher");
                         }
@@ -319,7 +375,7 @@ pub fn run_with(
         .build(context)
         .map_err(|error| error.to_string())?
         .run({
-            let mut stopping = false;
+            let stopping = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let stopped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             move |app, event| {
                 if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
@@ -327,13 +383,20 @@ pub fn run_with(
                         return;
                     }
                     api.prevent_exit();
-                    if stopping {
+                    if stopping.swap(true, std::sync::atomic::Ordering::AcqRel) {
                         return;
                     }
-                    stopping = true;
+                    let stopping = std::sync::Arc::clone(&stopping);
                     let app = app.clone();
                     let stopped = std::sync::Arc::clone(&stopped);
                     tauri::async_runtime::spawn_blocking(move || {
+                        if !app
+                            .state::<DesktopState>()
+                            .prepare_quit(|| quit::confirm(&app))
+                        {
+                            stopping.store(false, std::sync::atomic::Ordering::Release);
+                            return;
+                        }
                         app.state::<std::sync::Arc<icon_protocol::IconProtocol>>()
                             .shutdown();
                         app.state::<DesktopState>().shutdown();
@@ -400,4 +463,58 @@ mod bindings;
 
 #[path = "TextInvalidationNotice.rs"]
 mod text_invalidation_notice;
+
+fn _allow_webview_navigation(url: &tauri::Url) -> bool {
+    if url.as_str() == "about:blank" {
+        return true;
+    }
+    if url.scheme() == "tauri" && url.host_str() == Some("localhost") {
+        return true;
+    }
+    if matches!(url.scheme(), "http" | "https") && url.host_str() == Some("tauri.localhost") {
+        return true;
+    }
+    if cfg!(debug_assertions)
+        && url.scheme() == "http"
+        && matches!(url.host_str(), Some("localhost" | "127.0.0.1"))
+        && url.port() == Some(1420)
+    {
+        return true;
+    }
+    false
+}
+
+#[cfg(test)]
+mod navigation_guard_tests {
+    use super::_allow_webview_navigation;
+
+    #[test]
+    fn webview_navigation_blocks_external_and_file_urls() {
+        assert!(_allow_webview_navigation(
+            &tauri::Url::parse("tauri://localhost/index.html").unwrap()
+        ));
+        assert!(_allow_webview_navigation(
+            &tauri::Url::parse("http://tauri.localhost/index.html").unwrap()
+        ));
+        assert!(_allow_webview_navigation(
+            &tauri::Url::parse("about:blank").unwrap()
+        ));
+        for blocked in [
+            "https://example.com/",
+            "http://example.com/",
+            "file:///etc/hosts",
+            "mailto:user@example.com",
+            "javascript:alert(1)"
+        ] {
+            assert!(
+                !_allow_webview_navigation(&tauri::Url::parse(blocked).unwrap()),
+                "must block {blocked}"
+            );
+        }
+    }
+}
 use text_invalidation_notice::TextInvalidationNotice;
+
+#[path = "ResizeSpring.rs"]
+mod resize_spring;
+mod window_transition;

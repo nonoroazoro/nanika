@@ -72,6 +72,7 @@ async function _toggleDiagnostic(): Promise<void>
         <p class="recovery">{localization.text({ message: "launcher-startup-recovery" })}</p>
         <Button
             variant="outline"
+            size="action"
             focusRing
             disabled={loading || sessionId === null}
             aria-expanded={expanded}
@@ -98,7 +99,7 @@ async function _toggleDiagnostic(): Promise<void>
             {/if}
         </div>
     {:else}
-        <Button variant="outline" focusRing onclick={() => window.location.reload()}>{
+        <Button variant="outline" size="action" focusRing onclick={() => window.location.reload()}>{
             localization.text({ message: "action-retry" })
         }</Button>
     {/if}
@@ -114,6 +115,7 @@ async function _toggleDiagnostic(): Promise<void>
   height: 100%;
   padding: var(--space-6);
   overflow: auto;
+  border-radius: var(--radius-window);
   background: var(--surface-window);
   color: var(--text-primary);
   text-align: center;
@@ -133,10 +135,12 @@ textarea {
   border: 1px solid var(--border-window);
   border-radius: var(--radius-row);
   background: var(--surface-raised);
+  color: var(--text-primary);
   font-size: var(--font-meta);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   text-align: left;
   user-select: text;
 }
+textarea:focus { border-color: var(--accent); }
 </style>

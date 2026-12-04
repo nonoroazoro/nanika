@@ -40,12 +40,22 @@ pub(crate) async fn invoke_configuration_menu(
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let progress_owner = app.clone();
-        app.state::<DesktopState>()
-            .invoke_configuration_menu(&request, operation, move |update| {
-                progress_owner
-                    .state::<DesktopState>()
-                    .publish_settings_application(update);
-            })
+        let progress = move |update| {
+            progress_owner
+                .state::<DesktopState>()
+                .publish_settings_application(update);
+        };
+        if let crate::ConfigurationMenuOperation::PickDirectory { key } = operation {
+            app.state::<DesktopState>().pick_view_directory(
+                &request,
+                key,
+                || _pick_directory(&window),
+                progress
+            )
+        } else {
+            app.state::<DesktopState>()
+                .invoke_configuration_menu(&request, operation, progress)
+        }
     })
     .await
     .map_err(|error| OperationError::with_detail(Code::InvocationUnconfirmed, error.to_string()))?
@@ -81,10 +91,11 @@ pub(crate) async fn invoke_context_menu(
 pub(crate) async fn open_session(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, DesktopState>,
-    updates: tauri::ipc::Channel<RootSearchSnapshot>
+    updates: tauri::ipc::Channel<RootSearchSnapshot>,
+    composer_drops: tauri::ipc::Channel<crate::ComposerDropEvent>
 ) -> Result<ApplicationSnapshot, OperationError> {
     authorize_launcher(&window)?;
-    state.open_session(updates)
+    state.open_session(updates, composer_drops)
 }
 
 #[tauri::command]
@@ -105,7 +116,10 @@ pub(crate) async fn acknowledge_search(
     revision: u64
 ) -> Result<(), OperationError> {
     authorize_launcher(&window)?;
-    state.acknowledge_search(session_id, revision)
+    state.acknowledge_search(session_id, revision)?;
+    crate::window::sync_launcher_layout(&window)
+        .await
+        .map_err(|detail| OperationError::with_detail(Code::WindowResizeFailed, detail))
 }
 
 #[tauri::command]
@@ -153,7 +167,7 @@ pub(crate) async fn view_event(
 pub(crate) async fn read_text(
     window: tauri::WebviewWindow,
     request: crate::ReadTextRequest
-) -> Result<nanika_protocol::TextChunk, nanika_host::OperationError> {
+) -> Result<nanika_protocol::SourceChunk, nanika_host::OperationError> {
     use nanika_host::{OperationError, OperationErrorCode as Code};
     authorize_launcher(&window)?;
     let app = window.app_handle().clone();
@@ -165,8 +179,11 @@ pub(crate) async fn read_text(
 #[tauri::command]
 pub(crate) fn dismiss_launcher(window: tauri::WebviewWindow) -> Result<(), OperationError> {
     authorize_launcher(&window)?;
-    crate::window::hide_window(&window.as_ref().window())
-        .map_err(|detail| OperationError::with_detail(Code::WindowCloseFailed, detail))
+    crate::window::request_launcher_visibility(
+        window.app_handle(),
+        crate::LauncherVisibilityAction::Dismiss
+    )
+    .map_err(|detail| OperationError::with_detail(Code::WindowCloseFailed, detail))
 }
 
 fn authorize_launcher(window: &tauri::WebviewWindow) -> Result<(), OperationError> {
@@ -391,61 +408,32 @@ pub(crate) async fn pick_settings_directory(
         return Err(OperationError::new(Code::DirectorySettingUnavailable));
     }
     tauri::async_runtime::spawn_blocking(move || {
-        use tauri_plugin_dialog::DialogExt;
         let app = window.app_handle();
-        let state = app.state::<crate::SettingsWindow>();
-        let _picker = state
-            .directory_picker
-            .try_lock()
-            .map_err(|_| OperationError::new(Code::OperationPending))?;
         let general = app.state::<crate::host_settings::HostSettings>().snapshot();
         let desktop = app.state::<DesktopState>();
         let settings = desktop
             .read_settings(general)
             .map_err(|detail| OperationError::with_detail(Code::SettingsReadFailed, detail))?;
+        let property = {
+            let _operation = desktop.begin_operation().map_err(|detail| {
+                OperationError::with_detail(Code::ApplicationShuttingDown, detail)
+            })?;
+            settings
+                .extensions
+                .iter()
+                .find(|extension| extension.info.id == extension_id)
+                .and_then(|extension| extension.configuration.as_ref())
+                .and_then(|configuration| configuration.contribution.properties.get(&key))
+                .filter(|property| property.schema.is_directory_list())
+                .cloned()
+                .ok_or_else(|| OperationError::new(Code::DirectorySettingUnavailable))?
+        };
+        let Some(path) = _pick_directory(&window)? else {
+            return Ok(None);
+        };
         let _operation = desktop
             .begin_operation()
             .map_err(|detail| OperationError::with_detail(Code::ApplicationShuttingDown, detail))?;
-        let property = settings
-            .extensions
-            .iter()
-            .find(|extension| extension.info.id == extension_id)
-            .and_then(|extension| extension.configuration.as_ref())
-            .and_then(|configuration| configuration.contribution.properties.get(&key))
-            .filter(|property| property.schema.is_directory_list())
-            .ok_or_else(|| OperationError::new(Code::DirectorySettingUnavailable))?;
-        let title = crate::host_resources::resources()
-            .map_err(|detail| OperationError::with_detail(Code::DirectoryPickerFailed, detail))?
-            .format(
-                app.state::<crate::host_settings::HostSettings>()
-                    .snapshot()
-                    .localization
-                    .locale,
-                &nanika_protocol::message("native-add-folder", []),
-                nanika_platform::target_platform().as_str(),
-                128,
-                false
-            )
-            .map_err(|detail| OperationError::with_detail(Code::DirectoryPickerFailed, detail))?;
-        let Some(selected) = app
-            .dialog()
-            .file()
-            .set_parent(&window)
-            .set_title(title)
-            .blocking_pick_folder()
-        else {
-            return Ok(None);
-        };
-        let path = selected.into_path().map_err(|error| {
-            OperationError::with_detail(Code::DirectoryPathInvalid, error.to_string())
-        })?;
-        if !path.is_absolute() || !path.is_dir() {
-            return Err(OperationError::new(Code::DirectoryUnavailable));
-        }
-        let path = path
-            .into_os_string()
-            .into_string()
-            .map_err(|_| OperationError::new(Code::DirectoryPathInvalid))?;
         property
             .schema
             .validate_value(&serde_json::json!([path]))
@@ -589,3 +577,164 @@ pub(crate) fn read_keyboard_layout(
     authorize_launcher(&window)?;
     Ok(nanika_platform::keyboard_layout_labels())
 }
+
+fn _confirm_window_visible(window: &tauri::WebviewWindow) -> bool {
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let check = window.clone();
+    if window
+        .run_on_main_thread(move || {
+            let _ = sender.send(check.is_visible().unwrap_or(false));
+        })
+        .is_err()
+    {
+        return false;
+    }
+    receiver.recv().unwrap_or(false)
+}
+
+fn _pick_directory(window: &tauri::WebviewWindow) -> Result<Option<String>, OperationError> {
+    use tauri_plugin_dialog::DialogExt;
+    let app = window.app_handle();
+    let state = app.state::<crate::FilePicker>();
+    let _picker = state
+        .begin(window.label())
+        .ok_or_else(|| OperationError::new(Code::OperationPending))?;
+    if !_confirm_window_visible(window) {
+        return Ok(None);
+    }
+    let title = crate::host_resources::resources()
+        .map_err(|detail| OperationError::with_detail(Code::DirectoryPickerFailed, detail))?
+        .format(
+            app.state::<crate::host_settings::HostSettings>()
+                .snapshot()
+                .localization
+                .locale,
+            &nanika_protocol::message("native-add-folder", []),
+            nanika_platform::target_platform().as_str(),
+            128,
+            false
+        )
+        .map_err(|detail| OperationError::with_detail(Code::DirectoryPickerFailed, detail))?;
+    let Some(selected) = app
+        .dialog()
+        .file()
+        .set_parent(window)
+        .set_title(title)
+        .blocking_pick_folder()
+    else {
+        return Ok(None);
+    };
+    let path = selected.into_path().map_err(|error| {
+        OperationError::with_detail(Code::DirectoryPathInvalid, error.to_string())
+    })?;
+    if !path.is_absolute() || !path.is_dir() {
+        return Err(OperationError::new(Code::DirectoryUnavailable));
+    }
+    let path = path
+        .into_os_string()
+        .into_string()
+        .map_err(|_| OperationError::new(Code::DirectoryPathInvalid))?;
+    Ok(Some(path))
+}
+
+#[tauri::command]
+pub(crate) async fn pick_composer_files(
+    window: tauri::WebviewWindow,
+    request: crate::PickComposerFilesRequest
+) -> Result<Vec<nanika_protocol::ConversationPromptPart>, OperationError> {
+    authorize_launcher(&window)?;
+    window
+        .state::<DesktopState>()
+        .verify_composer_file_pick(&request)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        let state = window.state::<crate::FilePicker>();
+        let _guard = state.begin(window.label()).ok_or_else(|| {
+            OperationError::with_detail(Code::OperationPending, "A file picker is already open.")
+        })?;
+        if !_confirm_window_visible(&window) {
+            return Ok(Vec::new());
+        }
+        let paths = window
+            .app_handle()
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .blocking_pick_files()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|file| {
+                file.into_path().map_err(|_| {
+                    OperationError::with_detail(
+                        Code::ViewInteractionUnavailable,
+                        "Only local files can be attached."
+                    )
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
+        let parts = validate_composer_files(paths).map_err(|detail| {
+            OperationError::with_detail(Code::ViewInteractionUnavailable, detail)
+        })?;
+        window
+            .state::<DesktopState>()
+            .authorize_composer_files(&request, &parts)?;
+        Ok(parts)
+    })
+    .await
+    .map_err(|error| {
+        OperationError::with_detail(Code::ViewOperationUnconfirmed, error.to_string())
+    })?
+}
+
+pub(crate) fn validate_composer_files(
+    paths: Vec<std::path::PathBuf>
+) -> Result<Vec<nanika_protocol::ConversationPromptPart>, String> {
+    if paths.len() > 16 {
+        return Err("Attach up to 16 files at a time.".into());
+    }
+    paths
+        .into_iter()
+        .enumerate()
+        .map(|(index, path)| {
+            if !path.is_absolute() {
+                return Err("Attachment paths must be absolute.".into());
+            }
+            let metadata = std::fs::metadata(&path)
+                .map_err(|_| "Only accessible local files can be attached.")?;
+            if !metadata.is_file() {
+                return Err("Only files can be attached.".into());
+            }
+            let name = path
+                .file_name()
+                .and_then(|value| value.to_str())
+                .ok_or("Invalid attachment name.")?
+                .to_owned();
+            let image = path
+                .extension()
+                .and_then(|value| value.to_str())
+                .is_some_and(|extension| {
+                    matches!(
+                        extension.to_ascii_lowercase().as_str(),
+                        "png" | "jpg" | "jpeg" | "gif" | "webp"
+                    )
+                });
+            let path = path.to_str().ok_or("Invalid attachment path.")?.to_owned();
+            let part = nanika_protocol::ConversationPromptPart::File {
+                id: format!("file-{index}"),
+                name,
+                path,
+                size: metadata.len(),
+                image
+            };
+            part.validate()?;
+            Ok(part)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "../tests/commands.rs"]
+mod tests;

@@ -142,15 +142,19 @@ pub(crate) fn resolve_request(
             };
             (root.clone(), relative)
         }
-        ("payload", [file]) if nanika_protocol::is_valid_resource_path(file) => {
-            (payload_root.join(extension_id), (*file).to_owned())
-        }
+        ("payload", [file]) if nanika_protocol::is_valid_resource_path(file) => (
+            payload_root.join(extension_id).join("payloads"),
+            (*file).to_owned()
+        ),
         ("cache", [key, file])
             if nanika_protocol::IconReference::new(*key).is_ok()
                 && matches!(*file, "32.png" | "64.png" | "128.png" | "512.png") =>
         {
             (
-                cache_root.join("icons").join(extension_id),
+                cache_root
+                    .join("extensions")
+                    .join(extension_id)
+                    .join("icons"),
                 format!("{key}/{file}")
             )
         }

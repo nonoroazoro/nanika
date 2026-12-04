@@ -1,14 +1,22 @@
 <script lang="ts">
+import { styleMotion } from "../components/motion/style";
 import DismissButton from "../components/ui/DismissButton.svelte";
 import { localization } from "../localization/state.svelte";
 import { settingsErrorText } from "./error-presentation";
 import type { SettingsError } from "./SettingsError";
+
+const toastMotion = styleMotion({
+    properties: ["opacity", "transform"],
+    enterFrom: { opacity: "0", transform: "translateY(-6px) scale(0.98)" },
+    duration: "--motion-enter"
+});
+
 const { message, onDismiss }: { message: SettingsError | null; onDismiss: () => void; } = $props();
 </script>
 
 <div class="toast-region" aria-live="polite" aria-atomic="true">
     {#if message}
-        <div class="toast">
+        <div class="toast" {@attach toastMotion}>
             <span>{settingsErrorText(message, localization.locale, value => localization.text(value))}</span>
             <DismissButton label={localization.text({ message: "notification-dismiss" })} onclick={onDismiss} />
         </div>

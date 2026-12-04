@@ -15,6 +15,16 @@ pub(super) fn write(output: &Path, config: &Config) {
     _sample(&navigation, config, &mut samples);
     navigation.current = Some(None);
     _sample(&navigation, config, &mut samples);
+    for sequence in [Some(std::num::NonZeroU32::new(1).unwrap()), None] {
+        navigation.conversation_input = Some(crate::ConversationInputSnapshot {
+            route_id: 1,
+            binding: "conversation-binding".into(),
+            next_submission: sequence,
+            consumed_permissions: vec!["permission-1".into()]
+        });
+        _sample(&navigation, config, &mut samples);
+    }
+    navigation.conversation_input = None;
     navigation.current = Some(Some(crate::ExtensionViewSnapshot {
         resource_scope: Some(nanika_host::ExtensionResourceScope {
             extension_id: "test.extension".into(),

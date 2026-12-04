@@ -24,9 +24,12 @@ export const brandMotion: Attachment<HTMLElement> = element =>
     let open = menu.getAttribute("data-state") === "open";
     const transition = (initial: boolean): void =>
     {
-        const ease = getComputedStyle(element).getPropertyValue("--motion-menu-expand-ease").trim();
+        const ease = getComputedStyle(element)
+            .getPropertyValue(open ? "--motion-menu-expand-ease" : "--motion-menu-exit-ease")
+            .trim();
         const token = open ? "--motion-brand-enter" : "--motion-menu-exit";
-        glyphs.forEach((glyph, index) =>
+        const lastIndex = Math.max(1, glyphs.length - 1);
+        const specs = glyphs.map((glyph, index) =>
         {
             let fromShape = glyph.shape.running ? glyph.shape.read(["transform"]) : glyph.restShape;
             let fromFade = glyph.fade.running ? glyph.fade.read(["opacity"]) : glyph.restFade;
@@ -41,14 +44,18 @@ export const brandMotion: Attachment<HTMLElement> = element =>
             // A partly revealed letter reverses immediately instead of waiting for its stagger again.
             const partial = alpha > 0 && alpha < 1;
             const rank = open ? index : glyphs.length - 1 - index;
-            const start = partial ? 0 : 0.6 * rank / Math.max(1, glyphs.length - 1);
+            const start = partial ? 0 : 0.6 * rank / lastIndex;
+            return { glyph, fromShape, fromFade, start };
+        });
+        for (const { glyph, fromShape, fromFade, start } of specs)
+        {
             glyph.shape.keyframes(
                 "transform",
                 _frames(fromShape.transform, glyph.restShape.transform, start, ease),
                 token
             );
             glyph.fade.keyframes("opacity", _frames(fromFade.opacity, glyph.restFade.opacity, start, ease), token);
-        });
+        }
     };
     if (open)
     {

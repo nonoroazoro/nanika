@@ -10,7 +10,7 @@ const { name, iconUrl }: { name: string; iconUrl: string; } = $props();
 </div>
 
 <style>
-.extension-menu-identity { display: flex; align-items: center; flex: none; height: var(--menu-footer-height); padding-inline-start: calc(var(--menu-anchor-inset) - 1px); padding-inline-end: var(--space-3); color: var(--text-secondary); cursor: default; user-select: none; }
+.extension-menu-identity { display: flex; align-items: center; flex: none; height: var(--menu-footer-height); overflow: hidden; padding-inline-start: calc(var(--menu-anchor-inset) - 1px); padding-inline-end: var(--space-3); color: var(--text-secondary); cursor: default; -webkit-user-select: none; user-select: none; }
 .icon { --icon-size: 20px; display: flex; justify-content: center; width: var(--menu-anchor-width); flex: none; }
 .name { min-width: 0; margin-inline-start: var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-meta); }
 </style>

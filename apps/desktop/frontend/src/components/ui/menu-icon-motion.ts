@@ -39,10 +39,14 @@ export const menuIconMotion: Attachment<HTMLElement> = element =>
             button.removeAttribute("data-hovered");
         }
     };
+    const focusin = (): void =>
+    {
+        button.removeAttribute("data-hovered");
+    };
     const observer = new MutationObserver(() =>
     {
         const next = button.getAttribute("aria-expanded") === "true";
-        if (open && !next)
+        if (next !== open)
         {
             button.removeAttribute("data-hovered");
         }
@@ -51,6 +55,7 @@ export const menuIconMotion: Attachment<HTMLElement> = element =>
     observer.observe(button, { attributes: true, attributeFilter: ["aria-expanded"] });
     button.addEventListener("pointermove", move);
     button.addEventListener("pointerleave", leave);
+    button.addEventListener("focusin", focusin);
     const unsubscribe = uiActivity.subscribe(activity =>
     {
         if (!activity.visible || !activity.focused)
@@ -67,6 +72,7 @@ export const menuIconMotion: Attachment<HTMLElement> = element =>
         observer.disconnect();
         button.removeEventListener("pointermove", move);
         button.removeEventListener("pointerleave", leave);
+        button.removeEventListener("focusin", focusin);
         button.removeAttribute("data-hovered");
     };
 };

@@ -245,3 +245,43 @@ error-operation-localization-scope-invalid = 翻译请求无效，请重新打�
 error-operation-localization-resources-unavailable = 扩展没有可用的翻译，请检查扩展包后重试。
 error-operation-localization-package-changed = 翻译属于其他扩展包，请重新打开扩展后重试。
 error-operation-localization-instance-retired = 这些翻译所属的扩展实例已结束，请重新打开扩展后重试。
+conversation-edit-title = 重命名对话
+conversation-empty-title = 开始对话
+conversation-empty-description = 提出问题，或处理所选文件夹中的工作。
+conversation-role-user = 你
+conversation-role-assistant = 助手
+conversation-role-tool = 工具
+conversation-role-system = 系统
+conversation-newline = 换行
+
+conversation-latest = 回到最新消息
+
+quit-work-title = 任务仍在运行，是否退出？
+quit-work-description = 已接受的任务仍在运行。保持 Nanika 开启可让任务继续，或停止任务并退出。已完成的修改不会撤销。
+quit-work-stop = 停止任务并退出
+quit-work-keep = 继续运行
+
+conversation-working-label = 处理中
+
+conversation-technical-details = 错误详情
+conversation-copy-diagnostic = 复制诊断信息
+conversation-diagnostic-copied = 已复制
+
+conversation-navigation = 本次对话的提问
+conversation-filter-questions = 查找
+conversation-no-questions = 没有匹配的提问
+
+
+conversation-image-unavailable = 图片无法显示
+conversation-code-copy = 复制
+conversation-code-copied = 已复制
+conversation-code-copy-failed = 无法复制代码。
+conversation-link-open-failed = 无法打开链接。
+
+conversation-activity = 执行记录
+conversation-worked-for = 用时 { $seconds } 秒
+
+composer-attach-files = 添加附件
+
+conversation-newer-questions = 较新的提问
+conversation-older-questions = 较早的提问

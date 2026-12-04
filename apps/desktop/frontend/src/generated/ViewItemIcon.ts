@@ -4,4 +4,6 @@ import type { IconReference } from "./IconReference";
 /**
  * Semantic artwork or an opaque icon in the owning extension's cache.
  */
-export type ViewItemIcon = "text" | "files" | "image" | { "native": IconReference; };
+export type ViewItemIcon = "chat" | "terminal" | "back" | "next" | "text" | "files" | "image" | {
+    "package": { path: string; };
+} | { "native": IconReference; };

@@ -10,6 +10,7 @@ use crate::{
 };
 
 pub(crate) struct DesktopState {
+    _shell: std::sync::OnceLock<tauri::AppHandle>,
     _localization_reads: Arc<AtomicUsize>,
     _language_refresh: Mutex<Option<crate::language_refresh::LanguageRefresh>>,
     _launcher_refresh: Mutex<Option<crate::launcher_refresh::LauncherRefresh>>,
@@ -18,6 +19,7 @@ pub(crate) struct DesktopState {
     settings_operation_lock: Mutex<()>,
     settings_applications: Arc<Mutex<crate::SettingsApplications>>,
     stopping: AtomicBool,
+    _quit_approved: AtomicBool,
     operations: RwLock<()>,
     initializer: Mutex<Option<JoinHandle<()>>>,
     instance_bridge: Mutex<Option<JoinHandle<()>>>,
@@ -32,6 +34,139 @@ pub(crate) struct DesktopState {
 }
 
 impl DesktopState {
+    /// The current live extension requests a preset; the shell owns actual native geometry.
+    pub(crate) fn preferred_window_size(&self) -> nanika_host::PreferredWindowSize {
+        let state = self
+            .shared
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        state
+            .session
+            .as_ref()
+            .map(|session| {
+                let extensions = state
+                    .runtime
+                    .as_ref()
+                    .map(|runtime| runtime.extension_info())
+                    .unwrap_or_default();
+                session.navigation.preferred_window_size(&extensions)
+            })
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn verify_composer_file_pick(
+        &self,
+        request: &crate::PickComposerFilesRequest
+    ) -> Result<(), OperationError> {
+        let _operation = self
+            .begin_operation()
+            .map_err(|detail| OperationError::with_detail(Code::ApplicationShuttingDown, detail))?;
+        let state = self
+            .shared
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let session = state
+            .session
+            .as_ref()
+            .ok_or_else(|| OperationError::new(Code::SessionUnavailable))?;
+        session.authorize(request.session_id)?;
+        session
+            .navigation
+            .authorize_conversation_route(request.route_id, &request.binding)
+    }
+
+    pub(crate) fn authorize_composer_files(
+        &self,
+        request: &crate::PickComposerFilesRequest,
+        parts: &[nanika_protocol::ConversationPromptPart]
+    ) -> Result<(), OperationError> {
+        let _operation = self
+            .begin_operation()
+            .map_err(|detail| OperationError::with_detail(Code::ApplicationShuttingDown, detail))?;
+        let mut state = self
+            .shared
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let session = state
+            .session
+            .as_mut()
+            .ok_or_else(|| OperationError::new(Code::SessionUnavailable))?;
+        session.authorize(request.session_id)?;
+        session
+            .navigation
+            .authorize_attachments(request.route_id, &request.binding, parts)
+    }
+
+    pub(crate) fn handle_composer_drop(&self, paths: Vec<std::path::PathBuf>, x: f64, y: f64) {
+        let target = {
+            let Ok(_operation) = self.begin_operation() else {
+                return;
+            };
+            let state = self
+                .shared
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let Some(session) = state.session.as_ref() else {
+                return;
+            };
+            let Some((route_id, binding)) = session.navigation.current_conversation_target() else {
+                return;
+            };
+            (session.id, route_id, binding)
+        };
+        let validated = crate::commands::validate_composer_files(paths);
+        let Ok(_operation) = self.begin_operation() else {
+            return;
+        };
+        let (channel, event) = {
+            let mut state = self
+                .shared
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let Some(session) = state
+                .session
+                .as_mut()
+                .filter(|session| session.id == target.0)
+            else {
+                return;
+            };
+            if session
+                .navigation
+                .authorize_conversation_route(target.1, &target.2)
+                .is_err()
+            {
+                return;
+            }
+            let event = match validated {
+                Ok(files) => {
+                    if session
+                        .navigation
+                        .authorize_attachments(target.1, &target.2, &files)
+                        .is_err()
+                    {
+                        return;
+                    }
+                    crate::ComposerDropEvent::Files {
+                        route_id: target.1,
+                        binding: target.2,
+                        x,
+                        y,
+                        files
+                    }
+                }
+                Err(message) => crate::ComposerDropEvent::Error {
+                    route_id: target.1,
+                    binding: target.2,
+                    x,
+                    y,
+                    message
+                }
+            };
+            (session.composer_drops.clone(), event)
+        };
+        let _ = channel.send(event);
+    }
+
     pub(crate) fn menu_actions(
         &self,
         request: &crate::ContextMenuRequest
@@ -114,6 +249,138 @@ impl DesktopState {
         runtime.configuration_menu(&extension_id, request.instance_id)
     }
 
+    pub(crate) fn pick_view_directory(
+        &self,
+        request: &crate::ConfigurationMenuRequest,
+        key: String,
+        pick: impl FnOnce() -> Result<Option<String>, OperationError>,
+        progress: impl Fn(crate::SettingsApplicationUpdate) + Send + Sync + 'static
+    ) -> Result<(), crate::SettingsOperationError> {
+        {
+            let _operation = self
+                .begin_operation()
+                .map_err(|detail| OperationError::with_detail(Code::RuntimeUnavailable, detail))?;
+            let operation_lock = {
+                let state = self
+                    .shared
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                let session = state
+                    .session
+                    .as_ref()
+                    .ok_or_else(|| OperationError::new(Code::SessionUnavailable))?;
+                session.directory_configuration_route(request, &key)?;
+                Arc::clone(&session.view_operation_lock)
+            };
+            let _view_operation = operation_lock
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            {
+                let state = self
+                    .shared
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                let session = state
+                    .session
+                    .as_ref()
+                    .ok_or_else(|| OperationError::new(Code::SessionUnavailable))?;
+                session.directory_configuration_route(request, &key)?;
+            }
+            let (runtime, extension_id) = self._configuration_menu_authority(request)?;
+            let configuration = runtime
+                .extension_configurations()
+                .into_iter()
+                .find(|configuration| configuration.extension_id == extension_id)
+                .ok_or_else(|| OperationError::new(Code::DirectorySettingUnavailable))?;
+            configuration
+                .contribution
+                .properties
+                .get(&key)
+                .map(|property| &property.schema)
+                .filter(|schema| schema.is_directory_list() && schema.max_items == Some(1))
+                .ok_or_else(|| OperationError::new(Code::DirectorySettingUnavailable))?;
+        }
+        let Some(path) = pick()? else { return Ok(()) };
+        let value = serde_json::json!([path]);
+        let _operation = self
+            .begin_operation()
+            .map_err(|detail| OperationError::with_detail(Code::RuntimeUnavailable, detail))?;
+        let operation_lock = {
+            let state = self
+                .shared
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let session = state
+                .session
+                .as_ref()
+                .ok_or_else(|| OperationError::new(Code::SessionUnavailable))?;
+            session.directory_configuration_route(request, &key)?;
+            Arc::clone(&session.view_operation_lock)
+        };
+        // A picker can outlive its WebView or an extension replacement.
+        let _view_operation = operation_lock
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let (runtime, extension_id) = self._configuration_menu_authority(request)?;
+        let configuration = runtime
+            .extension_configurations()
+            .into_iter()
+            .find(|configuration| configuration.extension_id == extension_id)
+            .ok_or_else(|| OperationError::new(Code::DirectorySettingUnavailable))?;
+        let schema = configuration
+            .contribution
+            .properties
+            .get(&key)
+            .map(|property| &property.schema)
+            .filter(|schema| schema.is_directory_list() && schema.max_items == Some(1))
+            .ok_or_else(|| OperationError::new(Code::DirectorySettingUnavailable))?;
+        schema
+            .validate_value(&value)
+            .map_err(|detail| OperationError::with_detail(Code::DirectoryPathInvalid, detail))?;
+        let (update, receipt) = {
+            let _settings = self
+                .settings_operation_lock
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let state = self
+                .shared
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let session = state
+                .session
+                .as_ref()
+                .ok_or_else(|| OperationError::new(Code::SessionUnavailable))?;
+            session.directory_configuration_route(request, &key)?;
+            drop(state);
+            let id = self.next_settings_request.fetch_add(1, Ordering::Relaxed);
+            let update = crate::SettingsApplicationUpdate {
+                request_id: id,
+                extension_id: extension_id.clone(),
+                resource_scope: runtime.localization_scope(&extension_id),
+                key: key.clone(),
+                result: crate::SettingsSaveResult::Running { progress: None }
+            };
+            let pending = update.clone();
+            let receipt = runtime.save_instance_configuration(
+                &extension_id,
+                request.instance_id,
+                configuration.revision,
+                key,
+                value,
+                Arc::new(move |value| {
+                    let mut update = pending.clone();
+                    update.result = crate::SettingsSaveResult::Running {
+                        progress: Some(value)
+                    };
+                    progress(update);
+                })
+            )?;
+            self.publish_settings_application(update.clone());
+            (update, receipt)
+        };
+        self.complete_settings_save(update, receipt)
+    }
+
     pub(crate) fn invoke_configuration_menu(
         &self,
         request: &crate::ConfigurationMenuRequest,
@@ -125,6 +392,9 @@ impl DesktopState {
             .map_err(|detail| OperationError::with_detail(Code::RuntimeUnavailable, detail))?;
         let (runtime, extension_id) = self._configuration_menu_authority(request)?;
         match operation {
+            crate::ConfigurationMenuOperation::PickDirectory { .. } => {
+                Err(OperationError::new(Code::ActionUnavailable).into())
+            }
             crate::ConfigurationMenuOperation::Action { id, confirmed } => runtime
                 .invoke_configuration_menu_action(
                     &extension_id,
@@ -270,6 +540,7 @@ impl DesktopState {
             })
             .map_err(|error| error.to_string())?;
         Ok(Self {
+            _shell: std::sync::OnceLock::new(),
             _localization_reads: Arc::new(AtomicUsize::new(0)),
             _language_refresh: Mutex::new(None),
             _launcher_refresh: Mutex::new(Some(launcher_refresh)),
@@ -278,6 +549,7 @@ impl DesktopState {
             settings_operation_lock: Mutex::new(()),
             settings_applications,
             stopping: AtomicBool::new(false),
+            _quit_approved: AtomicBool::new(false),
             operations: RwLock::new(()),
             initializer: Mutex::new(None),
             instance_bridge: Mutex::new(None),
@@ -290,6 +562,12 @@ impl DesktopState {
             diagnostics: Mutex::new(Some(diagnostics)),
             hotkey_timing: Mutex::new(nanika_platform::HotkeyTimingObserver::install())
         })
+    }
+
+    pub(crate) fn attach_shell(&self, app: tauri::AppHandle) {
+        self._shell
+            .set(app)
+            .expect("desktop shell is attached once");
     }
 
     pub(crate) fn set_language_refresh(&self, refresh: crate::language_refresh::LanguageRefresh) {
@@ -311,7 +589,7 @@ impl DesktopState {
     }
 
     pub(crate) fn launcher_opened(&self) {
-        if self.stopping.load(Ordering::Acquire) {
+        if self.stopping.load(Ordering::Acquire) || self._quit_approved.load(Ordering::Acquire) {
             return;
         }
         if let Some(refresh) = self
@@ -326,7 +604,8 @@ impl DesktopState {
 
     pub(crate) fn open_session(
         &self,
-        updates: tauri::ipc::Channel<RootSearchSnapshot>
+        updates: tauri::ipc::Channel<RootSearchSnapshot>,
+        composer_drops: tauri::ipc::Channel<crate::ComposerDropEvent>
     ) -> Result<ApplicationSnapshot, OperationError> {
         let _operation = self
             .begin_operation()
@@ -336,7 +615,7 @@ impl DesktopState {
             .shared
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let mut session = SearchSession::new(id, updates);
+        let mut session = SearchSession::new(id, updates, composer_drops);
         if let Some(runtime) = &state.runtime {
             session.generation = runtime
                 .begin_query("")
@@ -543,7 +822,7 @@ impl DesktopState {
     pub(crate) fn read_text(
         &self,
         request: crate::ReadTextRequest
-    ) -> Result<nanika_protocol::TextChunk, nanika_host::OperationError> {
+    ) -> Result<nanika_protocol::SourceChunk, nanika_host::OperationError> {
         use nanika_host::{OperationError, OperationErrorCode as Code};
         let _operation = self
             .begin_operation()
@@ -670,6 +949,7 @@ impl DesktopState {
                 .navigation
                 .authorize_input(&request, menu_revision)?
                 .clone();
+            session.navigation.admit_input(&request)?;
             session
                 .navigation
                 .begin()
@@ -717,14 +997,10 @@ impl DesktopState {
                     .navigation
                     .authorize_view(route.route_id, route.revision)
                     .map_err(|detail| OperationError::with_detail(Code::ViewChanged, detail))?;
-                let current = session
-                    .navigation
-                    .stack
-                    .last_mut()
-                    .ok_or_else(|| OperationError::new(Code::ViewChanged))?;
                 runtime.with_extension_instance(&route.extension_id, route.instance_id, || {
-                    current.view = Arc::new(view);
-                    current.revision = completion.revision;
+                    session
+                        .navigation
+                        .replace_view(route.route_id, completion.revision, view);
                 });
             }
             self._apply_navigation(
@@ -779,11 +1055,12 @@ impl DesktopState {
         effect: nanika_protocol::NavigationEffect,
         already_closed: bool
     ) -> Result<(), OperationError> {
+        let dismiss = matches!(effect, nanika_protocol::NavigationEffect::Dismiss);
         let (extension_id, instance_id) = origin;
         if runtime.instance_id(extension_id) != Some(instance_id) {
             return Ok(());
         }
-        let routes = {
+        let (routes, restore_parent) = {
             let state = self
                 .shared
                 .lock()
@@ -794,14 +1071,50 @@ impl DesktopState {
                 .filter(|session| session.id == session_id);
             if let Some(session) = session {
                 match &effect {
-                    nanika_protocol::NavigationEffect::Pop if !already_closed => session
-                        .navigation
-                        .stack
-                        .last()
-                        .cloned()
-                        .into_iter()
-                        .collect(),
-                    _ => Vec::new()
+                    nanika_protocol::NavigationEffect::Pop => (
+                        if already_closed {
+                            Vec::new()
+                        } else {
+                            session
+                                .navigation
+                                .stack
+                                .last()
+                                .cloned()
+                                .into_iter()
+                                .collect()
+                        },
+                        true
+                    ),
+                    nanika_protocol::NavigationEffect::Promote { view_id } => {
+                        if let Some(target) = session.navigation.stack.iter().find(|route| {
+                            route.extension_id == extension_id
+                                && route.instance_id == instance_id
+                                && route.generation == generation
+                                && route.view_id == *view_id
+                        }) {
+                            let top_changed = session
+                                .navigation
+                                .stack
+                                .last()
+                                .is_some_and(|top| top.route_id != target.route_id);
+                            let closing = session
+                                .navigation
+                                .stack
+                                .iter()
+                                .rev()
+                                .filter(|route| {
+                                    route.extension_id == extension_id
+                                        && route.instance_id == instance_id
+                                        && route.route_id != target.route_id
+                                })
+                                .cloned()
+                                .collect();
+                            (closing, top_changed)
+                        } else {
+                            (Vec::new(), false)
+                        }
+                    }
+                    _ => (Vec::new(), false)
                 }
             } else {
                 drop(state);
@@ -822,15 +1135,34 @@ impl DesktopState {
                 return Ok(());
             }
         };
+        let mut closed_route_ids = Vec::new();
         for route in routes {
-            close_runtime_view(
+            if let Err(error) = close_runtime_view(
                 runtime,
                 &route.extension_id,
                 route.instance_id,
                 route.generation,
                 &route.view_id,
                 route.revision
-            )?;
+            ) {
+                if !closed_route_ids.is_empty() {
+                    let mut state = self
+                        .shared
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner());
+                    if let Some(session) = state
+                        .session
+                        .as_mut()
+                        .filter(|session| session.id == session_id)
+                    {
+                        session.navigation.retain_live_routes(|route| {
+                            !closed_route_ids.contains(&route.route_id)
+                        });
+                    }
+                }
+                return Err(error);
+            }
+            closed_route_ids.push(route.route_id);
         }
         let mut state = self
             .shared
@@ -855,23 +1187,43 @@ impl DesktopState {
             .session
             .as_ref()
             .is_none_or(|session| session.id != session_id);
-        let info = runtime
+        let Some(info) = runtime
             .extension_info()
             .into_iter()
             .find(|info| info.id == extension_id)
-            .ok_or_else(|| OperationError::new(Code::ExtensionUnavailable))?;
+        else {
+            if !closed_route_ids.is_empty()
+                && let Some(session) = state
+                    .session
+                    .as_mut()
+                    .filter(|session| session.id == session_id)
+            {
+                session
+                    .navigation
+                    .retain_live_routes(|route| !closed_route_ids.contains(&route.route_id));
+            }
+            return Err(OperationError::new(Code::ExtensionUnavailable));
+        };
+        let mut applied = false;
         let result = if let Some(session) = state
             .session
             .as_mut()
             .filter(|session| session.id == session_id)
         {
-            runtime
+            let outcome = runtime
                 .with_extension_instance(extension_id, instance_id, || {
+                    applied = true;
                     session
                         .navigation
                         .apply(&info, instance_id, generation, effect)
                 })
-                .unwrap_or(Ok(()))
+                .unwrap_or(Ok(()));
+            if outcome.is_err() && !closed_route_ids.is_empty() {
+                session
+                    .navigation
+                    .retain_live_routes(|route| !closed_route_ids.contains(&route.route_id));
+            }
+            outcome
         } else {
             Ok(())
         };
@@ -898,7 +1250,63 @@ impl DesktopState {
                 cleanup: Box::new(cleanup)
             })?;
         }
-        result
+        result?;
+        if dismiss && applied {
+            // Native handoff must not wait for a hidden WebView to consume a snapshot.
+            if let Some(app) = self._shell.get() {
+                crate::window::request_launcher_visibility(
+                    app,
+                    crate::LauncherVisibilityAction::Dismiss
+                )
+                .map_err(|detail| OperationError::with_detail(Code::WindowCloseFailed, detail))?;
+            }
+        }
+        if restore_parent {
+            // Covered routes may have revoked text and stale controls. Renew the
+            // exposed parent through its owner before completing navigation.
+            let parent = {
+                let state = self
+                    .shared
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                state
+                    .session
+                    .as_ref()
+                    .filter(|session| session.id == session_id)
+                    .and_then(|session| {
+                        let route = session.navigation.stack.last()?;
+                        let revocation_seq = session.navigation.text_revocation_seq(route.route_id);
+                        Some((route.clone(), revocation_seq))
+                    })
+            };
+            if let Some((parent, revocation_seq)) = parent {
+                let refreshed = crate::view_invalidation_delivery::refresh_route(
+                    &self.shared,
+                    runtime,
+                    &parent
+                );
+                let mut state = self
+                    .shared
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                runtime.with_extension_instance(&parent.extension_id, parent.instance_id, || {
+                    match refreshed {
+                        Ok(completion) => crate::view_invalidation_delivery::apply_completion(
+                            &mut state,
+                            session_id,
+                            &parent,
+                            completion.revision,
+                            completion.view,
+                            revocation_seq
+                        ),
+                        Err(error) => crate::view_invalidation_delivery::apply_failure(
+                            &mut state, session_id, &parent, error
+                        )
+                    }
+                });
+            }
+        }
+        Ok(())
     }
 
     fn finish_navigation(
@@ -1008,11 +1416,18 @@ impl DesktopState {
     }
 
     pub(crate) fn begin_operation(&self) -> Result<RwLockReadGuard<'_, ()>, String> {
-        let guard = self
-            .operations
-            .read()
-            .unwrap_or_else(|error| error.into_inner());
-        if self.stopping.load(Ordering::Acquire) {
+        // Some callers run on the UI executor. Never block them behind a native
+        // quit dialog or process cleanup that itself needs the event loop to run.
+        let guard = match self.operations.try_read() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                return Err(
+                    "A lifecycle operation is in progress. Try again after it finishes.".into()
+                );
+            }
+        };
+        if self.stopping.load(Ordering::Acquire) || self._quit_approved.load(Ordering::Acquire) {
             return Err("Nanika is shutting down.".to_owned());
         }
         Ok(guard)
@@ -1195,12 +1610,17 @@ impl DesktopState {
         extension_id: &str,
         enabled: bool
     ) -> Result<(), nanika_host::LifecycleFailure> {
-        let _operation = self.begin_operation().map_err(|detail| {
-            nanika_host::LifecycleFailure::from(nanika_host::OperationError::with_detail(
-                nanika_host::OperationErrorCode::RuntimeUnavailable,
-                detail
-            ))
-        })?;
+        // Drain admitted view submissions before inspecting instance work, and keep
+        // admission closed until retirement settles. Protocol readers remain independent.
+        let _operation = self
+            .operations
+            .write()
+            .unwrap_or_else(|error| error.into_inner());
+        if self.stopping.load(Ordering::Acquire) || self._quit_approved.load(Ordering::Acquire) {
+            return Err(nanika_host::LifecycleFailure::new(
+                Code::ApplicationShuttingDown
+            ));
+        }
         if !nanika_foundation::is_valid_extension_id(extension_id) {
             return Err(nanika_host::LifecycleFailure::new(
                 nanika_host::OperationErrorCode::ExtensionUnavailable
@@ -1329,6 +1749,27 @@ impl DesktopState {
             return Err(error.to_string());
         }
         Ok(())
+    }
+
+    /// Drain admitted shell operations before inspecting work. Holding the admission
+    /// barrier across confirmation keeps new submissions from racing the decision;
+    /// extension protocol readers and accepted native work remain independent.
+    pub(crate) fn prepare_quit(&self, confirm: impl FnOnce() -> bool) -> bool {
+        _prepare_quit(
+            &self.operations,
+            &self._quit_approved,
+            || self.has_background_work(),
+            confirm
+        )
+    }
+
+    pub(crate) fn has_background_work(&self) -> bool {
+        self.shared
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .runtime
+            .as_ref()
+            .is_some_and(|runtime| runtime.has_background_work())
     }
 
     pub(crate) fn shutdown(&self) {
@@ -1505,3 +1946,23 @@ fn retire_views(runtime: Option<Arc<nanika_host::RuntimeService>>, session: Opti
         }
     });
 }
+
+fn _prepare_quit(
+    operations: &RwLock<()>,
+    approved: &AtomicBool,
+    has_work: impl FnOnce() -> bool,
+    confirm: impl FnOnce() -> bool
+) -> bool {
+    let _operations = operations
+        .write()
+        .unwrap_or_else(|error| error.into_inner());
+    if has_work() && !confirm() {
+        return false;
+    }
+    approved.store(true, Ordering::Release);
+    true
+}
+
+#[cfg(test)]
+#[path = "../tests/DesktopState.rs"]
+mod tests;

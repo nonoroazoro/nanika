@@ -15,11 +15,13 @@ import type { ViewMetadataValue } from "../generated/ViewMetadataValue";
 export class TextPresentation
 {
     readonly resources: ResourceSet | undefined;
+    private readonly _platform: TargetPlatform;
     private readonly _values = new Map<string, Record<SupportedLocale, string>>();
 
     constructor(resources: ResourceSet | undefined, platform: TargetPlatform, fields: readonly PresentationField[])
     {
         this.resources = resources;
+        this._platform = platform;
         for (const { value, maximum, allowEmpty = false } of fields)
         {
             const values = { en: "", "zh-Hans": "" };
@@ -46,6 +48,15 @@ export class TextPresentation
             }
             this._values.set(JSON.stringify(value), values);
         }
+    }
+
+    /**
+     * Prepare independently delivered bounded content with the same package authority.
+     * @param fields Fields carried by a source-read response
+     */
+    extend(fields: readonly PresentationField[]): TextPresentation
+    {
+        return new TextPresentation(this.resources, this._platform, fields);
     }
 
     /**

@@ -10,11 +10,9 @@ export const localeMatching: Readonly<
         }
     >
 > = {
-    "en": { "script": "Latn", "region": "US", "scripts": { "Shaw": "GB" }, "regions": {} },
+    "en": { "region": "US", "regions": {}, "script": "Latn", "scripts": { "Shaw": "GB" } },
     "zh": {
-        "script": "Hans",
         "region": "CN",
-        "scripts": { "Bopo": "TW", "Hanb": "TW", "Hant": "TW" },
         "regions": {
             "AU": "Hant",
             "BN": "Hant",
@@ -31,6 +29,8 @@ export const localeMatching: Readonly<
             "TW": "Hant",
             "US": "Hant",
             "VN": "Hant"
-        }
+        },
+        "script": "Hans",
+        "scripts": { "Bopo": "TW", "Hanb": "TW", "Hant": "TW" }
     }
 };

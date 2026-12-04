@@ -5,6 +5,7 @@ import TextPreview from "./TextPreview.svelte";
 import type { DetailView } from "../../generated/DetailView";
 import CachedFileIcon from "./CachedFileIcon.svelte";
 import FileCollectionPreview from "./FileCollectionPreview.svelte";
+import CopyButton from "../ui/CopyButton.svelte";
 import type { TextDocument } from "../../generated/TextDocument";
 import type { TextRead } from "../../generated/TextRead";
 import type { TextChunk } from "../../generated/TextChunk";
@@ -47,6 +48,21 @@ function resolveImageSource(): string | null
 const title = $derived(detail.title === null ? null : presentation.text(detail.title, localization.locale));
 
 const imageSource = $derived(resolveImageSource());
+let imageElement = $state<HTMLImageElement>();
+let loadedImage = $state<string | null>(null);
+let failedImage = $state<string | null>(null);
+let syncedImage = $state<string | null>(null);
+
+$effect(() =>
+{
+    const src = imageSource;
+    if (src && imageElement?.getAttribute("src") === src && imageElement.complete && imageElement.naturalWidth > 0)
+    {
+        loadedImage = src;
+        syncedImage = src;
+    }
+});
+
 const previewFiles = $derived(
     detail.content.kind === "files" ? detail.content.files.slice(0, COLLECTION_PREVIEW_LIMIT) : []
 );
@@ -62,11 +78,30 @@ const previewKey = $derived(
     {#if title && detail.content.kind !== "text"}<h2>{title}</h2>{/if}
     {#if detail.content.kind === "image" && imageSource}
         <div class="image-preview">
-            <img
-                src={imageSource}
-                alt={presentation.text(detail.content.alternative_text, localization.locale)}
-                decoding="async"
-            />
+            {#if failedImage === imageSource}
+                <span class="image-fallback">{localization.text({ message: "conversation-image-unavailable" })}</span>
+            {:else}
+                <img
+                    bind:this={imageElement}
+                    class:loaded={loadedImage === imageSource}
+                    class:synced={syncedImage === imageSource}
+                    src={imageSource}
+                    alt={presentation.text(detail.content.alternative_text, localization.locale)}
+                    decoding="async"
+                    onload={event =>
+                    {
+                        const img = event.currentTarget;
+                        if (img instanceof HTMLImageElement && img.getAttribute("src") === imageSource)
+                        {
+                            loadedImage = imageSource;
+                        }
+                    }}
+                    onerror={() =>
+                    {
+                        failedImage = imageSource;
+                    }}
+                />
+            {/if}
         </div>
     {:else if detail.content.kind === "text"}
         <TextPreview
@@ -146,9 +181,15 @@ const previewKey = $derived(
                 </div>
             {/if}
             {#each detail.metadata as entry, index (index)}
+                {@const value = presentation.text(entry.value, localization.locale)}
                 <div>
                     <dt>{presentation.text(entry.title, localization.locale)}</dt>
-                    <dd>{presentation.text(entry.value, localization.locale)}</dd>
+                    <dd>
+                        <span>{value}</span>
+                        {#if entry.copyable}
+                            <CopyButton read={() => Promise.resolve(value)} revision={value} />
+                        {/if}
+                    </dd>
                 </div>
             {/each}
         </dl>
@@ -160,9 +201,16 @@ article { min-width: 0; padding: var(--space-5); }
 article.image-detail { display: flex; flex-direction: column; height: 100%; }
 .image-detail > h2, .image-detail > dl { flex: 0 0 auto; }
 article > :last-child { margin-bottom: 0; }
-h2 { margin: 0 0 var(--space-3); font-size: var(--font-meta); font-weight: 600; overflow-wrap: anywhere; }
-.image-preview { position: relative; flex: 1 1 auto; width: 100%; min-height: 12rem; max-height: 55vh; overflow: hidden; border-radius: var(--radius-row); background: var(--surface-raised); }
-.image-preview img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: scale-down; }
+h2 { margin: 0 0 var(--space-3); font-size: var(--font-row); font-weight: 600; overflow-wrap: anywhere; }
+.image-preview { position: relative; display: grid; place-items: center; flex: 1 0 auto; width: 100%; min-height: 12rem; max-height: 55vh; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: var(--radius-row); background: var(--surface-raised); }
+.image-preview img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: scale-down; opacity: 0; transition: opacity var(--motion-enter) var(--motion-ease); }
+.image-preview img.loaded { opacity: 1; }
+.image-preview img.synced { transition: none; }
+.image-fallback { padding: var(--space-4); color: var(--text-secondary); font-size: var(--font-meta); text-align: center; }
+:global(:root[data-ui-active="false"]) .image-preview img { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .image-preview img { transition: none; }
+}
 .files { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .files li { display: grid; grid-template-columns: 2rem minmax(0, 1fr); align-items: center; gap: var(--space-3); min-height: var(--row-height); padding: var(--space-2) 0; border-bottom: 1px solid var(--border-subtle); }
 .files li:last-child { border-bottom: 0; }
@@ -172,9 +220,10 @@ h2 { margin: 0 0 var(--space-3); font-size: var(--font-meta); font-weight: 600; 
 .file-icon { position: relative; display: grid; width: var(--icon-size); height: var(--icon-size); place-items: center; }
 .files span { min-width: 0; overflow-wrap: anywhere; }
 dl { margin-top: var(--space-6); font-size: var(--font-meta); }
-dl div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--border-subtle); }
+dl div { display: grid; grid-template-columns: minmax(5.5rem, 32%) minmax(0, 1fr); gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--border-subtle); }
 dt { min-width: 0; overflow-wrap: anywhere; color: var(--text-secondary); }
-dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+dd { min-width: 0; margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; -webkit-user-select: text; user-select: text; }
+dd :global(.copy-control) { margin-inline-start: var(--space-1); }
 .file-paths { display: grid; gap: var(--space-2); -webkit-user-select: text; user-select: text; }
 .file-paths span { display: block; overflow-wrap: anywhere; white-space: pre-wrap; }
 .remaining-files { color: var(--text-secondary); }

@@ -19,6 +19,7 @@ pub(crate) struct SearchSession {
     pub(crate) generation: u64,
     pub(crate) query: String,
     pub(crate) updates: tauri::ipc::Channel<RootSearchSnapshot>,
+    pub(crate) composer_drops: tauri::ipc::Channel<crate::ComposerDropEvent>,
     pub(crate) revision: u64,
     pub(crate) range_id: u64,
     pub(crate) result_revision: u64,
@@ -33,7 +34,11 @@ pub(crate) struct SearchSession {
 }
 
 impl SearchSession {
-    pub(crate) fn new(id: u64, updates: tauri::ipc::Channel<RootSearchSnapshot>) -> Self {
+    pub(crate) fn new(
+        id: u64,
+        updates: tauri::ipc::Channel<RootSearchSnapshot>,
+        composer_drops: tauri::ipc::Channel<crate::ComposerDropEvent>
+    ) -> Self {
         Self {
             text_instances: Default::default(),
             text_invalidations: Default::default(),
@@ -47,6 +52,7 @@ impl SearchSession {
             generation: 0,
             query: String::new(),
             updates,
+            composer_drops,
             revision: 0,
             result_revision: 0,
             range_id: 0,
@@ -75,6 +81,24 @@ impl SearchSession {
             .map_err(|_| OperationError::new(Code::ViewChanged))?;
         if route.instance_id != request.instance_id {
             return Err(OperationError::new(Code::ViewChanged));
+        }
+        Ok(route)
+    }
+
+    /// Directory selection is available only through a currently published setup control.
+    pub(crate) fn directory_configuration_route(
+        &self,
+        request: &crate::ConfigurationMenuRequest,
+        key: &str
+    ) -> Result<&crate::ExtensionViewSnapshot, OperationError> {
+        let route = self.configuration_menu_route(request)?;
+        if route
+            .view
+            .configuration_control()
+            .and_then(|control| control.directory_key.as_deref())
+            != Some(key)
+        {
+            return Err(OperationError::new(Code::DirectorySettingUnavailable));
         }
         Ok(route)
     }

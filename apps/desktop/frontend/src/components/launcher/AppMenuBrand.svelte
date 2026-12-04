@@ -23,7 +23,7 @@ const { version }: { version: string; } = $props();
 
 <style>
 /* The footer fills the trigger's inner height, excluding the two border pixels. */
-.app-menu-brand { display: flex; align-items: center; flex: none; height: var(--menu-footer-height); color: var(--text-secondary); white-space: nowrap; cursor: default; -webkit-user-select: none; user-select: none; }
+.app-menu-brand { display: flex; align-items: center; flex: none; height: var(--menu-footer-height); overflow: hidden; padding-inline-end: var(--space-3); color: var(--text-secondary); white-space: nowrap; cursor: default; -webkit-user-select: none; user-select: none; }
 /* Equal side tracks center N in the trigger footprint; the suffix overflows to the right. */
 .brand-line { display: grid; grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr); align-items: baseline; width: var(--menu-anchor-width); height: 20px; margin-inline-start: calc(var(--menu-anchor-inset) - 1px); }
 .brand-mark { grid-column: 2; display: inline-flex; }

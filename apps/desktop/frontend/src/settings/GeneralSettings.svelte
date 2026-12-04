@@ -2,6 +2,10 @@
 import { localization } from "../localization/state.svelte";
 import Switch from "../components/ui/Switch.svelte";
 import Select from "../components/ui/Select.svelte";
+import SegmentedControl from "../components/ui/SegmentedControl.svelte";
+import MonitorIcon from "../components/icons/MonitorIcon.svelte";
+import SunIcon from "../components/icons/SunIcon.svelte";
+import MoonIcon from "../components/icons/MoonIcon.svelte";
 import ShortcutRecorder from "./ShortcutRecorder.svelte";
 import SettingsField from "./SettingsField.svelte";
 import type { SettingsState } from "./SettingsState.svelte";
@@ -87,7 +91,7 @@ const startupStatusMessage = $derived.by(() =>
                             {:else}
                                 <SettingsField
                                     busy={settings.phase.get(field.key) !== undefined}
-                                    disableWhileBusy={field.key !== "language"}
+                                    disableWhileBusy={field.key !== "language" && field.key !== "theme"}
                                     label={localization.text(field.title)}
                                     startedAt={settings.startedAt.get(field.key)}
                                 >
@@ -115,14 +119,28 @@ const startupStatusMessage = $derived.by(() =>
                                             onChange={language => settings.change("language", language as LauncherSettings["language"])}
                                         />
                                     {:else if field.key === "theme"}
-                                        <Select
+                                        <SegmentedControl
                                             label={localization.text(field.title)}
                                             value={settings.values.theme}
-                                            options={[{ value: "system", label: localization.text({ message: "settings-theme-system" }) }, {
-                                                value: "light",
-                                                label: localization.text({ message: "settings-theme-light" })
-                                            }, { value: "dark", label: localization.text({ message: "settings-theme-dark" }) }]}
-                                            onChange={theme => settings.change("theme", theme as LauncherSettings["theme"])}
+                                            pending={settings.phase.has("theme")}
+                                            options={[
+                                                {
+                                                    value: "system",
+                                                    label: localization.text({ message: "settings-theme-system" }),
+                                                    icon: MonitorIcon
+                                                },
+                                                {
+                                                    value: "light",
+                                                    label: localization.text({ message: "settings-theme-light" }),
+                                                    icon: SunIcon
+                                                },
+                                                {
+                                                    value: "dark",
+                                                    label: localization.text({ message: "settings-theme-dark" }),
+                                                    icon: MoonIcon
+                                                }
+                                            ]}
+                                            onChange={theme => settings.change("theme", theme)}
                                         />
                                     {/if}
                                 </SettingsField>
@@ -136,7 +154,7 @@ const startupStatusMessage = $derived.by(() =>
 </div>
 
 <style>
-.general-page { display: flex; flex-direction: column; min-height: 100%; max-width: 52rem; margin: 0 auto; padding: var(--space-4) var(--space-6) 0; }
+.general-page { display: flex; flex-direction: column; min-height: 100%; max-width: 52rem; margin: 0 auto; padding: var(--space-4) var(--space-6) var(--space-6); }
 .sections { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 h1 { margin: 0 0 var(--settings-group-gap); font-size: 20px; line-height: 26px; font-weight: var(--settings-heading-weight); }
 h2 { color: var(--text-secondary); margin: 0 0 var(--space-2); font-size: var(--settings-description-size); line-height: var(--settings-description-line-height); font-weight: var(--settings-heading-weight); }
@@ -147,5 +165,5 @@ section { margin-bottom: var(--settings-group-gap); }
 .row-copy { min-width: 0; }
 .row-copy .startup-error { color: var(--text-danger); white-space: pre-wrap; overflow-wrap: anywhere; }
 .row-copy p { margin: 4px 0 0; color: var(--text-secondary); font-size: var(--settings-description-size); line-height: var(--settings-description-line-height); }
-@media (width < 800px) { .general-page { padding: var(--space-4) var(--space-4) 0; } }
+@media (width < 800px) { .general-page { padding: var(--space-4) var(--space-4) var(--space-6); } }
 </style>

@@ -235,7 +235,9 @@ pub(crate) fn register(app: &tauri::AppHandle, value: &str) -> Result<(), Operat
                 if let Some(delay) = nanika_platform::current_hotkey_delivery_delay(shortcut.id()) {
                     tracing::debug!(delay_ms = delay.as_millis(), "global shortcut delivered");
                 }
-                if let Err(error) = crate::toggle_launcher(app) {
+                if let Err(error) =
+                    crate::request_launcher_visibility(app, crate::LauncherVisibilityAction::Toggle)
+                {
                     tracing::error!(%error, "global shortcut could not toggle launcher");
                 }
             }

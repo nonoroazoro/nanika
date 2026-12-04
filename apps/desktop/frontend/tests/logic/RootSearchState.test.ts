@@ -33,7 +33,7 @@ function _result(id: string): SearchResult
 function _snapshot(ids: string[], update: Partial<RootSearchSnapshot> = {}): RootSearchSnapshot
 {
     return {
-        navigation: { revision: 0, current: null, busy: false, error: null, dismissCount: 0 },
+        navigation: { revision: 0, routeIds: [], current: null, busy: false, error: null },
         sessionId: 1,
         localization: { preference: "system", locale: "en", revision: 1 },
         requestId: 1,

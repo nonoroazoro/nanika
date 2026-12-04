@@ -323,9 +323,9 @@ function _navigation(revision: number, text = "", routeId = 1, busy = false): Na
 {
     return {
         revision,
+        routeIds: [routeId],
         busy,
         error: null,
-        dismissCount: 0,
         current: {
             extensionName: "Test",
             extensionIconUrl: "icon.png",
@@ -339,6 +339,7 @@ function _navigation(revision: number, text = "", routeId = 1, busy = false): Na
                 kind: "list",
                 list: {
                     title: "Results",
+                    has_more: false,
                     search_placeholder: "Search",
                     empty_title: "No items",
                     empty_description: "Items will appear here when available.",

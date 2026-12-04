@@ -3,6 +3,7 @@ import { localization } from "../../localization/state.svelte";
 import { operationErrorText, operationFailure } from "../../localization/operation-errors";
 import { onMount, untrack } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
+import Button from "../ui/Button.svelte";
 import LoadMoreBoundary from "../ui/LoadMoreBoundary.svelte";
 import { uiActivity } from "../../ui/activity";
 import { TextDocumentModel } from "../../text/TextDocumentModel";
@@ -22,13 +23,14 @@ import type { SyntaxProgress } from "../../syntax/SyntaxProgress";
 import type { ViewportLayout } from "../../syntax/ViewportLayout";
 import type { OperationError } from "../../generated/OperationError";
 
-const { content, scope, viewport, busy, revision, onRead, onLanguageChange, title = null }: {
+const { content, scope, viewport, busy, revision, onRead, onLanguageChange, eager = false, title = null }: {
     content: Extract<DetailContent, { kind: "text"; }>;
     scope: string;
     viewport: HTMLElement | null;
     busy: boolean;
     revision: number;
     onRead: (request: TextRead) => Promise<TextChunk>;
+    eager?: boolean;
     title?: string | null;
     onLanguageChange?: (document: TextDocument, language: string | null) => void;
 } = $props();
@@ -41,6 +43,9 @@ const failureText = $derived(
 );
 let revoked = $state<{ key: string; revision: number; } | null>(null);
 let surface: TextSurface | null = null;
+let surfaceIdentity = "";
+let retainedLength = 0;
+let catchingUp = $state(false);
 let decoration: ViewportTokens | null = null;
 let ready = $state.raw<SyntaxProgress | null>(null);
 let restoredLayout: ViewportLayout | null = null;
@@ -79,7 +84,7 @@ onMount(() =>
             revoked = { key, revision };
             model?.dispose();
             model = null;
-            failure = { kind: "host", code: "textSourceChanged" };
+            failure = null;
             ready = null;
             stream?.dispose();
             decoration?.dispose();
@@ -114,12 +119,20 @@ $effect(() =>
         syntaxService.invalidate(scope, content.document.id, content.document.revision);
         const resident = enabled ? syntaxService.lookup(identity) : null;
         ready = resident;
-        surface = new TextSurface(target);
-        surface.clear();
+        const nextSurfaceIdentity = JSON.stringify([scope, content.document.id]);
+        const retain = surfaceIdentity === nextSurfaceIdentity && surface !== null;
+        if (!retain)
+        {
+            surface = new TextSurface(target);
+            surface.clear();
+        }
+        surfaceIdentity = nextSurfaceIdentity;
+        retainedLength = surface!.length;
         const context = ready?.result.ranges.length && viewport ? viewportContext(target, viewport) : null;
         model = new TextDocumentModel(content.document, content.value);
-        surface.append(content.value);
-        restoredLayout = ready && context ? restoreViewportLayout(surface, ready.result.ranges, context) : null;
+        rendered = 1;
+        _renderPrefix(model);
+        restoredLayout = ready && context ? restoreViewportLayout(surface!, ready.result.ranges, context) : null;
         rendered = 1;
         failure = null;
         return () =>
@@ -195,6 +208,20 @@ $effect(() =>
     };
 });
 
+// Revalidate the already displayed prefix even when its loading boundary is offscreen.
+// Keep old bytes visible until current authority has supplied enough chunks to replace them.
+$effect(() =>
+{
+    const current = model;
+    if (current && (catchingUp || eager && !current.complete) && $uiActivity.visible && !busy && !failure)
+    {
+        untrack(() =>
+        {
+            void _catchUp(current);
+        });
+    }
+});
+
 $effect(() =>
 {
     onLanguageChange?.(content.document, languageLabel);
@@ -219,8 +246,8 @@ async function _read(index: number): Promise<number | null>
         }
         if (index === rendered)
         {
-            surface!.append(current.chunks[index]!);
             rendered++;
+            _renderPrefix(current);
             decoration?.paint();
         }
         failure = null;
@@ -234,6 +261,39 @@ async function _read(index: number): Promise<number | null>
         }
         return null;
     }
+}
+
+async function _catchUp(current: TextDocumentModel): Promise<void>
+{
+    while (current === model && (catchingUp || eager && !current.complete) && $uiActivity.visible && !busy)
+    {
+        if (await _read(rendered) === null)
+        {
+            return;
+        }
+    }
+}
+
+function _renderPrefix(current: TextDocumentModel): void
+{
+    const value = current.chunks.slice(0, rendered).join("");
+    catchingUp = !current.complete && value.length < retainedLength;
+    if (catchingUp)
+    {
+        return;
+    }
+    const previous = surface!.segments.map(segment => segment.text).join("");
+    if (value.startsWith(previous))
+    {
+        surface!.append(value.slice(previous.length));
+    }
+    else
+    {
+        // A genuine edit replaces its visible prefix in one synchronous DOM update.
+        surface!.clear();
+        surface!.append(value);
+    }
+    retainedLength = 0;
 }
 
 function _preventEdit(event: Event): void
@@ -261,7 +321,7 @@ function _copy(event: ClipboardEvent): void
 }
 </script>
 
-<div class="text-preview">
+<div class="text-preview" data-source-loading={!failure && (!rendered || !model?.complete) ? "true" : undefined}>
     {#if title}<h2>{title}</h2>{/if}
     <div
         bind:this={element}
@@ -281,15 +341,25 @@ function _copy(event: ClipboardEvent): void
         oncopy={_copy}
     >
     </div>
-    <LoadMoreBoundary
-        {viewport}
-        {busy}
-        {revision}
-        scope={sourceKey}
-        cursor={model && rendered < content.document.totalChunks ? String(rendered) : null}
-        onLoad={index => _read(Number(index))}
-    />
-    {#if failureText}<p role="status">{failureText}</p>{/if}
+    {#if !eager}<LoadMoreBoundary
+            {viewport}
+            {busy}
+            {revision}
+            scope={sourceKey}
+            cursor={model && !catchingUp && rendered < content.document.totalChunks ? String(rendered) : null}
+            onLoad={index => _read(Number(index))}
+        />{/if}
+    {#if failureText}<p class="text-error" role="status">{failureText}</p>{/if}
+    {#if failureText && (catchingUp || eager)}
+        <Button
+            variant="outline"
+            disabled={busy}
+            onclick={() =>
+            {
+                failure = null;
+            }}
+        >{localization.text({ message: "action-retry" })}</Button>
+    {/if}
 </div>
 
 <style>
@@ -297,6 +367,8 @@ function _copy(event: ClipboardEvent): void
 h2 { margin: 0 0 var(--space-3); font-size: var(--font-meta); font-weight: 600; overflow-wrap: anywhere; }
 /* Monospace needs a slightly smaller optical size than UI labels. Keep it fixed
    for plain, cold and cached text; decoration changes foreground color only. */
-.text-document { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-primary); font: inherit; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 0.875rem; line-height: 1.45; -webkit-user-select: text; user-select: text; }
+.text-document { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 0.875rem; line-height: 1.45; -webkit-user-select: text; user-select: text; }
+.text-document:not([data-syntax-theme]) { color: var(--text-primary); }
 p { color: var(--text-secondary); font-size: var(--font-meta); white-space: pre-wrap; overflow-wrap: anywhere; }
+.text-error { color: var(--text-danger); }
 </style>

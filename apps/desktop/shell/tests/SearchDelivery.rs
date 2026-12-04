@@ -15,7 +15,11 @@ fn one_unacknowledged_message_coalesces_updates_and_surfaces_startup_failure() {
         Ok(())
     });
     let shared = Arc::new(Mutex::new(DesktopRuntime {
-        session: Some(SearchSession::new(1, channel)),
+        session: Some(SearchSession::new(
+            1,
+            channel,
+            tauri::ipc::Channel::new(|_| Ok(()))
+        )),
         ..Default::default()
     }));
     let (wakes, receiver) = mpsc::sync_channel(1);
@@ -68,7 +72,11 @@ fn channel_callback_can_acknowledge_without_the_shared_state_lock() {
         sent.send(()).unwrap();
         Ok(())
     });
-    shared.lock().unwrap().session = Some(SearchSession::new(1, channel));
+    shared.lock().unwrap().session = Some(SearchSession::new(
+        1,
+        channel,
+        tauri::ipc::Channel::new(|_| Ok(()))
+    ));
     let (wakes, receiver) = mpsc::sync_channel(1);
     let worker = Arc::clone(&shared);
     let thread = std::thread::spawn(move || {
@@ -146,6 +154,7 @@ fn navigation_only_payload_is_independent_of_unchanged_catalog_and_view_size() {
         pending_extensions: Vec::new(),
         navigation: crate::NavigationSnapshot {
             revision: 2,
+            route_ids: vec![route.route_id],
             current: Some(Some(route)),
             busy: true,
             ..Default::default()
@@ -185,7 +194,11 @@ fn navigation_only_payload_is_independent_of_unchanged_catalog_and_view_size() {
 
 #[test]
 fn stale_sessions_cannot_publish_or_acknowledge() {
-    let session = SearchSession::new(2, tauri::ipc::Channel::new(|_| Ok(())));
+    let session = SearchSession::new(
+        2,
+        tauri::ipc::Channel::new(|_| Ok(())),
+        tauri::ipc::Channel::new(|_| Ok(()))
+    );
     assert!(session.authorize(1).is_err());
     assert!(session.authorize(2).is_ok());
 }
@@ -240,7 +253,7 @@ fn preparation_completion_and_navigation_wakes_do_not_reschedule_preparation() {
         output.send(json).unwrap();
         Ok(())
     });
-    let mut session = SearchSession::new(1, channel);
+    let mut session = SearchSession::new(1, channel, tauri::ipc::Channel::new(|_| Ok(())));
     session.generation = runtime.begin_query("").unwrap();
     let shared = Arc::new(Mutex::new(DesktopRuntime {
         runtime: Some(Arc::clone(&runtime)),
@@ -414,7 +427,11 @@ fn preparation_completion_and_navigation_wakes_do_not_reschedule_preparation() {
 
 #[test]
 fn result_ranges_reject_stale_queries_rankings_sessions_and_reordered_scrolls() {
-    let mut session = SearchSession::new(3, tauri::ipc::Channel::new(|_| Ok(())));
+    let mut session = SearchSession::new(
+        3,
+        tauri::ipc::Channel::new(|_| Ok(())),
+        tauri::ipc::Channel::new(|_| Ok(()))
+    );
     session.request_id = 4;
     session.result_revision = 5;
     let request = |session_id, request_id, result_revision, range_id, offset, count| {
@@ -467,7 +484,11 @@ fn result_ranges_reject_stale_queries_rankings_sessions_and_reordered_scrolls() 
 
 #[test]
 fn queued_replacement_does_not_authorize_an_action_from_the_previous_visible_result() {
-    let mut session = SearchSession::new(1, tauri::ipc::Channel::new(|_| Ok(())));
+    let mut session = SearchSession::new(
+        1,
+        tauri::ipc::Channel::new(|_| Ok(())),
+        tauri::ipc::Channel::new(|_| Ok(()))
+    );
     session.request_id = 3;
     session.result_revision = 4;
     assert!(session.authorize_result(3, 4).is_ok());

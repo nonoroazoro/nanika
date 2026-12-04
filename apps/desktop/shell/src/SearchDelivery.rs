@@ -96,19 +96,15 @@ pub(crate) fn run_delivery_with_preparation(
                         .insert(route.extension_id.clone(), route.instance_id);
                 }
             }
-            let previous = session.navigation.stack.len();
-            session.navigation.stack.retain(|route| {
+            // Other extensions still own their views. Removing a lower route must
+            // not silently discard an active extension's resources above it.
+            session.navigation.retain_live_routes(|route| {
                 infos.iter().any(|info| {
                     info.id == route.extension_id
                         && info.enabled
                         && info.instance_id == Some(route.instance_id)
                 })
             });
-            // Other extensions still own their views. Removing a lower route must
-            // not silently discard an active extension's resources above it.
-            if session.navigation.stack.len() != previous {
-                session.navigation.revision += 1;
-            }
         }
         let DesktopRuntime {
             runtime,

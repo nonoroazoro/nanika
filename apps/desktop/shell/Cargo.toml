@@ -32,6 +32,7 @@ tauri = { workspace = true, features = ["common-controls-v6", "compression", "is
 tauri-plugin-global-shortcut.workspace = true
 tauri-plugin-dialog.workspace = true
 tracing.workspace = true
+tauri-plugin-opener.workspace = true
 
 [dev-dependencies]
 icu_locale.workspace = true

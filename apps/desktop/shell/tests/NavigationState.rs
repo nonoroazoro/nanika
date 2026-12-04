@@ -2,6 +2,247 @@ use nanika_protocol::{DetailContent, DetailView, View, ViewEvent};
 
 use crate::authorize_view_event;
 
+use crate::conversation_fixture;
+
+#[test]
+fn layout_follows_live_navigation_ownership_and_restores_the_root_preset() {
+    use nanika_host::PreferredWindowSize::{Compact, Expanded};
+    let mut navigation = _input_navigation();
+    let mut extension = _extension("test.extension");
+    extension.preferred_window_size = Expanded;
+    assert_eq!(
+        navigation.preferred_window_size(&[extension.clone()]),
+        Expanded
+    );
+    navigation
+        .apply(
+            &extension,
+            1,
+            1,
+            nanika_protocol::NavigationEffect::Push {
+                view_id: "child".into(),
+                revision: 1,
+                view: Box::new(text_view("child"))
+            }
+        )
+        .unwrap();
+    assert_eq!(
+        navigation.preferred_window_size(&[extension.clone()]),
+        Expanded
+    );
+    navigation
+        .apply(&extension, 1, 1, nanika_protocol::NavigationEffect::Pop)
+        .unwrap();
+    assert_eq!(
+        navigation.preferred_window_size(&[extension.clone()]),
+        Expanded
+    );
+    extension.enabled = false;
+    assert_eq!(
+        navigation.preferred_window_size(&[extension.clone()]),
+        Compact
+    );
+    extension.enabled = true;
+    extension.instance_id = Some(2);
+    assert_eq!(
+        navigation.preferred_window_size(&[extension.clone()]),
+        Compact
+    );
+    extension.instance_id = Some(1);
+    navigation
+        .apply(&extension, 1, 1, nanika_protocol::NavigationEffect::Pop)
+        .unwrap();
+    assert_eq!(navigation.preferred_window_size(&[extension]), Compact);
+}
+
+#[test]
+fn live_routes_include_covered_parents_without_granting_input_authority() {
+    let mut navigation = _input_navigation();
+    navigation.replace_view(
+        1,
+        2,
+        View::Conversation {
+            conversation: Box::new(conversation_fixture::view())
+        }
+    );
+    assert_eq!(navigation.snapshot().route_ids, [1]);
+    assert!(navigation.snapshot().conversation_input.is_some());
+    navigation
+        .apply(
+            &_extension("test.extension"),
+            1,
+            1,
+            nanika_protocol::NavigationEffect::Push {
+                view_id: "child".into(),
+                revision: 1,
+                view: Box::new(text_view("covered conversation"))
+            }
+        )
+        .unwrap();
+    assert_eq!(navigation.snapshot().route_ids, [1, 2]);
+    assert!(navigation.snapshot().conversation_input.is_none());
+    navigation
+        .apply(
+            &_extension("test.extension"),
+            1,
+            1,
+            nanika_protocol::NavigationEffect::Pop
+        )
+        .unwrap();
+    assert_eq!(navigation.snapshot().route_ids, [1]);
+    assert!(navigation.snapshot().conversation_input.is_some());
+    navigation
+        .apply(
+            &_extension("test.extension"),
+            1,
+            1,
+            nanika_protocol::NavigationEffect::Pop
+        )
+        .unwrap();
+    assert!(navigation.snapshot().route_ids.is_empty());
+}
+
+#[test]
+fn conversation_admission_survives_streaming_but_not_session_switches() {
+    let mut navigation = _input_navigation();
+    let mut conversation = conversation_fixture::view();
+    navigation.replace_view(
+        1,
+        2,
+        View::Conversation {
+            conversation: Box::new(conversation.clone())
+        }
+    );
+    let request = _input_request(
+        2,
+        ViewEvent::Conversation {
+            event: nanika_protocol::ConversationEvent::TextSubmitted {
+                binding: conversation.binding.clone(),
+                control_id: "composer".into(),
+                submission_id: 1.try_into().unwrap(),
+                text: "Hello".into()
+            }
+        }
+    );
+    conversation.transcript.revision = 2;
+    navigation.finish_refresh(
+        1,
+        Ok(Some((
+            3,
+            View::Conversation {
+                conversation: Box::new(conversation.clone())
+            }
+        ))),
+        None
+    );
+    navigation.authorize_input(&request, None).unwrap();
+    navigation.admit_input(&request).unwrap();
+    assert!(navigation.admit_input(&request).is_err());
+    conversation.binding = "different-session".into();
+    navigation.replace_view(
+        1,
+        4,
+        View::Conversation {
+            conversation: Box::new(conversation.clone())
+        }
+    );
+    assert!(navigation.authorize_input(&request, None).is_err());
+}
+
+#[test]
+fn conversation_reads_cover_each_published_message_and_revoke_late_revisions() {
+    let mut navigation = _input_navigation();
+    let mut conversation = conversation_fixture::view();
+    conversation.transcript.count = 2;
+    navigation.replace_view(
+        1,
+        2,
+        View::Conversation {
+            conversation: Box::new(conversation.clone())
+        }
+    );
+    let read = crate::ReadTextRequest {
+        session_id: 1,
+        route_id: 1,
+        read: nanika_protocol::SourceRead::Transcript(nanika_protocol::TranscriptRead::Text {
+            source: conversation.transcript.clone(),
+            read: nanika_protocol::TextRead {
+                document_id: "second-text".into(),
+                revision: "r1".into(),
+                index: 0
+            }
+        })
+    };
+    navigation.authorize_text_read(&read).unwrap();
+    navigation.revoke_text(
+        "test.extension",
+        1,
+        &nanika_protocol::TextInvalidation {
+            documents: Some(vec!["second-text".into()])
+        }
+    );
+    assert!(navigation.authorize_text_read(&read).is_err());
+    conversation.transcript.revision = 2;
+    navigation.replace_view(
+        1,
+        3,
+        View::Conversation {
+            conversation: Box::new(conversation.clone())
+        }
+    );
+    assert!(navigation.authorize_text_read(&read).is_ok());
+    conversation.transcript.id = "replacement".into();
+    navigation.replace_view(
+        1,
+        4,
+        View::Conversation {
+            conversation: Box::new(conversation)
+        }
+    );
+    assert!(navigation.authorize_text_read(&read).is_err());
+}
+
+#[test]
+fn busy_navigation_does_not_consume_a_new_conversation_submission() {
+    let mut navigation = _input_navigation();
+    let conversation = conversation_fixture::view();
+    navigation.replace_view(
+        1,
+        2,
+        View::Conversation {
+            conversation: Box::new(conversation)
+        }
+    );
+    let request = _input_request(
+        2,
+        ViewEvent::Conversation {
+            event: nanika_protocol::ConversationEvent::TextSubmitted {
+                binding: "session-binding".into(),
+                control_id: "composer".into(),
+                submission_id: 1.try_into().unwrap(),
+                text: "Keep my draft".into()
+            }
+        }
+    );
+    navigation.begin().unwrap();
+    assert!(navigation.admit_input(&request).is_err());
+    navigation.finish(Ok(()));
+    navigation.authorize_input(&request, None).unwrap();
+    navigation.admit_input(&request).unwrap();
+    assert_eq!(
+        navigation
+            .snapshot()
+            .conversation_input
+            .unwrap()
+            .next_submission
+            .unwrap()
+            .get(),
+        2
+    );
+    navigation.replace_view(1, 3, text_view("another view"));
+    assert!(navigation.snapshot().conversation_input.is_none());
+}
+
 #[test]
 fn disabled_or_unknown_actions_cannot_be_invoked() {
     let mut disabled = nanika_protocol::Action::primary("disabled", "Disabled");
@@ -117,8 +358,7 @@ fn completed_view_is_presented() {
                 view_id: "created-view".to_owned(),
                 revision: 1,
                 view: Box::new(text_view("created"))
-            },
-            has_output: false
+            }
         }
     };
     crate::apply_invocation_completion(completion, |effect| {
@@ -138,8 +378,7 @@ fn completed_view_cleanup_failure_is_preserved() {
                 view_id: "retired-view".to_owned(),
                 revision: 1,
                 view: Box::new(text_view("retired"))
-            },
-            has_output: false
+            }
         }
     };
     let error = crate::apply_invocation_completion(completion, |effect| {
@@ -221,7 +460,11 @@ fn navigation_rejects_overflow_without_discarding_existing_routes() {
 
 #[test]
 fn delayed_invalidation_cannot_cross_session_or_owner_boundaries() {
-    let mut old = crate::SearchSession::new(1, tauri::ipc::Channel::new(|_| Ok(())));
+    let mut old = crate::SearchSession::new(
+        1,
+        tauri::ipc::Channel::new(|_| Ok(())),
+        tauri::ipc::Channel::new(|_| Ok(()))
+    );
     old.navigation
         .apply(
             &_extension("old.extension"),
@@ -235,7 +478,11 @@ fn delayed_invalidation_cannot_cross_session_or_owner_boundaries() {
         )
         .unwrap();
     let route = old.navigation.stack[0].clone();
-    let mut new = crate::SearchSession::new(2, tauri::ipc::Channel::new(|_| Ok(())));
+    let mut new = crate::SearchSession::new(
+        2,
+        tauri::ipc::Channel::new(|_| Ok(())),
+        tauri::ipc::Channel::new(|_| Ok(()))
+    );
     new.navigation
         .apply(
             &_extension("new.extension"),
@@ -260,14 +507,16 @@ fn delayed_invalidation_cannot_cross_session_or_owner_boundaries() {
         1,
         &route,
         2,
-        Some(text_view("stale"))
+        Some(text_view("stale")),
+        None
     );
     crate::view_invalidation_delivery::apply_completion(
         &mut state,
         2,
         &route,
         2,
-        Some(text_view("wrong owner"))
+        Some(text_view("wrong owner")),
+        None
     );
     let current = &state.session.as_ref().unwrap().navigation.stack[0];
     assert!(std::sync::Arc::ptr_eq(&original, &current.view));
@@ -278,7 +527,8 @@ fn delayed_invalidation_cannot_cross_session_or_owner_boundaries() {
         2,
         &current,
         2,
-        Some(text_view("fresh"))
+        Some(text_view("fresh")),
+        None
     );
     assert_eq!(
         state.session.as_ref().unwrap().navigation.stack[0].revision,
@@ -407,6 +657,9 @@ fn _input_navigation() -> crate::NavigationState {
                         search_placeholder: "Search".into(),
                         empty_title: "No items".into(),
                         empty_description: "Items will appear here when available.".into(),
+                        has_more: false,
+                        empty_loading: None,
+                        empty_configuration: None,
                         search_text: String::new(),
                         layout: nanika_protocol::ListLayout::Plain,
                         sections: vec![nanika_protocol::ListSection {
@@ -666,6 +919,7 @@ fn text_reads_follow_document_revision_and_current_route_without_navigation_pend
             revision: "revision".into(),
             index: 0
         }
+        .into()
     };
     let before = navigation.revision;
     assert!(navigation.authorize_text_read(&request).is_ok());
@@ -676,15 +930,27 @@ fn text_reads_follow_document_revision_and_current_route_without_navigation_pend
         navigation.authorize_text_read(&request).is_ok(),
         "presentation revisions do not revoke immutable content"
     );
-    request.read.revision = "obsolete".into();
+    if let nanika_protocol::SourceRead::Text(read) = &mut request.read {
+        read.revision = "obsolete".into();
+    }
     assert!(navigation.authorize_text_read(&request).is_err());
-    request.read.revision = "revision".into();
-    request.read.index = 1;
+    if let nanika_protocol::SourceRead::Text(read) = &mut request.read {
+        read.revision = "revision".into();
+    }
+    if let nanika_protocol::SourceRead::Text(read) = &mut request.read {
+        read.index = 1;
+    }
     assert!(navigation.authorize_text_read(&request).is_err());
-    request.read.index = 0;
-    request.read.document_id = "foreign".into();
+    if let nanika_protocol::SourceRead::Text(read) = &mut request.read {
+        read.index = 0;
+    }
+    if let nanika_protocol::SourceRead::Text(read) = &mut request.read {
+        read.document_id = "foreign".into();
+    }
     assert!(navigation.authorize_text_read(&request).is_err());
-    request.read.document_id = "test.text".into();
+    if let nanika_protocol::SourceRead::Text(read) = &mut request.read {
+        read.document_id = "test.text".into();
+    }
     request.route_id += 1;
     assert!(navigation.authorize_text_read(&request).is_err());
     navigation.stack.clear();
@@ -715,6 +981,7 @@ fn source_revocation_rejects_reads_before_refresh_and_preserves_presentation_aut
                 revision: "revision".into(),
                 index: 0
             }
+            .into()
         };
         navigation.revoke_text("test.extension", 7, &Default::default());
         navigation.revoke_text(
@@ -760,13 +1027,16 @@ fn source_revocation_rejects_reads_before_refresh_and_preserves_presentation_aut
             panic!("text")
         };
         document.revision = "new".into();
-        request.read.revision = "new".into();
+        if let nanika_protocol::SourceRead::Text(read) = &mut request.read {
+            read.revision = "new".into();
+        }
         assert!(navigation.authorize_text_read(&request).is_ok());
     }
 }
 
 fn _extension(id: &str) -> nanika_host::RuntimeExtensionInfo {
     nanika_host::RuntimeExtensionInfo {
+        preferred_window_size: Default::default(),
         resource_scope: None,
         id: id.into(),
         name: "Test extension".into(),
@@ -823,7 +1093,11 @@ fn completed_action_failure_keeps_the_view_and_retained_locales_in_navigation_sn
 #[test]
 fn refresh_failures_retain_the_view_and_never_cross_authority_or_clear_action_failures() {
     use nanika_host::{OperationError, OperationErrorCode as Code};
-    let mut session = crate::SearchSession::new(7, tauri::ipc::Channel::new(|_| Ok(())));
+    let mut session = crate::SearchSession::new(
+        7,
+        tauri::ipc::Channel::new(|_| Ok(())),
+        tauri::ipc::Channel::new(|_| Ok(()))
+    );
     session.navigation = _input_navigation();
     let route = session.navigation.stack.last().unwrap().clone();
     let mut state = crate::DesktopRuntime {
@@ -865,7 +1139,8 @@ fn refresh_failures_retain_the_view_and_never_cross_authority_or_clear_action_fa
         7,
         &route,
         route.revision + 1,
-        Some(text_view("fresh"))
+        Some(text_view("fresh")),
+        None
     );
     assert!(
         state
@@ -911,7 +1186,8 @@ fn refresh_failures_retain_the_view_and_never_cross_authority_or_clear_action_fa
         7,
         &route,
         route.revision + 1,
-        Some(text_view("fresh again"))
+        Some(text_view("fresh again")),
+        None
     );
     assert_eq!(
         state.session.as_ref().unwrap().navigation.snapshot().error,
@@ -919,7 +1195,7 @@ fn refresh_failures_retain_the_view_and_never_cross_authority_or_clear_action_fa
     );
     let navigation = &mut state.session.as_mut().unwrap().navigation;
     let before = navigation.revision;
-    navigation.finish_refresh(route.route_id, Ok(None));
+    navigation.finish_refresh(route.route_id, Ok(None), None);
     assert_eq!(
         navigation.revision, before,
         "unchanged refresh cannot create a navigation revision"
@@ -935,4 +1211,259 @@ fn refresh_failures_retain_the_view_and_never_cross_authority_or_clear_action_fa
             .error
             .is_none()
     );
+}
+
+#[test]
+fn returning_to_covered_text_requires_a_fresh_parent_publication() {
+    let mut navigation = crate::NavigationState::default();
+    let extension = _extension("test.extension");
+    navigation
+        .apply(
+            &extension,
+            7,
+            3,
+            nanika_protocol::NavigationEffect::Push {
+                view_id: "parent".into(),
+                revision: 1,
+                view: Box::new(text_view("source"))
+            }
+        )
+        .unwrap();
+    let parent = navigation.stack.last().unwrap().route_id;
+    let request = crate::ReadTextRequest {
+        session_id: 1,
+        route_id: parent,
+        read: nanika_protocol::TextRead {
+            document_id: "test.text".into(),
+            revision: "revision".into(),
+            index: 0
+        }
+        .into()
+    };
+    navigation
+        .apply(
+            &extension,
+            7,
+            3,
+            nanika_protocol::NavigationEffect::Push {
+                view_id: "child".into(),
+                revision: 2,
+                view: Box::new(text_view("child"))
+            }
+        )
+        .unwrap();
+    navigation.revoke_text(
+        "test.extension",
+        7,
+        &nanika_protocol::TextInvalidation { documents: None }
+    );
+    navigation
+        .apply(&extension, 7, 3, nanika_protocol::NavigationEffect::Pop)
+        .unwrap();
+    assert!(navigation.authorize_text_read(&request).is_err());
+    navigation.finish_refresh(parent, Ok(Some((3, text_view("source")))), None);
+    assert!(navigation.authorize_text_read(&request).is_ok());
+    assert!(navigation.authorize_text_revision(parent, 1).is_err());
+}
+
+#[test]
+fn dismissal_is_not_replayed_in_navigation_snapshots() {
+    let mut navigation = _input_navigation();
+    let before = serde_json::to_value(navigation.snapshot()).unwrap();
+    navigation
+        .apply(
+            &_extension("test.extension"),
+            1,
+            1,
+            nanika_protocol::NavigationEffect::Dismiss
+        )
+        .unwrap();
+    let after = serde_json::to_value(navigation.snapshot()).unwrap();
+    assert_eq!(before, after);
+    assert!(after.get("dismissCount").is_none());
+}
+
+#[test]
+fn promoting_an_owned_route_retains_identity_and_closes_sibling_routes_for_the_same_extension() {
+    use nanika_protocol::NavigationEffect;
+    let mut navigation = crate::NavigationState::default();
+    let foreign = _extension("foreign.extension");
+    let extension = _extension("test.extension");
+    navigation
+        .apply(
+            &foreign,
+            1,
+            3,
+            NavigationEffect::Push {
+                view_id: "foreign".into(),
+                revision: 1,
+                view: Box::new(text_view("foreign"))
+            }
+        )
+        .unwrap();
+    for view_id in ["providers", "conversation", "history"] {
+        navigation
+            .apply(
+                &extension,
+                7,
+                3,
+                NavigationEffect::Push {
+                    view_id: view_id.into(),
+                    revision: 1,
+                    view: Box::new(text_view(view_id))
+                }
+            )
+            .unwrap();
+    }
+    let foreign_route = navigation.stack[0].route_id;
+    let conversation_route = navigation.stack[2].route_id;
+    let history_route = navigation.stack[3].route_id;
+    navigation
+        .apply(
+            &extension,
+            7,
+            3,
+            NavigationEffect::Promote {
+                view_id: "conversation".into()
+            }
+        )
+        .unwrap();
+    assert_eq!(
+        navigation
+            .stack
+            .iter()
+            .map(|route| route.route_id)
+            .collect::<Vec<_>>(),
+        vec![foreign_route, conversation_route]
+    );
+    assert!(
+        !navigation
+            .stack
+            .iter()
+            .any(|route| route.route_id == history_route)
+    );
+    for (extension, instance, generation, target) in [
+        (_extension("foreign.extension"), 7, 3, "conversation"),
+        (extension.clone(), 8, 3, "conversation"),
+        (extension.clone(), 7, 4, "conversation"),
+        (extension.clone(), 7, 3, "missing")
+    ] {
+        assert!(
+            navigation
+                .apply(
+                    &extension,
+                    instance,
+                    generation,
+                    NavigationEffect::Promote {
+                        view_id: target.into()
+                    }
+                )
+                .is_err()
+        );
+        assert_eq!(
+            navigation
+                .stack
+                .iter()
+                .map(|route| route.route_id)
+                .collect::<Vec<_>>(),
+            vec![foreign_route, conversation_route]
+        );
+    }
+    navigation
+        .apply(&extension, 7, 3, NavigationEffect::Pop)
+        .unwrap();
+    assert_eq!(navigation.stack.len(), 1);
+    assert_eq!(navigation.stack[0].route_id, foreign_route);
+}
+
+#[test]
+fn retain_live_routes_prunes_dead_routes_revocations_and_blocks_attachments() {
+    let mut navigation = _input_navigation();
+    let conversation = conversation_fixture::view();
+    let route_id = 1;
+    let attachment = nanika_protocol::ConversationPromptPart::File {
+        id: "file-0".into(),
+        name: "note.txt".into(),
+        path: "/tmp/note.txt".into(),
+        size: 4,
+        image: false
+    };
+    navigation.replace_view(
+        route_id,
+        2,
+        View::Conversation {
+            conversation: Box::new(conversation.clone())
+        }
+    );
+    navigation.revoke_text(
+        "test.extension",
+        1,
+        &nanika_protocol::TextInvalidation { documents: None }
+    );
+    assert!(navigation.text_revocation_seq(route_id).is_some());
+    let before = navigation.revision;
+    assert!(navigation.retain_live_routes(|route| route.route_id != route_id));
+    assert_eq!(navigation.revision, before + 1);
+    assert!(navigation.stack.is_empty());
+    assert!(navigation.text_revocation_seq(route_id).is_none());
+    let Err(error) =
+        navigation.authorize_attachments(route_id, &conversation.binding, &[attachment])
+    else {
+        panic!("closed route must reject attachment authorization");
+    };
+    assert_eq!(
+        error,
+        nanika_host::OperationError::new(nanika_host::OperationErrorCode::ViewChanged)
+    );
+}
+
+#[test]
+fn finish_refresh_none_clears_matching_revocation_and_preserves_newer_revocation() {
+    let mut navigation = crate::NavigationState::default();
+    navigation
+        .apply(
+            &_extension("test.extension"),
+            1,
+            1,
+            nanika_protocol::NavigationEffect::Push {
+                view_id: "detail".into(),
+                revision: 1,
+                view: Box::new(text_view("source"))
+            }
+        )
+        .unwrap();
+    let route_id = navigation.stack.last().unwrap().route_id;
+    let request = crate::ReadTextRequest {
+        session_id: 1,
+        route_id,
+        read: nanika_protocol::TextRead {
+            document_id: "test.text".into(),
+            revision: "revision".into(),
+            index: 0
+        }
+        .into()
+    };
+    navigation.revoke_text(
+        "test.extension",
+        1,
+        &nanika_protocol::TextInvalidation { documents: None }
+    );
+    let first_seq = navigation.text_revocation_seq(route_id);
+    assert!(first_seq.is_some());
+    assert!(navigation.authorize_text_read(&request).is_err());
+
+    // A newer revocation arriving mid-refresh must survive Ok(None) for the older seq.
+    navigation.revoke_text(
+        "test.extension",
+        1,
+        &nanika_protocol::TextInvalidation { documents: None }
+    );
+    let second_seq = navigation.text_revocation_seq(route_id);
+    assert_ne!(first_seq, second_seq);
+    navigation.finish_refresh(route_id, Ok(None), first_seq);
+    assert!(navigation.authorize_text_read(&request).is_err());
+
+    // Completing refresh with the matching seq clears the stale revocation.
+    navigation.finish_refresh(route_id, Ok(None), second_seq);
+    assert!(navigation.authorize_text_read(&request).is_ok());
 }

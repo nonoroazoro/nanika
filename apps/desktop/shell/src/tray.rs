@@ -29,7 +29,9 @@ pub(crate) fn install(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => {
-                if let Err(error) = crate::show_launcher(app) {
+                if let Err(error) =
+                    crate::request_launcher_visibility(app, crate::LauncherVisibilityAction::Show)
+                {
                     tracing::error!(%error, "tray command could not show launcher");
                 }
             }
@@ -42,12 +44,17 @@ pub(crate) fn install(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::
                 button_state: MouseButtonState::Up,
                 ..
             } = event
-                && let Err(error) = crate::toggle_launcher(tray.app_handle())
+                && let Err(error) = crate::request_launcher_visibility(
+                    tray.app_handle(),
+                    crate::LauncherVisibilityAction::Toggle
+                )
             {
                 tracing::error!(%error, "tray click could not toggle launcher");
             }
         })
         .build(app)?;
+    #[cfg(target_os = "macos")]
+    crate::application_menu::install(app, &quit)?;
     app.manage(crate::NativeLocalization::new(open, quit));
     Ok(())
 }

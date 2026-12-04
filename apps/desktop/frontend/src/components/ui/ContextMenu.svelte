@@ -62,6 +62,7 @@ const displayedSections = $derived.by(() =>
     }
     return result;
 });
+const totalItems = $derived(displayedSections.reduce((sum, section) => sum + section.items.length, 0));
 
 function _activate(action: Action): void
 {
@@ -87,6 +88,44 @@ function _keydown(event: KeyboardEvent): void
     }
 }
 </script>
+
+{#snippet menuBody()}
+    <Menu.Group class={anchor ? "attached-actions" : undefined}>
+        {#if heading && !(anchor && footer)}<Menu.GroupHeading class="popup-heading">{heading}</Menu.GroupHeading>{/if}
+        {#each displayedSections as section, sectionIndex (section.id ? `group:${section.id}` : `item:${section.items[0]?.id ?? sectionIndex}`)}
+            {#if sectionIndex > 0}<Menu.Separator class="popup-separator" />{/if}
+            <Menu.Group>
+                {#if section.title}<Menu.GroupHeading class="popup-heading">{section.title}</Menu.GroupHeading>{/if}
+                {#each section.items as action (action.id)}
+                    {@const keys = shortcuts[action.id]}
+                    {#if action.checked !== undefined}
+                        <Menu.CheckboxItem
+                            class="popup-item"
+                            checked={action.checked}
+                            disabled={!action.enabled}
+                            closeOnSelect={false}
+                            onSelect={() => _activate(action)}
+                        >
+                            <span class="action-label" title={text(action.title)}>{text(action.title)}</span>
+                            {#if action.checked}<CheckIcon size={16} />{/if}
+                        </Menu.CheckboxItem>
+                    {:else}
+                        <Menu.Item
+                            class="popup-item"
+                            disabled={!action.enabled}
+                            data-destructive={action.style === "destructive" ? "" : undefined}
+                            closeOnSelect={false}
+                            onSelect={() => _activate(action)}
+                        >
+                            <span class="action-label" title={text(action.title)}>{text(action.title)}</span>
+                            {#if keys}<ShortcutKeys {keys} />{/if}
+                        </Menu.Item>
+                    {/if}
+                {/each}
+            </Menu.Group>
+        {/each}
+    </Menu.Group>
+{/snippet}
 
 <Menu.Root
     {open}
@@ -157,53 +196,17 @@ function _keydown(event: KeyboardEvent): void
                         anchor ? "17.5rem" : "max-content"
                     }; min-width: min(16rem, calc(100vw - 16px)); max-width: min(28rem, calc(100vw - 16px)); max-height: min(var(--bits-context-menu-content-available-height), calc(100vh - 16px));`}
                 >
-                    <ScrollArea
-                        style="max-height: min(calc(var(--bits-context-menu-content-available-height) - var(--menu-footer-height, 0px) - 2 * var(--popup-padding) - 2px), calc(100vh - 16px - var(--menu-footer-height, 0px) - 2 * var(--popup-padding) - 2px)); flex: none;"
-                    >
-                        <Menu.Group class={anchor ? "attached-actions" : undefined}>
-                            {#if heading && !(anchor && footer)}<Menu.GroupHeading class="popup-heading">{
-                                    heading
-                                }</Menu.GroupHeading>{/if}
-                            {#each displayedSections as section, sectionIndex (section.id ? `group:${section.id}` : `item:${section.items[0]?.id ?? sectionIndex}`)}
-                                {#if sectionIndex > 0}<Menu.Separator class="popup-separator" />{/if}
-                                <Menu.Group>
-                                    {#if section.title}<Menu.GroupHeading class="popup-heading">{
-                                            section.title
-                                        }</Menu.GroupHeading>{/if}
-                                    {#each section.items as action (action.id)}
-                                        {@const keys = shortcuts[action.id]}
-                                        {#if action.checked !== undefined}
-                                            <Menu.CheckboxItem
-                                                class="popup-item"
-                                                checked={action.checked}
-                                                disabled={!action.enabled}
-                                                closeOnSelect={false}
-                                                onSelect={() => _activate(action)}
-                                            >
-                                                <span class="action-label" title={text(action.title)}>{
-                                                    text(action.title)
-                                                }</span>
-                                                {#if action.checked}<CheckIcon size={16} />{/if}
-                                            </Menu.CheckboxItem>
-                                        {:else}
-                                            <Menu.Item
-                                                class="popup-item"
-                                                disabled={!action.enabled}
-                                                data-destructive={action.style === "destructive" ? "" : undefined}
-                                                closeOnSelect={false}
-                                                onSelect={() => _activate(action)}
-                                            >
-                                                <span class="action-label" title={text(action.title)}>{
-                                                    text(action.title)
-                                                }</span>
-                                                {#if keys}<ShortcutKeys {keys} />{/if}
-                                            </Menu.Item>
-                                        {/if}
-                                    {/each}
-                                </Menu.Group>
-                            {/each}
-                        </Menu.Group>
-                    </ScrollArea>
+                    {#if totalItems > 6}
+                        <ScrollArea
+                            style="max-height: min(calc(var(--bits-context-menu-content-available-height) - var(--menu-footer-height, 0px) - 2 * var(--popup-padding) - 2px), calc(100vh - 16px - var(--menu-footer-height, 0px) - 2 * var(--popup-padding) - 2px)); flex: none;"
+                        >
+                            {@render menuBody()}
+                        </ScrollArea>
+                    {:else}
+                        <div class="context-menu-body">
+                            {@render menuBody()}
+                        </div>
+                    {/if}
                     {#if anchor && footer}{@render footer()}{/if}
                 </Menu.Content>
             </Menu.Portal>
@@ -213,11 +216,22 @@ function _keydown(event: KeyboardEvent): void
 
 <style>
 .action-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.context-menu-body {
+  flex: none;
+  overflow-y: auto;
+  max-height: min(
+    calc(var(--bits-context-menu-content-available-height) - var(--menu-footer-height, 0px) - 2 * var(--popup-padding) - 2px),
+    calc(100vh - 16px - var(--menu-footer-height, 0px) - 2 * var(--popup-padding) - 2px)
+  );
+}
 
 /* The menu keeps one scale/fade recipe; its origin follows the invocation. */
 :global(.context-menu) { transform: scale(1); box-shadow: var(--shadow-menu); }
 :global(.context-menu[data-state="closed"]) { opacity: 0; transform: scale(0.96); }
 :global(.context-menu[data-attached]) { --menu-footer-height: calc(var(--menu-anchor-height) - 2px); padding: 0; transform-origin: left bottom; }
+:global(.context-menu[data-attached][data-side="top"]) {
+  transform-origin: calc(var(--menu-anchor-inset) + var(--menu-anchor-width) / 2) calc(100% - var(--menu-anchor-height) / 2);
+}
 :global(.attached-actions .popup-item) { min-height: 2.5rem; font-size: var(--settings-label-size); }
 :global(.attached-actions) { padding: var(--popup-padding); border-bottom: 1px solid var(--border-subtle); }
 </style>

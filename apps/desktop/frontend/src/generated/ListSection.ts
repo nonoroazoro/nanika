@@ -10,7 +10,9 @@ export type ListSection = {
      */
     offset: number;
     /**
-     * Exact number of matches in the full section, including undelivered rows.
+     * Number of known matches, including undelivered rows.
+     * For cursor-backed lists this is the loaded prefix, including while loading or after an error.
+     * ListView.has_more controls continuation requests, not whether this count is exhaustive.
      */
     total: number;
     items: Array<ListItem>;
