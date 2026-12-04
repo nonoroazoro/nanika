@@ -1,5 +1,6 @@
 import { join } from "node:path";
 
+import { verifyListLayout } from "./list-layout.ts";
 import { verifyScrollGutters } from "../scroll-area.ts";
 
 import type { BrowserCommand } from "../BrowserCommand.ts";
@@ -67,6 +68,14 @@ export async function verifyLauncher(browser: BrowserCommand, output: string): P
         "eval",
         `(async () => {
         const search = document.querySelector("input[aria-label='Search for apps and commands']");
+        for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+            const tab = new KeyboardEvent('keydown', {
+                key: 'Tab', code: 'Tab', bubbles: true, cancelable: true, ...composition
+            });
+            search.dispatchEvent(tab);
+            if (tab.defaultPrevented) throw new Error('Launcher intercepted an IME-owned Tab');
+            if (document.activeElement !== search) throw new Error('IME Tab changed launcher focus');
+        }
         search.dispatchEvent(new KeyboardEvent('keydown', {
             key: 'Enter', code: 'Enter', keyCode: 229, isComposing: false, bubbles: true, cancelable: true
         }));
@@ -234,7 +243,7 @@ async function _verifyViewFailure(browser: BrowserCommand, output: string): Prom
         return true;
     })()`
     );
-    await browser("find", "role", "button", "click", "--name", "Text", "--exact");
+    await browser("find", "role", "radio", "click", "--name", "Text", "--exact");
     await browser(
         "wait",
         "--fn",
@@ -253,7 +262,7 @@ async function _verifyViewFailure(browser: BrowserCommand, output: string): Prom
         const kept = window.retainedFailedView;
         if (document.querySelector('.text-preview') !== kept.source || document.querySelector('[role=option][aria-selected=true]') !== kept.row) throw new Error('Rejected view replaced resident content');
         if (document.activeElement !== kept.input || kept.input.value !== 'retained query' || kept.input.selectionStart !== 2 || kept.input.selectionEnd !== 6) throw new Error('Rejected view reset query editing');
-        if (kept.pane.scrollTop !== 300 || !document.querySelector('.filter button[aria-pressed=true]').textContent.includes('所有类型')) throw new Error('Rejected view changed scroll or filter');
+        if (kept.pane.scrollTop !== 300 || !document.querySelector('.filter [role=radio][aria-checked=true]').textContent.includes('所有类型')) throw new Error('Rejected view changed scroll or filter');
         if (!document.querySelector('.extension-view .error').textContent.includes('EACCES: /Example/历史.db')) throw new Error('View diagnostic lost');
         window.changeLauncherLanguage('en'); return true;
     })()`
@@ -268,11 +277,11 @@ async function _verifyViewFailure(browser: BrowserCommand, output: string): Prom
     );
     await browser("wait", "--text", "无法更新剪贴板历史");
     await browser("screenshot", join(output, "view-error-chinese.png"));
-    await browser("find", "role", "button", "click", "--name", "文本", "--exact");
+    await browser("find", "role", "radio", "click", "--name", "文本", "--exact");
     await browser(
         "wait",
         "--fn",
-        "!document.querySelector('.extension-view .error') && document.querySelector('.filter button[aria-pressed=true]')?.textContent.trim() === '文本'"
+        "!document.querySelector('.extension-view .error') && document.querySelector('.filter [role=radio][aria-checked=true]')?.textContent.trim() === '文本'"
     );
     await browser("click", ".extension-view button.back");
     await browser(
@@ -490,7 +499,7 @@ async function _verifyLocalizedList(browser: BrowserCommand, output: string): Pr
         const pane = document.querySelector('.extension-viewport');
         pane.scrollTop = 300;
         window.retainedView = { input, pane, row: document.querySelector('[role=option][aria-selected=true]'),
-            document: document.querySelector('.text-preview'), filter: document.querySelector('.filter button[aria-pressed=true]'),
+            document: document.querySelector('.text-preview'), filter: document.querySelector('.filter [role=radio][aria-checked=true]'),
             reads: document.documentElement.dataset.localizationReads, events: document.documentElement.dataset.viewEventCount };
         window.changeLauncherLanguage('zh-Hans');
         return true;
@@ -507,7 +516,7 @@ async function _verifyLocalizedList(browser: BrowserCommand, output: string): Pr
         if (document.querySelector('[role=option][aria-selected=true]') !== kept.row
             || !kept.row.textContent.includes('文本') || !kept.row.textContent.includes('内容类型')) throw new Error('Selected row identity or labels changed incorrectly');
         if (document.querySelector('.extension-viewport') !== kept.pane || kept.pane.scrollTop !== 300) throw new Error('View scroll anchor changed with language');
-        if (document.querySelector('.filter button[aria-pressed=true]') !== kept.filter || kept.filter.textContent.trim() !== '所有类型') throw new Error('Filter identity changed');
+        if (document.querySelector('.filter [role=radio][aria-checked=true]') !== kept.filter || kept.filter.textContent.trim() !== '所有类型') throw new Error('Filter identity changed');
         if (!kept.document || document.querySelector('.text-preview') !== kept.document) throw new Error('Language change replaced the text document');
         if (!document.querySelector('.detail-pane').textContent.includes('内容类型')
             || !document.querySelector('.detail-pane').textContent.includes("const original = '内容';")
@@ -522,7 +531,7 @@ async function _verifyLocalizedList(browser: BrowserCommand, output: string): Pr
     );
     await browser("hover", ".extension-viewport [role=option][aria-selected=true]");
     await verifyScrollGutters(browser);
-    await _verifyRowSpacing(browser, ".extension-viewport");
+    await verifyListLayout(browser, ".extension-viewport");
     await browser("screenshot", join(output, "extension-list-chinese.png"));
     await browser("eval", "document.querySelector('.extension-viewport').scrollTop = 0; true");
     await browser("screenshot", join(output, "clipboard-facts-chinese.png"));
@@ -911,15 +920,15 @@ async function _verifyLongLabels(browser: BrowserCommand, output: string): Promi
         })()`
         );
         await browser("screenshot", join(output, `view-long-labels-${locale}.png`));
-        await browser("click", ".filter button:last-child");
-        await browser("wait", ".filter button:last-child[aria-pressed=true]");
+        await browser("click", ".filter [role=radio]:last-of-type");
+        await browser("wait", ".filter [role=radio]:last-of-type[aria-checked=true]");
         await browser("hover", ".extension-view header input");
-        await browser("hover", ".filter button:last-child");
+        await browser("hover", ".filter [role=radio]:last-of-type");
         await browser("wait", "[role=tooltip]");
         await browser(
             "eval",
             `(() => {
-            const button = document.querySelector('.filter button:last-child');
+            const button = document.querySelector('.filter [role=radio]:last-of-type');
             const tooltip = document.querySelector('[role=tooltip]');
             const bounds = tooltip.getBoundingClientRect();
             if (tooltip.textContent.trim() !== button.textContent.trim() || bounds.left < 0 || bounds.right > innerWidth)
@@ -929,8 +938,8 @@ async function _verifyLongLabels(browser: BrowserCommand, output: string): Promi
         );
         await browser("press", "Escape");
         await browser("wait", "--fn", "!document.querySelector('[role=tooltip]')");
-        await browser("click", ".filter button:first-child");
-        await browser("wait", ".filter button:first-child[aria-pressed=true]");
+        await browser("click", ".filter [role=radio]:first-of-type");
+        await browser("wait", ".filter [role=radio]:first-of-type[aria-checked=true]");
     }
     await browser("eval", "location.search = '?surface=launcher'; true");
     await browser("set", "viewport", "920", "680");
@@ -958,7 +967,7 @@ async function _verifyScrollLayout(browser: BrowserCommand, output: string): Pro
     })()`
     );
     await verifyScrollGutters(browser);
-    await _verifyRowSpacing(browser, ".root-viewport");
+    await verifyListLayout(browser, ".root-viewport");
     await browser("screenshot", join(output, "root-scrollbar-gutter.png"));
     await browser("hover", ".collection-header input");
     await browser(
@@ -1003,35 +1012,6 @@ async function _verifyScrollLayout(browser: BrowserCommand, output: string): Pro
     await browser("eval", "location.search = '?surface=launcher'; true");
     await browser("set", "viewport", "920", "680");
     await browser("wait", "input[aria-label='Search for apps and commands']");
-}
-
-async function _verifyRowSpacing(browser: BrowserCommand, selector: string): Promise<void>
-{
-    await browser("hover", `${selector} [role=option][aria-posinset='2']`);
-    await browser(
-        "eval",
-        `(() => {
-        const items = [...document.querySelectorAll('${selector} [role=option]')].slice(0, 2);
-        if (items.length !== 2 || items[0].getAttribute('aria-selected') !== 'true' || !items[1].matches(':hover'))
-            throw new Error('Spacing fixture needs adjacent selected and hovered rows');
-        const rows = items.map(item => item.matches('.collection-row') ? item : item.querySelector('.collection-row'));
-        const geometry = rows.map(row => {
-            const rect = row.getBoundingClientRect();
-            const style = getComputedStyle(row);
-            const icon = row.querySelector('.collection-icon').getBoundingClientRect();
-            if (style.backgroundClip !== 'padding-box' || style.backgroundColor === 'rgba(0, 0, 0, 0)')
-                throw new Error('Selected/hovered background did not respect the row spacing');
-            return {top:rect.top, height:rect.height, paintTop:rect.top+parseFloat(style.borderTopWidth),
-                paintBottom:rect.bottom-parseFloat(style.borderBottomWidth), iconX:icon.left-rect.left,
-                iconCenter:icon.top+icon.height/2-rect.top};
-        });
-        const [first, second] = geometry;
-        if (geometry.some(row => row.height !== 52 || row.iconCenter !== 26 || row.iconX !== 12)
-            || second.top-first.top !== 52 || second.paintTop-first.paintBottom !== 4)
-            throw new Error('Collection row geometry changed: ' + JSON.stringify(geometry));
-        return geometry;
-    })()`
-    );
 }
 
 async function _verifyActionShortcuts(browser: BrowserCommand, output: string): Promise<void>

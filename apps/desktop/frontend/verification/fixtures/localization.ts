@@ -1,5 +1,7 @@
 import applicationEn from "../../../../extensions/built-in/application/locales/en.ftl?raw";
 import applicationZh from "../../../../extensions/built-in/application/locales/zh-Hans.ftl?raw";
+import chatEn from "../../../../extensions/built-in/chat/locales/en.ftl?raw";
+import chatZh from "../../../../extensions/built-in/chat/locales/zh-Hans.ftl?raw";
 import en from "../../../../extensions/built-in/clipboard/locales/en.ftl?raw";
 import zh from "../../../../extensions/built-in/clipboard/locales/zh-Hans.ftl?raw";
 import systemEn from "../../../../extensions/built-in/system/locales/en.ftl?raw";
@@ -24,6 +26,8 @@ export const applicationScope: ExtensionResourceScope = {
 };
 
 export const applicationResources = _resources(applicationScope, applicationEn, applicationZh);
+export const chatScope: ExtensionResourceScope = { extensionId: "com.nanika.chat", identity: "d".repeat(64) };
+export const chatResources = _resources(chatScope, chatEn, chatZh);
 export const clipboardResources = _resources(clipboardScope, en, zh);
 export const systemResources = _resources(systemScope, systemEn, systemZh);
 
@@ -52,7 +56,7 @@ export function readFixtureResources(scope: ExtensionResourceScope): PreparedRes
         const [owner, resources] of [[clipboardScope, clipboardResources], [systemScope, systemResources], [
             applicationScope,
             applicationResources
-        ]] as const
+        ], [chatScope, chatResources]] as const
     )
     {
         if (scope.extensionId === owner.extensionId && scope.identity === owner.identity)

@@ -4,8 +4,6 @@ use objc2_core_graphics::{
 };
 
 // IOLLEvent.h left-device flags distinguish left/right modifier state in FlagsChanged events.
-const LEFT_CONTROL: CGEventFlags =
-    CGEventFlags::from_bits_retain(CGEventFlags::MaskControl.bits() | 0x01);
 const LEFT_SHIFT: CGEventFlags =
     CGEventFlags::from_bits_retain(CGEventFlags::MaskShift.bits() | 0x02);
 const LEFT_COMMAND: CGEventFlags =
@@ -13,7 +11,7 @@ const LEFT_COMMAND: CGEventFlags =
 const LEFT_OPTION: CGEventFlags =
     CGEventFlags::from_bits_retain(CGEventFlags::MaskAlternate.bits() | 0x20);
 
-pub(crate) fn press(key: &str) -> Result<Vec<u16>, String> {
+pub(crate) fn press(key: &str, expected_pid: Option<u32>) -> Result<Vec<u16>, String> {
     eprintln!(
         "Native input {key}: frontmost PID {:?}",
         objc2_app_kit::NSWorkspace::sharedWorkspace()
@@ -21,11 +19,13 @@ pub(crate) fn press(key: &str) -> Result<Vec<u16>, String> {
             .map(|app| app.processIdentifier())
     );
     let (code, modifiers): (u16, &[(u16, CGEventFlags)]) = match key {
-        "launcher" => (
-            111,
-            &[(59, LEFT_CONTROL), (58, LEFT_OPTION), (56, LEFT_SHIFT)]
-        ),
+        "launcher" => (101, &[(58, LEFT_OPTION)]),
         "settings" => (43, &[(55, LEFT_COMMAND)]),
+        "quit" => (12, &[(55, LEFT_COMMAND)]),
+        "go-to-folder" => (5, &[(55, LEFT_COMMAND), (56, LEFT_SHIFT)]),
+        "paste" => (9, &[(55, LEFT_COMMAND)]),
+        "select-all" => (0, &[(55, LEFT_COMMAND)]),
+        "backspace" => (51, &[]),
         "switch-app" => (48, &[(55, LEFT_COMMAND)]),
         "escape" => (53, &[]),
         "enter" => (36, &[]),
@@ -58,7 +58,7 @@ pub(crate) fn press(key: &str) -> Result<Vec<u16>, String> {
         let event = CGEvent::new_keyboard_event(Some(&source), code, pressed)
             .ok_or("Could not allocate key event")?;
         // Function keys carry Fn independently of the chord's modifier keys.
-        let key_flags = if code == 111 {
+        let key_flags = if code == 101 {
             flags | CGEventFlags::MaskSecondaryFn
         } else {
             flags
@@ -74,8 +74,12 @@ pub(crate) fn press(key: &str) -> Result<Vec<u16>, String> {
         events.push(event);
     }
     // Construct every release before posting any press so allocation failure cannot leave a modifier held.
-    for event in events {
-        CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
+    super::_require_foreground(expected_pid)?;
+    // Global session flags merge every event source and are not a per-event receipt.
+    // Post the complete ordered chord; the runner acknowledges the resulting native
+    // window/input behavior, then checks that every owned key has been released.
+    for event in &events {
+        CGEvent::post(CGEventTapLocation::HIDEventTap, Some(event));
     }
     Ok(modifiers
         .iter()
@@ -84,6 +88,26 @@ pub(crate) fn press(key: &str) -> Result<Vec<u16>, String> {
         .collect())
 }
 
+pub(crate) fn foreground_pid() -> Option<u32> {
+    objc2_app_kit::NSWorkspace::sharedWorkspace()
+        .frontmostApplication()
+        .and_then(|app| u32::try_from(app.processIdentifier()).ok())
+}
+
 pub(crate) fn is_down(key: u16) -> bool {
-    CGEventSource::key_state(CGEventSourceStateID::CombinedSessionState, key)
+    // Modifier events are FlagsChanged, not ordinary KeyDown/KeyUp events.
+    // The key bitmap can disagree with their flags, including stale Shift entries.
+    let modifier = match key {
+        54 | 55 => Some(CGEventFlags::MaskCommand),
+        56 | 60 => Some(CGEventFlags::MaskShift),
+        58 | 61 => Some(CGEventFlags::MaskAlternate),
+        59 | 62 => Some(CGEventFlags::MaskControl),
+        _ => None
+    };
+    match modifier {
+        Some(flag) => {
+            CGEventSource::flags_state(CGEventSourceStateID::CombinedSessionState).contains(flag)
+        }
+        None => CGEventSource::key_state(CGEventSourceStateID::CombinedSessionState, key)
+    }
 }

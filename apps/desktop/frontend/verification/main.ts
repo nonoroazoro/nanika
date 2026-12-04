@@ -1,12 +1,14 @@
 import { mount } from "svelte";
 
+import { readComposerText } from "./composer-text";
 import ConfirmationDialog from "../src/components/ui/ConfirmationDialog.svelte";
+import { TextSegment } from "../src/syntax/TextSegment";
 import { uiActivity } from "../src/ui/activity";
 
 import "../src/styles/global.css";
 
 const errors: string[] = [];
-Object.assign(window, { verificationErrors: errors });
+Object.assign(window, { verificationErrors: errors, TextSegment, readComposerText });
 window.addEventListener("error", event =>
 {
     errors.push(event.message);
@@ -29,7 +31,12 @@ uiActivity.subscribe(activity =>
     document.documentElement.dataset.uiActive = String(activity.visible && activity.focused);
 });
 mount(ConfirmationDialog, { target });
-if (surface === "syntax")
+if (surface === "markdown")
+{
+    const { default: MarkdownSurface } = await import("./markdown/MarkdownSurface.svelte");
+    mount(MarkdownSurface, { target });
+}
+else if (surface === "syntax")
 {
     const { default: SyntaxSurface } = await import("./syntax/SyntaxSurface.svelte");
     mount(SyntaxSurface, { target });
@@ -66,10 +73,21 @@ else if (surface === "launcher")
     const { finishInvocationFailure } = await import("./fixtures/invocation");
     Object.assign(window, { finishInvocationFailure });
     const { default: App } = await import("../src/App.svelte");
-    const { changeLauncherLanguage, failNextConfigurationSave, allowTextRead, completeViewFailure, setCatalogWarning } =
-        await import(
-            "./fixtures/tauriBridge"
-        );
+    const {
+        changeLauncherLanguage,
+        failNextConfigurationSave,
+        allowTextRead,
+        completeViewFailure,
+        setCatalogWarning,
+        completeConversationRestore,
+        publishConversationFeedback,
+        publishActivityPhase,
+        publishSubmissionReply,
+        publishContinuousTranscript,
+        publishConversationStatus
+    } = await import(
+        "./fixtures/tauriBridge"
+    );
     const { failNextLocalizationRead } = await import("./fixtures/localization");
     Object.assign(window, {
         changeLauncherLanguage,
@@ -77,7 +95,13 @@ else if (surface === "launcher")
         failNextConfigurationSave,
         allowTextRead,
         completeViewFailure,
-        setCatalogWarning
+        setCatalogWarning,
+        completeConversationRestore,
+        publishConversationFeedback,
+        publishActivityPhase,
+        publishSubmissionReply,
+        publishContinuousTranscript,
+        publishConversationStatus
     });
     mount(App, { target });
 }

@@ -17,16 +17,17 @@ dev-fresh:
 activate pid:
     bun tooling/development/activate.ts {{pid}}
 
-check:
-    bun run check
+# Full repository validation, only when explicitly requested or required by CI/release.
+check-all:
+    bun run check:all
 
 # Run a scenario in the platform's real Tauri WebView.
 verify-native scenario="syntax:rendering":
     bun tooling/verification/native.ts {{scenario}}
 
 # Verify real frontend components in an owned headless Chromium session.
-verify-ui surface="settings":
-    bun tooling/verification/ui.ts {{surface}}
+verify-ui *surfaces="settings":
+    bun tooling/verification/ui.ts {{surfaces}}
 
 # Drive an isolated real application through WebDriver and native OS input.
 verify-e2e scenario="application":

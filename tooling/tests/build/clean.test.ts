@@ -15,7 +15,7 @@ test("manual clean deletes the entire repository target, ignores cwd and tolerat
         {
             await Bun.write(join(fixture, file), Bun.file(join(repository, file)));
         }
-        await Bun.write(join(fixture, "package.json"), JSON.stringify({ packageManager: `bun@${Bun.version}` }));
+        await Bun.write(join(fixture, "package.json"), JSON.stringify({ engines: { bun: ">=1.3.6" } }));
         await Bun.write(join(fixture, "target/cargo/debug/deps/object"), "cached compiler output");
         await Bun.write(join(fixture, "target/release/bundle/app"), "published bundle");
         await Bun.write(join(fixture, "target/.build-locks/dev.sqlite"), "lock");

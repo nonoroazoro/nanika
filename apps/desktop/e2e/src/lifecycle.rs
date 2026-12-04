@@ -12,10 +12,14 @@ pub(crate) fn plugin(directory: PathBuf) -> tauri::plugin::TauriPlugin<tauri::Wr
             std::thread::Builder::new()
                 .name("e2e-owner".into())
                 .spawn(move || {
-                    // EOF ties the isolated App to its runner, including runner crashes.
+                    // EOF revokes this isolated runner's ownership. Product quit
+                    // confirmation applies to user work, not abandoned test work.
                     let mut byte = [0];
                     let result = std::io::stdin().read(&mut byte);
-                    app.exit(if matches!(result, Ok(0)) { 0 } else { 1 });
+                    nanika_desktop::close_owned_test(
+                        &app,
+                        if matches!(result, Ok(0)) { 0 } else { 1 }
+                    );
                 })?;
             Ok(())
         })
@@ -62,6 +66,8 @@ fn _record(
     }
     let state = serde_json::json!({
         "pid": std::process::id(),
+        "foregroundPid": crate::input::foreground_pid(),
+        "acceptedWork": nanika_desktop::native_background_work(app),
         "identity": app.config().identifier,
         "platform": std::env::consts::OS,
         "webviewVersion": tauri::webview_version()?,

@@ -80,7 +80,7 @@ async function _fixture(): Promise<string>
     await Bun.write(
         join(fixture, "package.json"),
         JSON.stringify({
-            packageManager: `bun@${Bun.version}`,
+            engines: { bun: ">=1.3.6" },
             scripts: { tauri: "bun tauri.ts" }
         })
     );

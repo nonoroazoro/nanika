@@ -1,5 +1,6 @@
 import { join } from "node:path";
 
+import { verifyChatSettings } from "./chat-settings.ts";
 import { verifyScrollGutters } from "../scroll-area.ts";
 
 import type { BrowserCommand } from "../BrowserCommand.ts";
@@ -12,10 +13,39 @@ import type { BrowserCommand } from "../BrowserCommand.ts";
  */
 export async function verifySettings(browser: BrowserCommand, output: string): Promise<void>
 {
+    await verifyChatSettings(browser, output);
     await _verifyScrollLayout(browser, output);
     await _verifyLanguageLayout(browser, output);
+    await _verifyThemeControl(browser, output);
     await _verifyLongSettingsText(browser, output);
     await _verifyLifecycle(browser, output);
+    await browser(
+        "eval",
+        `(() => {
+        const add = document.querySelector('.directory-toolbar button');
+        const remove = document.querySelector('.directory-items .remove-folder');
+        if (!add || !remove) throw new Error('Directory toolbar or remove button missing');
+        const addRight = add.getBoundingClientRect().right;
+        const removeRight = remove.getBoundingClientRect().right;
+        if (Math.abs(addRight - removeRight) > 4) {
+            throw new Error('Directory remove button misaligned from Add folder: ' + JSON.stringify({addRight, removeRight}));
+        }
+        const configHeading = document.querySelector('.configuration-group > h2');
+        const actionGroup = document.querySelector('.action-group');
+        const actionHeading = actionGroup?.querySelector('h2');
+        if (!configHeading || !actionGroup || !actionHeading) throw new Error('Settings section headings missing');
+        for (const heading of [configHeading, actionHeading]) {
+            const style = getComputedStyle(heading);
+            if (style.fontSize !== '12px' || style.fontWeight !== '500' || style.marginBottom !== '8px') {
+                throw new Error('Section heading mismatch: ' + JSON.stringify({fontSize: style.fontSize, fontWeight: style.fontWeight, marginBottom: style.marginBottom}));
+            }
+        }
+        if (getComputedStyle(actionGroup).marginTop !== '0px') {
+            throw new Error('Action group still has extra top margin: ' + getComputedStyle(actionGroup).marginTop);
+        }
+        return true;
+    })()`
+    );
     await browser("fill", "input[aria-label='Maximum history entries']", "75");
     await browser(
         "find",
@@ -377,6 +407,172 @@ async function _verifyLanguageLayout(browser: BrowserCommand, output: string): P
             await browser("screenshot", join(output, `language-layout-${width}-${locale}-${reduced}.png`));
         }
     }
+    await browser("set", "media", "dark");
+    await browser("eval", "location.href = location.origin + '/?surface=settings'");
+    await browser("set", "viewport", "920", "680");
+    await browser("wait", "input[aria-label='Maximum history entries']");
+}
+
+async function _verifyThemeControl(browser: BrowserCommand, output: string): Promise<void>
+{
+    await browser("eval", "location.href = location.origin + '/?surface=settings'");
+    await browser("set", "viewport", "920", "680");
+    await browser("set", "media", "light", "no-preference");
+    await browser("find", "role", "button", "click", "--name", "General", "--exact");
+    await browser("wait", "[role=radiogroup][aria-label='Theme'][data-ready]");
+    await browser(
+        "eval",
+        `document.fonts.ready.then(() => {
+        const group = document.querySelector('[role=radiogroup][aria-label="Theme"]');
+        const items = [...group.querySelectorAll('[role=radio]')];
+        if (items.map(item => item.textContent.trim()).join('|') !== 'System|Light|Dark') {
+            throw new Error('Unexpected Theme segments: ' + items.map(item => item.textContent.trim()).join('|'));
+        }
+        const checked = group.querySelector('[role=radio][aria-checked="true"]');
+        if (checked?.textContent.trim() !== 'System') throw new Error('Theme did not start on System');
+        const indicator = group.querySelector('.segmented-indicator');
+        const ir = indicator.getBoundingClientRect();
+        const cr = checked.getBoundingClientRect();
+        if (Math.abs(ir.left - cr.left) > 1 || Math.abs(ir.width - cr.width) > 1) {
+            throw new Error('Indicator misaligned initially: ' + JSON.stringify({ir, cr}));
+        }
+        return true;
+    })`
+    );
+    await browser("screenshot", join(output, "theme-segmented-light.png"));
+    await browser(
+        "eval",
+        `(() => {
+        const group = document.querySelector('[role=radiogroup][aria-label="Theme"]');
+        const row = group.closest('.row');
+        const items = [...group.querySelectorAll('[role=radio]')];
+        const rect = element => { const {x,y,width,height} = element.getBoundingClientRect(); return {x,y,width,height}; };
+        const sample = () => ({
+            row: rect(row),
+            items: items.map(rect),
+            minOpacity: Math.min(...items.map(item => Number.parseFloat(getComputedStyle(item).opacity)))
+        });
+        const state = window.themeMotion = { group, items, initial: sample(), frames: [], done: false };
+        const started = performance.now();
+        const frame = () => {
+            state.frames.push(sample());
+            if (performance.now() - started < 450) requestAnimationFrame(frame);
+            else state.done = true;
+        };
+        requestAnimationFrame(frame);
+        return true;
+    })()`
+    );
+    await browser("find", "role", "radio", "click", "--name", "Dark", "--exact");
+    await new Promise(resolve =>
+    {
+        setTimeout(resolve, 60);
+    });
+    await browser("find", "role", "radio", "click", "--name", "Light", "--exact");
+    await browser(
+        "wait",
+        "--fn",
+        "window.themeMotion.done && document.querySelector('[role=radiogroup][aria-label=Theme] [role=radio][aria-checked=true]')?.textContent.trim() === 'Light'"
+    );
+    await browser(
+        "eval",
+        `(() => {
+        const state = window.themeMotion;
+        for (const frame of state.frames) {
+            if (frame.minOpacity < 1) throw new Error('Theme segment faded during switch: ' + frame.minOpacity);
+            for (const key of ['x','y','width','height']) {
+                if (Math.abs(frame.row[key] - state.initial.row[key]) > 0.5) {
+                    throw new Error('Theme row shifted: ' + JSON.stringify({initial: state.initial.row, frame: frame.row}));
+                }
+                for (let index = 0; index < state.items.length; index++) {
+                    if (Math.abs(frame.items[index][key] - state.initial.items[index][key]) > 0.5) {
+                        throw new Error('Theme segment shifted: ' + JSON.stringify({index, key, initial: state.initial.items[index], frame: frame.items[index]}));
+                    }
+                }
+            }
+        }
+        const indicator = state.group.querySelector('.segmented-indicator');
+        if (indicator.getAnimations().length !== 0) throw new Error('Indicator animation did not settle');
+        const light = state.group.querySelector('[role=radio][aria-checked="true"]');
+        const ir = indicator.getBoundingClientRect();
+        const lr = light.getBoundingClientRect();
+        if (Math.abs(ir.left - lr.left) > 1 || Math.abs(ir.width - lr.width) > 1) {
+            throw new Error('Indicator did not settle on Light: ' + JSON.stringify({ir, lr}));
+        }
+        return true;
+    })()`
+    );
+    await browser("press", "ArrowRight");
+    await browser(
+        "wait",
+        "--fn",
+        "document.activeElement?.textContent.trim() === 'Dark' && document.activeElement?.getAttribute('aria-checked') === 'true'"
+    );
+    await browser("press", "ArrowLeft");
+    await browser(
+        "wait",
+        "--fn",
+        "document.activeElement?.textContent.trim() === 'Light' && document.activeElement?.getAttribute('aria-checked') === 'true'"
+    );
+    await browser("press", "ArrowRight");
+    await browser(
+        "wait",
+        "--fn",
+        "document.activeElement?.textContent.trim() === 'Dark' && document.activeElement?.getAttribute('aria-checked') === 'true'"
+    );
+    await browser("press", "ArrowRight");
+    await browser(
+        "wait",
+        "--fn",
+        "document.activeElement?.textContent.trim() === 'System' && document.activeElement?.getAttribute('aria-checked') === 'true'"
+    );
+    await browser("set", "media", "light", "reduced-motion");
+    await browser("find", "role", "radio", "click", "--name", "Dark", "--exact");
+    await browser(
+        "eval",
+        `(() => {
+        const group = document.querySelector('[role=radiogroup][aria-label="Theme"]');
+        const indicator = group.querySelector('.segmented-indicator');
+        if (indicator.getAnimations().length !== 0) throw new Error('Reduced motion started an indicator animation');
+        const dark = group.querySelector('[role=radio][aria-checked="true"]');
+        if (dark?.textContent.trim() !== 'Dark') throw new Error('Reduced motion click did not select Dark');
+        const ir = indicator.getBoundingClientRect();
+        const dr = dark.getBoundingClientRect();
+        if (Math.abs(ir.left - dr.left) > 1 || Math.abs(ir.width - dr.width) > 1) {
+            throw new Error('Reduced motion indicator did not snap to Dark: ' + JSON.stringify({ir, dr}));
+        }
+        return true;
+    })()`
+    );
+    await browser("set", "media", "dark", "no-preference");
+    await browser("screenshot", join(output, "theme-segmented-dark.png"));
+    await browser("set", "viewport", "620", "520");
+    await browser("eval", "window.changeSettingsLanguage('zh-Hans')");
+    await browser("wait", "--fn", "document.documentElement.lang === 'zh-Hans'");
+    await browser(
+        "eval",
+        `document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(resolve))).then(() => {
+        if (document.documentElement.scrollWidth > innerWidth || document.body.scrollWidth > innerWidth) {
+            throw new Error('Settings overflowed horizontally in narrow Chinese theme view');
+        }
+        const group = document.querySelector('[role=radiogroup][aria-label="主题"]');
+        if (!group) throw new Error('Chinese Theme segmented group missing');
+        for (const label of group.querySelectorAll('.segmented-label')) {
+            if (label.scrollWidth > label.clientWidth + 0.5) {
+                throw new Error('Chinese theme label truncated: ' + label.textContent);
+            }
+        }
+        const indicator = group.querySelector('.segmented-indicator');
+        const checked = group.querySelector('[role=radio][aria-checked="true"]');
+        const ir = indicator.getBoundingClientRect();
+        const cr = checked.getBoundingClientRect();
+        if (Math.abs(ir.left - cr.left) > 1 || Math.abs(ir.width - cr.width) > 1) {
+            throw new Error('Indicator misaligned after narrow Chinese resize: ' + JSON.stringify({ir, cr}));
+        }
+        return true;
+    })`
+    );
+    await browser("screenshot", join(output, "theme-segmented-zh-narrow.png"));
     await browser("set", "media", "dark");
     await browser("eval", "location.href = location.origin + '/?surface=settings'");
     await browser("set", "viewport", "920", "680");
@@ -895,6 +1091,34 @@ async function _verifyHostCopy(browser: BrowserCommand, output: string): Promise
 {
     await browser("eval", "location.search = '?surface=settings&platform=windows'; true");
     await browser("wait", "button[aria-label='Minimize']");
+    await browser(
+        "eval",
+        `(async () => {
+        const button = document.querySelector('.maximize-window');
+        const svg = button.querySelector('svg');
+        const path = svg.querySelector('path');
+        const initial = path.getAttribute('d');
+        const bounds = JSON.stringify(button.getBoundingClientRect().toJSON());
+        const frames = new Set();
+        button.click();
+        for (let i = 0; i < 45; i++) {
+            await new Promise(requestAnimationFrame);
+            frames.add(path.getAttribute('d'));
+        }
+        if (button.getAttribute('aria-label') !== 'Restore' || frames.size < 3 || path.getAttribute('d') === initial) throw new Error('Caption icon did not morph to restore');
+        button.click();
+        await new Promise(requestAnimationFrame);
+        button.click();
+        await new Promise(requestAnimationFrame);
+        button.click();
+        for (let i = 0; i < 60; i++) await new Promise(requestAnimationFrame);
+        if (button.getAttribute('aria-label') !== 'Maximize') throw new Error('Caption reversal lost latest state');
+        if (JSON.stringify(button.getBoundingClientRect().toJSON()) !== bounds) throw new Error('Caption morph shifted layout');
+        const style = getComputedStyle(svg);
+        if (style.strokeLinecap !== 'butt' || style.strokeLinejoin !== 'miter' || svg.getBoundingClientRect().width !== 16) throw new Error('Windows caption geometry changed');
+        return true;
+    })()`
+    );
     await browser("find", "role", "button", "click", "--name", "General", "--exact");
     await browser("find", "role", "button", "click", "--name", "Open launcher shortcut", "--exact");
     await browser("wait", "--text", "Press keys…");

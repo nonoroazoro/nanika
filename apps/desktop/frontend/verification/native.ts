@@ -9,7 +9,9 @@ export async function runNative(): Promise<void>
 {
     await invoke("verification_progress", { message: "Frontend started" });
     const scenario = new URLSearchParams(location.search).get("scenario");
-    const surface = scenario === "localization:switching" ? null : await syntaxScenarios.promise;
+    const surface = scenario === "localization:switching" || scenario === "conversation:lifecycle"
+        ? null
+        : await syntaxScenarios.promise;
     await invoke("verification_progress", { message: "Verification surface mounted" });
     try
     {
@@ -38,6 +40,11 @@ export async function runNative(): Promise<void>
             {
                 const { verifyLocalization } = await import("./localization");
                 result = await verifyLocalization();
+            }
+            else if (scenario === "conversation:lifecycle")
+            {
+                const { verifyConversationLifecycle } = await import("./conversation-lifecycle");
+                result = await verifyConversationLifecycle();
             }
             else if (scenario === "syntax:rendering" && surface)
             {
@@ -83,6 +90,7 @@ export async function runNative(): Promise<void>
         }
         if (
             scenario !== "syntax:lifecycle" && scenario !== "localization:switching"
+            && scenario !== "conversation:lifecycle"
             && visibilityChanges.includes("hidden")
         )
         {

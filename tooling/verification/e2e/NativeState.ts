@@ -1,6 +1,8 @@
 export interface NativeState
 {
     pid: number;
+    foregroundPid: number | null;
+    acceptedWork: boolean;
     identity: string;
     platform: string;
     webviewVersion: string;

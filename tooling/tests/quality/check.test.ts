@@ -36,7 +36,7 @@ test.runIf(process.platform === "darwin").each(["SIGINT", "SIGTERM"] as const)(
                 setInterval(() => {}, 1000);
             `
             );
-            check = Bun.spawn(["bun", "tooling/quality/check.ts"], {
+            check = Bun.spawn(["bun", "tooling/quality/check.ts", "--all"], {
                 cwd: fixture,
                 stdout: "pipe",
                 stderr: "pipe"
@@ -83,7 +83,7 @@ test("a failed command preserves its exit cause and stops before later stages", 
     try
     {
         await Bun.write(join(fixture, "worker.ts"), "process.exit(23);");
-        const check = Bun.spawn(["bun", "tooling/quality/check.ts"], {
+        const check = Bun.spawn(["bun", "tooling/quality/check.ts", "--all"], {
             cwd: fixture,
             stdout: "pipe",
             stderr: "pipe"
@@ -96,6 +96,27 @@ test("a failed command preserves its exit cause and stops before later stages", 
             "check-work"
         ]);
         expect(await Bun.file(join(fixture, "later-stage")).exists()).toBe(false);
+    }
+    finally
+    {
+        await rm(fixture, { recursive: true, force: true });
+    }
+});
+
+test("full validation without explicit scope exits before creating build output", async () =>
+{
+    const fixture = await _fixture();
+    try
+    {
+        const check = Bun.spawn(["bun", "tooling/quality/check.ts"], {
+            cwd: fixture,
+            stdout: "pipe",
+            stderr: "pipe"
+        });
+        const [code, stderr] = await Promise.all([check.exited, new Response(check.stderr).text()]);
+        expect(code).not.toBe(0);
+        expect(stderr).toContain("requires --all");
+        expect(await Bun.file(join(fixture, "target/.build-locks/cargo.sqlite")).exists()).toBe(false);
     }
     finally
     {
@@ -131,7 +152,7 @@ async function _fixture(): Promise<string>
     await Bun.write(
         join(directory, "package.json"),
         JSON.stringify({
-            packageManager: `bun@${Bun.version}`
+            engines: { bun: ">=1.3.6" }
         })
     );
     await Bun.write(

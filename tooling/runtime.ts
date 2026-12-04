@@ -1,7 +1,7 @@
 const manifest = await Bun.file(new URL("../package.json", import.meta.url)).json() as {
-    packageManager: string;
+    engines: { bun: string; };
 };
-if (`bun@${Bun.version}` !== manifest.packageManager)
+if (!Bun.semver.satisfies(Bun.version, manifest.engines.bun))
 {
-    throw new Error(`Expected ${manifest.packageManager}; found bun@${Bun.version}.`);
+    throw new Error(`Expected bun ${manifest.engines.bun}; found bun@${Bun.version}.`);
 }

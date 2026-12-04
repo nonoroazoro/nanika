@@ -38,6 +38,38 @@ test("closing managed input awaits restoration and repeated stop is harmless", a
     }
 });
 
+test("stopping an owned process reports a terminal result even without a numeric exit code", async () =>
+{
+    const directory = await _directory();
+    const child = await OwnedProcess.spawn(
+        await processRunner(),
+        ["bun", "-e", "setInterval(() => {}, 1000)"],
+        directory,
+        process.env,
+        true
+    );
+    try
+    {
+        await child.control("stop");
+        await child.exited;
+        expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+        if (process.platform === "darwin")
+        {
+            expect(child.exitCode).toBeNull();
+            expect(child.signalCode).toBe(15);
+        }
+        expect(_alive(child.pid)).toBe(false);
+        await child.control("close");
+        await child.control("stop");
+    }
+    finally
+    {
+        await child.control("stop");
+        await child.exited;
+        await rm(directory, { recursive: true });
+    }
+});
+
 test("a crashed Bun owner revokes its command and descendants through pipe EOF", async () =>
 {
     const directory = await _directory();

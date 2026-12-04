@@ -5,8 +5,15 @@ mod platform;
 #[path = "input/windows.rs"]
 mod platform;
 
-pub(crate) fn press(key: &str) -> Result<Vec<u16>, String> {
-    platform::press(key)
+pub(crate) fn press(key: &str, expected_pid: Option<u32>) -> Result<Vec<u16>, String> {
+    if key == "quit" && expected_pid.is_none() {
+        return Err("Native quit requires an expected foreground process".into());
+    }
+    platform::press(key, expected_pid)
+}
+
+pub(crate) fn foreground_pid() -> Option<u32> {
+    platform::foreground_pid()
 }
 
 pub(crate) fn wait_for_release(keys: &[u16]) -> Result<(), String> {
@@ -18,6 +25,17 @@ pub(crate) fn wait_for_release(keys: &[u16]) -> Result<(), String> {
             ));
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    Ok(())
+}
+
+fn _require_foreground(expected_pid: Option<u32>) -> Result<(), String> {
+    if let Some(expected) = expected_pid
+        && foreground_pid() != Some(expected)
+    {
+        return Err(format!(
+            "Refusing native input: foreground process is not owned PID {expected}"
+        ));
     }
     Ok(())
 }

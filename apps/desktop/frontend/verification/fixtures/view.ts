@@ -1,9 +1,12 @@
+import type { FixtureView } from "./ConversationFixture";
 import type { ListItem } from "../../src/generated/ListItem";
-import type { View } from "../../src/generated/View";
+
+type DetailFixtureView = Extract<FixtureView, { kind: "detail"; }>;
+type ListFixtureView = Extract<FixtureView, { kind: "list"; }>;
 
 const content = "const original = '内容';";
 
-export const textReadFailure: View = {
+export const textReadFailure: DetailFixtureView = {
     kind: "detail",
     detail: {
         title: "Retained text",
@@ -38,10 +41,11 @@ const items: ListItem[] = Array.from({ length: 80 }, (_, index) => ({
     actions: []
 }));
 
-export const localizedList: View = {
+export const localizedList: ListFixtureView = {
     kind: "list",
     list: {
         title: { message: "extension-name" },
+        has_more: false,
         search_placeholder: { message: "view-search-placeholder" },
         search_text: "",
         empty_title: { message: "view-empty-title" },
@@ -88,8 +92,8 @@ export const localizedList: View = {
     }
 };
 
-export const localizedFiles: View = structuredClone(localizedList);
-if (localizedFiles.kind === "list" && localizedFiles.list.detail)
+export const localizedFiles: ListFixtureView = structuredClone(localizedList);
+if (localizedFiles.list.detail)
 {
     localizedFiles.list.detail.title = null;
     localizedFiles.list.detail.content = {
@@ -102,8 +106,8 @@ if (localizedFiles.kind === "list" && localizedFiles.list.detail)
     };
 }
 
-export const longLabels: View = structuredClone(localizedList);
-if (longLabels.kind === "list" && longLabels.list.filter && longLabels.list.detail)
+export const longLabels: ListFixtureView = structuredClone(localizedList);
+if (longLabels.list.filter && longLabels.list.detail)
 {
     const title = {
         fallback: "ExtendedClipboardContentMetadata".repeat(3),

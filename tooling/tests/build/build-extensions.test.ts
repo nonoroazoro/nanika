@@ -32,10 +32,16 @@ test("concurrent builds stage independent copies and repeated builds preserve un
             expect(configuration.bundle.externalBin.length).toBeGreaterThan(0);
             const resources = Object.entries(configuration.bundle.resources);
             const icons = resources.filter(([, path]) => path.startsWith("extensions/") && path.endsWith(".png"));
-            expect(icons).toHaveLength(configuration.bundle.externalBin.length);
+            expect(icons.filter(([, path]) => path.endsWith("/assets/icon.png")))
+                .toHaveLength(configuration.bundle.externalBin.length);
+            const providerRoot = "extensions/com.nanika.chat/assets/providers/";
+            const providerIcons = icons.filter(([, path]) => path.startsWith(providerRoot));
+            const providerNames = providerIcons.map(([, path]) => path.slice(path.lastIndexOf("/") + 1));
+            providerNames.sort((left, right) => left.localeCompare(right));
+            expect(providerNames).toEqual(["claude.png", "codex.png", "cursor.png", "grok.png", "opencode.png"]);
             for (const [source, destination] of icons)
             {
-                expect(destination).toMatch(/^extensions\/com\.nanika\.[a-z]+\/assets\/icon\.png$/);
+                expect(destination).toMatch(/^extensions\/com\.nanika\.[a-z]+\/assets\/[a-z/]+\.png$/);
                 expect(new Uint8Array(await Bun.file(source).arrayBuffer()).slice(0, 8)).toEqual(
                     new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
                 );
@@ -44,7 +50,7 @@ test("concurrent builds stage independent copies and repeated builds preserve un
             {
                 return path.startsWith("extensions/") && path.endsWith(".ftl");
             });
-            expect(translations).toHaveLength(configuration.bundle.externalBin.length * 2);
+            expect(translations).toHaveLength((configuration.bundle.externalBin.length) * 2);
             for (const [source, destination] of translations)
             {
                 expect(destination).toMatch(/^extensions\/com\.nanika\.[a-z]+\/locales\/(en|zh-Hans)\.ftl$/);
@@ -116,7 +122,9 @@ test("staging replaces changed binaries even when size and modification time mat
             expect(config.bundle.externalBin.length).toBeGreaterThan(0);
             for (const name of await readdir(join(target, "sidecars")))
             {
-                expect(await Bun.file(join(target, "sidecars", name)).text()).toBe(version);
+                expect(await Bun.file(join(target, "sidecars", name)).text()).toBe(
+                    version
+                );
                 await utimes(join(target, "sidecars", name), new Date(0), new Date(0));
             }
         }

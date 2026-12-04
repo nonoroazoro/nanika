@@ -8,6 +8,13 @@ import { buildExtensions } from "../build/build-extensions.ts";
 import { withBuildTarget } from "../build/with-build-target.ts";
 import { generateTypes } from "../types/generate.ts";
 
+if (process.argv.length !== 3 || process.argv[2] !== "--all")
+{
+    throw new Error(
+        "Full-repository validation requires --all. Use scoped checks for routine edits; run just check-all only when explicitly requested or required by CI/release."
+    );
+}
+
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const desktop = join(root, "apps/desktop");
 if (process.platform !== "darwin" && process.platform !== "win32")

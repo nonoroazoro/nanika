@@ -1,38 +1,264 @@
 import "../runtime.ts";
 
+import { existsSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { dirname, join, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 import { buildVerificationFrontend } from "./frontend.ts";
+import { verifyChatProviders } from "./surfaces/chat-providers.ts";
+import { verifyComposer } from "./surfaces/composer.ts";
+import { verifyConversationKeyboard } from "./surfaces/conversation-keyboard.ts";
+import { verifyConversationMarkdown } from "./surfaces/conversation-markdown.ts";
+import { verifyConversationNavigation } from "./surfaces/conversation-navigation.ts";
+import { verifyConversationRefinements } from "./surfaces/conversation-refinements.ts";
+import { verifyConversationRich } from "./surfaces/conversation-rich.ts";
+import { verifyConversationDiagnostics, verifyConversationStatus } from "./surfaces/conversation-status.ts";
+import { verifyConversationSubmit } from "./surfaces/conversation-submit.ts";
+import { verifyContinuousTranscript } from "./surfaces/conversation-transcript.ts";
+import { verifyConversation, verifyConversationEntry } from "./surfaces/conversation.ts";
 import { verifyLauncher } from "./surfaces/launcher.ts";
+import { measureMarkdown } from "./surfaces/markdown-performance.ts";
+import { verifyMarkdown } from "./surfaces/markdown.ts";
 import { verifySettings } from "./surfaces/settings.ts";
 import { verifySyntax } from "./surfaces/syntax.ts";
 import { withBuildTarget } from "../build/with-build-target.ts";
 
-const surface = process.argv[2] ?? "settings";
-if (!["settings", "launcher", "syntax"].includes(surface))
-{
-    throw new Error("Usage: just verify-ui <settings|launcher|syntax>");
-}
+import type { BrowserCommand } from "./BrowserCommand.ts";
+
+const VERIFIERS: Record<string, (browser: BrowserCommand, output: string) => Promise<void>> = {
+    settings: verifySettings,
+    launcher: verifyLauncher,
+    providers: verifyChatProviders,
+    syntax: verifySyntax,
+    markdown: verifyMarkdown,
+    "markdown-performance": measureMarkdown,
+    "conversation-markdown": verifyConversationMarkdown,
+    conversation: verifyConversation,
+    "conversation-entry": verifyConversationEntry,
+    "conversation-rich": verifyConversationRich,
+    "conversation-submit": verifyConversationSubmit,
+    "conversation-refinements": verifyConversationRefinements,
+    composer: verifyComposer,
+    "conversation-status": verifyConversationStatus,
+    "conversation-diagnostics": verifyConversationDiagnostics,
+    "conversation-navigation": verifyConversationNavigation,
+    "conversation-transcript": verifyContinuousTranscript,
+    "conversation-keyboard": verifyConversationKeyboard
+};
+
+const { prepared, surfaces } = _parseArguments(process.argv.slice(2));
 const root = fileURLToPath(new URL("../..", import.meta.url));
-const prepared = process.argv[3];
 if (prepared)
 {
-    await _verify(surface, resolve(prepared));
+    await _verify(surfaces, resolve(prepared));
 }
 else
 {
     await withBuildTarget(root, "verification", async (target, run) =>
     {
         const dist = join(target, "frontend");
-        await buildVerificationFrontend(root, dist);
-        await run(["bun", "tooling/verification/ui.ts", surface, dist], root, {}, "cooperative");
+        await buildVerificationFrontend(root, dist, !surfaces.includes("markdown-performance"));
+        await run(["bun", "tooling/verification/ui.ts", "--prepared", dist, ...surfaces], root, {}, "cooperative");
     });
 }
 
-async function _verify(selected: string, dist: string): Promise<void>
+function _parseArguments(argv: string[]): { prepared: string | null; surfaces: string[]; }
+{
+    let preparedDirectory: string | null = null;
+    const selected: string[] = [];
+    for (let index = 0; index < argv.length; index++)
+    {
+        const argument = argv[index];
+        if (argument === undefined)
+        {
+            continue;
+        }
+        if (argument === "--prepared")
+        {
+            const value = argv[++index];
+            if (!value)
+            {
+                throw new Error("Missing directory argument after --prepared");
+            }
+            preparedDirectory = value;
+            continue;
+        }
+        selected.push(argument);
+    }
+    const requested = selected.length > 0 ? selected : ["settings"];
+    for (const surface of requested)
+    {
+        if (!VERIFIERS[surface])
+        {
+            throw new Error("Usage: just verify-ui <surface...> (e.g. launcher conversation)");
+        }
+    }
+    if (requested.length > 1 && requested.includes("markdown-performance"))
+    {
+        throw new Error("markdown-performance must run alone in production diagnostics-off mode.");
+    }
+    return { prepared: preparedDirectory, surfaces: requested };
+}
+
+function _isExecutableFile(path: string): boolean
+{
+    try
+    {
+        return existsSync(path) && statSync(path).size > 0;
+    }
+    catch
+    {
+        return false;
+    }
+}
+
+function _resolveAgentBrowser(launcherPath: string): string[]
+{
+    const packageRoot = dirname(dirname(launcherPath));
+    let archKey: string | null = null;
+    if (process.arch === "x64")
+    {
+        archKey = "x64";
+    }
+    else if (process.arch === "arm64")
+    {
+        archKey = "arm64";
+    }
+    if (!archKey)
+    {
+        return ["bun", launcherPath];
+    }
+    let candidates: string[] = [];
+    let packageNames: string[] = [];
+    let packageFile = "";
+    if (process.platform === "darwin")
+    {
+        candidates = [`agent-browser-darwin-${archKey}`];
+        packageNames = [`@agent-browser/cli-darwin-${archKey}`];
+        packageFile = "agent-browser";
+    }
+    else if (process.platform === "win32")
+    {
+        candidates = archKey === "arm64"
+            ? ["agent-browser-win32-arm64.exe", "agent-browser-win32-x64.exe"]
+            : ["agent-browser-win32-x64.exe"];
+        packageNames = ["@agent-browser/cli-win32-x64-msvc"];
+        packageFile = "agent-browser.exe";
+    }
+    else if (process.platform === "linux")
+    {
+        candidates = [`agent-browser-linux-${archKey}`, `agent-browser-linux-musl-${archKey}`];
+        packageNames = [`@agent-browser/cli-linux-${archKey}-gnu`, `@agent-browser/cli-linux-${archKey}-musl`];
+        packageFile = "agent-browser";
+    }
+    for (const name of candidates)
+    {
+        const candidate = join(packageRoot, "bin", name);
+        if (_isExecutableFile(candidate))
+        {
+            return [candidate];
+        }
+    }
+    const require = createRequire(join(packageRoot, "package.json"));
+    for (const packageName of packageNames)
+    {
+        try
+        {
+            const manifest = require.resolve(`${packageName}/package.json`);
+            const candidate = join(dirname(manifest), "bin", packageFile);
+            if (_isExecutableFile(candidate))
+            {
+                return [candidate];
+            }
+        }
+        catch
+        {
+            // Try remaining platform candidates before falling back to the JS wrapper.
+        }
+    }
+    return ["bun", launcherPath];
+}
+
+async function _runSurface(selected: string, browser: BrowserCommand, baseUrl: string, output: string): Promise<void>
+{
+    const started = performance.now();
+    await browser("set", "media", "light", "no-preference");
+    const renderSurface = selected === "markdown-performance" ? "markdown" : selected;
+    await browser(
+        "open",
+        `${baseUrl}?surface=${
+            selected.startsWith("conversation") || selected === "providers" || selected === "composer"
+                ? "launcher"
+                : renderSurface
+        }&syntax=on`
+    );
+    await browser("set", "viewport", ...(selected === "settings" ? ["920", "680"] : ["760", "520"]));
+    await browser("eval", "document.fonts.ready.then(() => true)");
+    if (selected === "syntax")
+    {
+        await browser("wait", "--fn", "window.syntaxReady === true");
+        await browser("eval", "window.prepareSyntaxInteraction().then(() => true)");
+    }
+    for (const theme of ["light", "dark"])
+    {
+        await browser("set", "media", theme);
+        await browser("snapshot", "-i");
+        await browser("screenshot", join(output, `${selected}-${theme}.png`));
+    }
+    const verify = VERIFIERS[selected];
+    if (!verify)
+    {
+        throw new Error(`Unknown verification surface: ${selected}`);
+    }
+    await verify(browser, output);
+    await browser(
+        "eval",
+        "(() => { if (window.verificationErrors?.length) throw new Error(window.verificationErrors.join('\\n')); return true; })()"
+    );
+    await browser("errors");
+    await browser(
+        "eval",
+        `({ userAgent: navigator.userAgent, width: innerWidth, height: innerHeight, scale: devicePixelRatio, visibility: document.visibilityState, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches })`
+    );
+    if (selected === "settings" || selected === "launcher")
+    {
+        for (const state of ["empty", "loading", "failure"])
+        {
+            await browser("open", `${baseUrl}?surface=${selected}&state=${state}`);
+            if (state === "failure")
+            {
+                await browser("wait", "[role=alert]");
+            }
+            else if (state === "loading")
+            {
+                await browser("wait", "[role=status]");
+            }
+            else if (selected === "settings")
+            {
+                await browser(
+                    "wait",
+                    "--fn",
+                    "document.querySelector('[aria-label=\"Settings content\"]')?.getAttribute('aria-busy') === 'false'"
+                );
+            }
+            else
+            {
+                await browser("wait", "--text", "No results");
+            }
+            await browser("screenshot", join(output, `${selected}-${state}.png`));
+            await browser(
+                "eval",
+                "(() => { if (window.verificationErrors.length) throw new Error(window.verificationErrors.join('; ')); return true; })()"
+            );
+        }
+    }
+    console.log(`[ui] ${selected} passed in ${((performance.now() - started) / 1000).toFixed(1)}s`);
+}
+
+async function _verify(requestedSurfaces: string[], dist: string): Promise<void>
 {
     let cancelled = false;
     const interrupt = () =>
@@ -70,14 +296,8 @@ async function _verify(selected: string, dist: string): Promise<void>
             return await content.exists() ? new Response(content) : new Response(null, { status: 404 });
         }
     });
-    // Invoke the installed launcher directly: Windows .cmd shims cannot safely
-    // forward URLs and JavaScript containing shell metacharacters.
     const launcher = fileURLToPath(import.meta.resolve("agent-browser/bin/agent-browser.js"));
-    // The package ships an x64 Windows binary (also used under ARM64 emulation).
-    // Bypass its JS wrapper on Windows, where it explicitly shows console windows.
-    const executable = process.platform === "win32"
-        ? [join(dirname(launcher), "agent-browser-win32-x64.exe")]
-        : ["bun", launcher];
+    const executable = _resolveAgentBrowser(launcher);
     const command = [
         ...executable,
         "--config",
@@ -120,71 +340,9 @@ async function _verify(selected: string, dist: string): Promise<void>
     const failures: unknown[] = [];
     try
     {
-        await browser("open", `${server.url.href}?surface=${selected}&syntax=on`);
-        await browser("set", "viewport", ...(selected === "settings" ? ["920", "680"] : ["760", "520"]));
-        await browser("eval", "document.fonts.ready.then(() => true)");
-        if (selected === "syntax")
+        for (const selected of requestedSurfaces)
         {
-            await browser("wait", "--fn", "window.syntaxReady === true");
-            await browser("eval", "window.prepareSyntaxInteraction().then(() => true)");
-        }
-        for (const theme of ["light", "dark"])
-        {
-            await browser("set", "media", theme);
-            await browser("snapshot", "-i");
-            await browser("screenshot", join(output, `${selected}-${theme}.png`));
-        }
-        const verifiers: Record<string, typeof verifySettings> = {
-            settings: verifySettings,
-            launcher: verifyLauncher,
-            syntax: verifySyntax
-        };
-        const verify = verifiers[selected];
-        if (!verify)
-        {
-            throw new Error(`Unknown verification surface: ${selected}`);
-        }
-        await verify(browser, output);
-        await browser(
-            "eval",
-            "(() => { if (window.verificationErrors?.length) throw new Error(window.verificationErrors.join('\\n')); return true; })()"
-        );
-        await browser("errors");
-        await browser(
-            "eval",
-            `({ userAgent: navigator.userAgent, width: innerWidth, height: innerHeight, scale: devicePixelRatio, visibility: document.visibilityState, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches })`
-        );
-        if (selected !== "syntax")
-        {
-            for (const state of ["empty", "loading", "failure"])
-            {
-                await browser("open", `${server.url.href}?surface=${selected}&state=${state}`);
-                if (state === "failure")
-                {
-                    await browser("wait", "[role=alert]");
-                }
-                else if (state === "loading")
-                {
-                    await browser("wait", "[role=status]");
-                }
-                else if (selected === "settings")
-                {
-                    await browser(
-                        "wait",
-                        "--fn",
-                        "document.querySelector('[aria-label=\"Settings content\"]')?.getAttribute('aria-busy') === 'false'"
-                    );
-                }
-                else
-                {
-                    await browser("wait", "--text", "No results");
-                }
-                await browser("screenshot", join(output, `${selected}-${state}.png`));
-                await browser(
-                    "eval",
-                    "(() => { if (window.verificationErrors.length) throw new Error(window.verificationErrors.join('; ')); return true; })()"
-                );
-            }
+            await _runSurface(selected, browser, server.url.href, output);
         }
         console.log(`UI verification artifacts: ${output}`);
     }

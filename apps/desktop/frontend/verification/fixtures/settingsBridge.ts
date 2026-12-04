@@ -1,4 +1,5 @@
 import { application } from "./application";
+import { chat } from "./chat";
 import { failFirstInvocation } from "./invocation";
 import { initializationFailure } from "./lifecycle";
 import { applicationResources, clipboardResources, clipboardScope, readFixtureResources } from "./localization";
@@ -14,6 +15,7 @@ const resources = new ResourceSet(clipboardResources);
 const host = new ResourceSet(hostResources);
 let revision = 1;
 let applicationUpdate: Parameters<typeof NativeSettingsBridge.read>[0] | undefined;
+let windowUpdate: Parameters<typeof NativeSettingsBridge.read>[2] | undefined;
 let localize: Parameters<typeof NativeSettingsBridge.read>[6] | undefined;
 let navigate: Parameters<typeof NativeSettingsBridge.read>[5] | undefined;
 let lifecycle: Parameters<typeof NativeSettingsBridge.read>[4] | undefined;
@@ -55,6 +57,7 @@ export const settingsBridge: typeof NativeSettingsBridge = {
     {
         _hostCall("settingsRead");
         applicationUpdate = _update;
+        windowUpdate = _window;
         navigate = onNavigate;
         localize = onLocalization;
         lifecycle = onLifecycle;
@@ -73,6 +76,14 @@ export const settingsBridge: typeof NativeSettingsBridge = {
                 ...settings,
                 navigation: { revision: 1, extensionId: application.id },
                 extensions: [application]
+            });
+        }
+        if (variant === "chat")
+        {
+            return structuredClone({
+                ...settings,
+                navigation: { revision: 1, extensionId: chat.id },
+                extensions: [chat]
             });
         }
         return structuredClone({ ...settings, extensions: variant === "empty" ? [] : settings.extensions });
@@ -139,7 +150,7 @@ export const settingsBridge: typeof NativeSettingsBridge = {
             return text.toLowerCase().includes(query.toLowerCase());
         });
     },
-    windowAction: async () =>
+    windowAction: async action =>
     {
         if (variant === "host-errors")
         {
@@ -149,6 +160,11 @@ export const settingsBridge: typeof NativeSettingsBridge = {
                 code: "windowCloseFailed",
                 detail: "Original close <diagnostic>"
             });
+        }
+        if (action.kind === "toggleMaximize")
+        {
+            settings.maximized = !settings.maximized;
+            windowUpdate?.(settings.maximized);
         }
     },
     saveHost: async request =>
@@ -292,7 +308,8 @@ export const settingsBridge: typeof NativeSettingsBridge = {
                 result: { status: "failed", error: failure }
             };
         }
-        const current = request.extensionId === application.id ? application.configuration : currentConfiguration;
+        const current = [application.configuration, chat.configuration, currentConfiguration]
+            .find(candidate => candidate?.extensionId === request.extensionId);
         if (!current)
         {
             throw new Error("Missing configuration fixture");

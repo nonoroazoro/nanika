@@ -71,3 +71,12 @@ unsafe extern "system" fn _collect_dialog(
     }
     1
 }
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub(crate) use macos::quit_notification;
+
+#[cfg(target_os = "windows")]
+pub(crate) fn modal_is_open(pid: u32) -> Result<bool, String> {
+    query_process(pid, false)
+}
