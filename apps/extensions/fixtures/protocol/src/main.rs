@@ -975,7 +975,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     ExtensionStateRequest as Request, ExtensionStateResponse as Response
                 };
                 match (request_id.as_str(), response) {
-                    ("state-read", Response::Read { revision, value }) => write_frame(
+                    (
+                        "state-read",
+                        Response::Read {
+                            revision,
+                            value,
+                            schema_version: 1
+                        }
+                    ) => write_frame(
                         &mut output,
                         &Message::StateRequest {
                             request_id: "state-save".into(),

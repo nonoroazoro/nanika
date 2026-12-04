@@ -33,6 +33,7 @@ fn lost_acknowledgement_reconciles_the_same_native_id_without_another_write() {
         state.receive(
             &read_id,
             Response::Read {
+                schema_version: 1,
                 revision: 1,
                 value: json!({"selectedSession": selected, "preferredProvider": "codex"})
             }
@@ -65,6 +66,7 @@ fn concurrent_write_retry_is_bounded_and_keeps_selection_uncommitted() {
             .receive(
                 &id,
                 Response::Read {
+                    schema_version: 1,
                     revision: 1,
                     value: json!({})
                 }
@@ -111,7 +113,14 @@ fn rejects_foreign_fields_and_inexact_revision_without_accepting_state() {
         let (id, _) = _request(&mut state);
         assert!(
             state
-                .receive(&id, Response::Read { revision, value })
+                .receive(
+                    &id,
+                    Response::Read {
+                        schema_version: 1,
+                        revision,
+                        value
+                    }
+                )
                 .unwrap()
                 .is_err()
         );
@@ -201,6 +210,7 @@ fn failed_save_preserves_previous_locator_and_retry_reuses_desired_id() {
             .receive(
                 &id,
                 Response::Read {
+                    schema_version: 1,
                     revision: 1,
                     value: json!({"selectedSession": original, "preferredProvider": "codex"})
                 }
@@ -242,6 +252,7 @@ fn provider_choice_is_durable_without_a_session_and_merges_a_concurrent_locator(
         state.receive(
             &id,
             Response::Read {
+                schema_version: 1,
                 revision: 1,
                 value: json!({"selectedSession": selected, "preferredProvider": "codex"})
             }
@@ -279,6 +290,7 @@ fn provider_write_lost_ack_is_reconciled_without_erasing_a_session() {
         state.receive(
             &id,
             Response::Read {
+                schema_version: 1,
                 revision: 2,
                 value: json!({"preferredProvider": "codex", "selectedSession": selected})
             }
@@ -310,6 +322,7 @@ fn competing_locator_is_not_overwritten_without_an_explicit_retry() {
             .receive(
                 &id,
                 Response::Read {
+                    schema_version: 1,
                     revision: 1,
                     value: json!({"selectedSession": competing, "preferredProvider": "codex"})
                 }
@@ -330,6 +343,7 @@ fn competing_locator_is_not_overwritten_without_an_explicit_retry() {
             .receive(
                 &id,
                 Response::Read {
+                    schema_version: 1,
                     revision: 1,
                     value: json!({"selectedSession": competing, "preferredProvider": "codex"})
                 }
@@ -343,6 +357,29 @@ fn competing_locator_is_not_overwritten_without_an_explicit_retry() {
     );
 }
 
+#[test]
+fn unsupported_state_version_does_not_accept_or_overwrite_selection() {
+    let mut state = SessionState::default();
+    state.read().unwrap();
+    let (id, _) = _request(&mut state);
+    assert!(
+        state
+            .receive(
+                &id,
+                Response::Read {
+                    schema_version: 2,
+                    revision: 1,
+                    value: json!({})
+                }
+            )
+            .unwrap()
+            .is_err()
+    );
+    assert!(!state.loaded());
+    assert!(state.saved.is_none());
+    assert!(state.take_request().is_none());
+}
+
 fn _loaded() -> SessionState {
     let mut state = SessionState::default();
     state.read().unwrap();
@@ -351,6 +388,7 @@ fn _loaded() -> SessionState {
         state.receive(
             &id,
             Response::Read {
+                schema_version: 1,
                 revision: 0,
                 value: json!({})
             }
@@ -457,6 +495,7 @@ fn initial_read_flushes_latest_selection_and_provider_intent() {
         state.receive(
             &read_id,
             Response::Read {
+                schema_version: 1,
                 revision: 4,
                 value: json!({"selectedSession": _selected()})
             }

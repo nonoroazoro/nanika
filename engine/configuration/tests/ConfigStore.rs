@@ -226,3 +226,40 @@ fn rejected_targeted_updates_leave_the_original_untouched() {
     );
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn all_managed_writes_reject_unsupported_versions_without_touching_backups() {
+    let root = std::env::temp_dir().join(format!("nanika-version-{}", Uuid::new_v4()));
+    let store = ConfigStore::open(root.join("machine"), root.join("config")).unwrap();
+    let path = store.extension_configuration_file("test.extension");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let original = r#"{"formatVersion":2,"values":{"future":true}}"#;
+    std::fs::write(&path, original).unwrap();
+    let value = serde_json::json!({"formatVersion":1,"values":{}});
+    assert!(store.save(&path, &value).is_err());
+    assert!(
+        store
+            .update::<serde_json::Value>(&path, [("formatVersion".into(), 1.into())], |_| Ok(()))
+            .is_err()
+    );
+    assert!(
+        store
+            .update_object::<serde_json::Value>(&path, "values", [("future".into(), None)], |_| Ok(
+                ()
+            ))
+            .is_err()
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+    assert!(
+        !root
+            .join("machine/backups/config/extensions/test.extension/settings.jsonc")
+            .exists()
+    );
+    std::fs::write(store.bootstrap_path(), original).unwrap();
+    assert!(ConfigStore::open(root.join("machine"), root.join("config")).is_err());
+    assert_eq!(
+        std::fs::read_to_string(store.bootstrap_path()).unwrap(),
+        original
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

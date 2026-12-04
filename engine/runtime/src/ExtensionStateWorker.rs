@@ -111,22 +111,16 @@ impl ExtensionStateWorker {
             }
             let store = store.as_mut().expect("state store opened");
             match request {
-                ExtensionStateRequest::Read {} => {
-                    let state = store.read()?;
-                    access
-                        .declaration
-                        .validate_value(&state.value)
-                        .map_err(|_| ExtensionStateError::InvalidDocument)?;
-                    Ok(Response::Read {
-                        revision: state.revision,
-                        value: state.value
-                    })
-                }
+                ExtensionStateRequest::Read {} => Self::_read(store, access),
                 ExtensionStateRequest::Replace {
                     expected_revision,
                     value
                 } => {
-                    let state = store.replace(expected_revision, &value)?;
+                    let state = store.replace(
+                        expected_revision,
+                        access.declaration.schema_version,
+                        &value
+                    )?;
                     Ok(Response::Replaced {
                         revision: state.revision
                     })
@@ -146,6 +140,26 @@ impl ExtensionStateWorker {
                 }
             }
         }
+    }
+
+    /// Absence uses the current format; persisted documents retain their migration source version.
+    fn _read(
+        store: &ExtensionStateStore,
+        access: &ExtensionStateAccess
+    ) -> Result<Response, ExtensionStateError> {
+        let mut state = store.read()?;
+        if state.revision == 0 {
+            state.schema_version = access.declaration.schema_version;
+        }
+        access
+            .declaration
+            .validate_read(state.schema_version, &state.value)
+            .map_err(|_| ExtensionStateError::InvalidDocument)?;
+        Ok(Response::Read {
+            schema_version: state.schema_version,
+            revision: state.revision,
+            value: state.value
+        })
     }
 }
 

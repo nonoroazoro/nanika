@@ -120,3 +120,33 @@ fn invalid_options_use_defaults_and_only_an_explicit_save_repairs_the_file() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn managed_save_cleans_unknown_v1_options_but_preserves_future_files() {
+    let (root, store) = store("version-admission");
+    let original = include_str!("fixtures/launcher-v1.jsonc");
+    std::fs::write(store.config_file(), original).unwrap();
+    let mut preferences = LauncherPreferences::load(&store, "Ctrl+Space").unwrap();
+    assert_eq!(preferences.theme, ThemePreference::Dark);
+    preferences.hide_on_blur = false;
+    preferences.save(&store).unwrap();
+    assert!(
+        !std::fs::read_to_string(store.config_file())
+            .unwrap()
+            .contains("unsupportedOption")
+    );
+    let future = original.replace("\"formatVersion\": 1", "\"formatVersion\": 2");
+    std::fs::write(store.config_file(), &future).unwrap();
+    let preferences = LauncherPreferences::load(&store, "Ctrl+Space").unwrap();
+    assert!(
+        preferences
+            .save(&store)
+            .unwrap_err()
+            .contains("unsupported configuration format 2")
+    );
+    assert_eq!(
+        std::fs::read_to_string(store.config_file()).unwrap(),
+        future
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

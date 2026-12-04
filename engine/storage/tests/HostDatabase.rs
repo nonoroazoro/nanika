@@ -191,3 +191,21 @@ fn repeated_builtin_registration_does_not_write_inventory() {
     drop(host);
     cleanup(&database);
 }
+
+#[test]
+fn frozen_v1_database_retains_history_and_usage() {
+    let path = std::env::temp_dir().join(format!("nanika-host-v1-{}.db", std::process::id()));
+    cleanup(&path);
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(include_str!("fixtures/host-v1.sql"))
+        .unwrap();
+    db.execute_batch("INSERT INTO extensions (extension_id,kind) VALUES ('com.nanika.chat','built-in'); INSERT INTO input_history VALUES (1,'hello','Hello',123); INSERT INTO usage_stats VALUES ('com.nanika.chat','chat','open','hello',7,123);").unwrap();
+    drop(db);
+    let host = HostDatabase::open(&path).unwrap();
+    assert_eq!(host.load_input_history().unwrap(), vec!["Hello"]);
+    let usage = host.load_usage().unwrap();
+    assert_eq!(usage.len(), 1);
+    assert_eq!(usage[0].execution_count, 7);
+    drop(host);
+    cleanup(&path);
+}

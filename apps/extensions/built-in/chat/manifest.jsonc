@@ -38,6 +38,7 @@
   },
   "permissions": ["state.read", "state.write"],
   "state": {
+    "schemaVersion": 1,
     "maxBytes": 16384,
     "schema": {
       "type": "object",

@@ -21,7 +21,7 @@ impl TextDocumentIndex {
                 max_line_length: 0,
                 total_chunks: 1
             },
-            _ranges: vec![0..0],
+            _ranges: std::iter::once(0..0).collect(),
             _characters: 0,
             _bytes: 0,
             _line_length: 0,
@@ -55,7 +55,7 @@ impl TextDocumentIndex {
         let mut completed_maximum = self._completed_maximum;
         let mut carriage_return = self._carriage_return;
         for (offset, character) in text.char_indices() {
-            if characters > 0 && characters % crate::DETAIL_TEXT_BATCH_CHARS == 0 {
+            if characters > 0 && characters.is_multiple_of(crate::DETAIL_TEXT_BATCH_CHARS) {
                 let boundary = self._bytes + offset;
                 ranges.last_mut().unwrap().end = boundary;
                 ranges.push(boundary..boundary);

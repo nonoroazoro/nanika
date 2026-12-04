@@ -127,7 +127,14 @@ impl SessionState {
         let reading = *reading;
         self._pending = None;
         let result = match response {
-            Response::Read { revision, value } if reading => {
+            Response::Read {
+                revision,
+                value,
+                schema_version
+            } if reading => {
+                if schema_version != 1 {
+                    return Some(Err("Unsupported session state version.".into()));
+                }
                 let decoded = Self::_decode(value);
                 let selected = match decoded {
                     Ok::<_, &'static str>(selected) => selected,

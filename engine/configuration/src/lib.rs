@@ -186,3 +186,26 @@ fn validate_bootstrap(config: &BootstrapConfig) -> Result<(), ConfigError> {
 #[path = "ExtensionRegistryTransaction.rs"]
 mod extension_registry_transaction;
 pub use extension_registry_transaction::*;
+
+/// Unknown versions must never enter managed cleanup or overwrite paths.
+/// Known historical versions must be migrated before this admission check.
+pub(crate) fn _ensure_supported_format(path: &Path) -> Result<(), ConfigError> {
+    match load_jsonc::<serde_json::Value>(path) {
+        Ok(value) => {
+            if let Some(version) = value
+                .get("formatVersion")
+                .and_then(serde_json::Value::as_u64)
+                && version != u64::from(CONFIG_FORMAT_VERSION)
+            {
+                return Err(ConfigError::Invalid(format!(
+                    "unsupported configuration format {version} at {}; existing file was preserved",
+                    path.display()
+                )));
+            }
+            Ok(())
+        }
+        Err(ConfigError::Parse(_)) => Ok(()),
+        Err(ConfigError::Io(error)) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error)
+    }
+}

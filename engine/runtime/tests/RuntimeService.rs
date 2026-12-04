@@ -3099,7 +3099,7 @@ fn state_after_view_close_is_independent_of_interleaved_settings_write() {
     fixture.manifests.truncate(1);
     let mut manifest: serde_json::Value = serde_json::from_str(&fixture.manifests[0]).unwrap();
     manifest["permissions"] = serde_json::json!(["state.read", "state.write"]);
-    manifest["state"] = serde_json::json!({"maxBytes": 512, "schema": {
+    manifest["state"] = serde_json::json!({"schemaVersion": 1, "maxBytes": 512, "schema": {
         "type": "object", "properties": {"id": {"type": "string", "maxLength": 128}}
     }});
     manifest["contributes"]["views"] = serde_json::json!([{"id": "fixture.view", "title": "Fixture view", "description": "State after close"}]);

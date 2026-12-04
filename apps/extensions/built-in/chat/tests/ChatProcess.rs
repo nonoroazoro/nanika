@@ -11,6 +11,7 @@ fn explicit_new_after_failed_startup_creates_without_replaying_the_saved_locator
     process.handle(Message::StateResponse {
         request_id: id,
         response: nanika_protocol::ExtensionStateResponse::Read {
+            schema_version: 1,
             revision: 4,
             value: serde_json::json!({"selectedSession": saved})
         }
@@ -95,6 +96,7 @@ fn startup_failure_reconnects_the_saved_native_id_instead_of_creating_a_conversa
     process.handle(Message::StateResponse {
         request_id: id,
         response: nanika_protocol::ExtensionStateResponse::Read {
+            schema_version: 1,
             revision: 4,
             value: serde_json::json!({"selectedSession": saved})
         }
@@ -538,6 +540,7 @@ fn _opened() -> ChatProcess {
     process.handle(Message::StateResponse {
         request_id: id,
         response: nanika_protocol::ExtensionStateResponse::Read {
+            schema_version: 1,
             revision: 0,
             value: serde_json::json!({})
         }
@@ -749,6 +752,7 @@ fn startup_waits_for_state_and_restores_saved_native_directory() {
             .handle(Message::StateResponse {
                 request_id: id,
                 response: nanika_protocol::ExtensionStateResponse::Read {
+                    schema_version: 1,
                     revision: 4,
                     value: serde_json::json!({"selectedSession": saved})
                 }
@@ -772,6 +776,7 @@ fn native_restore_does_not_require_a_new_conversation_directory_preference() {
     process.handle(Message::StateResponse {
         request_id: id,
         response: nanika_protocol::ExtensionStateResponse::Read {
+            schema_version: 1,
             revision: 4,
             value: serde_json::json!({"selectedSession": saved})
         }
@@ -788,6 +793,7 @@ fn native_creation_requires_a_directory_after_confirming_no_saved_selection() {
     process.handle(Message::StateResponse {
         request_id: id,
         response: nanika_protocol::ExtensionStateResponse::Read {
+            schema_version: 1,
             revision: 0,
             value: serde_json::json!({})
         }
@@ -830,6 +836,7 @@ fn default_directory_starts_only_after_explicit_choice_and_rejects_duplicate_sub
     process.handle(Message::StateResponse {
         request_id: id,
         response: nanika_protocol::ExtensionStateResponse::Read {
+            schema_version: 1,
             revision: 0,
             value: serde_json::json!({})
         }
@@ -906,6 +913,7 @@ fn chosen_project_directory_connects_after_configuration_apply_without_rebinding
     process.handle(Message::StateResponse {
         request_id: id,
         response: nanika_protocol::ExtensionStateResponse::Read {
+            schema_version: 1,
             revision: 0,
             value: serde_json::json!({})
         }
@@ -948,6 +956,7 @@ fn directory_setup_does_not_start_the_previous_provider_after_disabling_it() {
     process.handle(Message::StateResponse {
         request_id: id,
         response: nanika_protocol::ExtensionStateResponse::Read {
+            schema_version: 1,
             revision: 0,
             value: serde_json::json!({})
         }
@@ -985,6 +994,7 @@ fn native_selection_persists_the_confirmed_directory_with_its_session_id() {
     process.handle(Message::StateResponse {
         request_id: id,
         response: nanika_protocol::ExtensionStateResponse::Read {
+            schema_version: 1,
             revision: 0,
             value: serde_json::json!({})
         }
@@ -1039,6 +1049,7 @@ fn native_identity_is_visible_before_persistence_and_saved_only_after_turn_admis
     process.handle(Message::StateResponse {
         request_id: id,
         response: nanika_protocol::ExtensionStateResponse::Read {
+            schema_version: 1,
             revision: 0,
             value: serde_json::json!({})
         }
@@ -1108,6 +1119,7 @@ fn denied_state_read_never_starts_native_creation_and_foreign_installation_is_no
     process.handle(Message::StateResponse {
         request_id: id,
         response: Response::Read {
+            schema_version: 1,
             revision: 1,
             value: serde_json::json!({"selectedSession": saved})
         }
@@ -1236,6 +1248,7 @@ fn _ready_codex() -> ChatProcess {
     process.handle(Message::StateResponse {
         request_id: id,
         response: nanika_protocol::ExtensionStateResponse::Read {
+            schema_version: 1,
             revision: 0,
             value: serde_json::json!({})
         }
@@ -1319,6 +1332,7 @@ fn explicit_provider_choice_is_saved_before_setup_and_next_invocation_skips_inve
     process.handle(Message::StateResponse {
         request_id: id,
         response: nanika_protocol::ExtensionStateResponse::Read {
+            schema_version: 1,
             revision: 0,
             value: serde_json::json!({})
         }
@@ -1372,6 +1386,7 @@ fn remembered_provider_opens_before_discovery_and_probes_only_codex() {
         process.handle(Message::StateResponse {
             request_id: id,
             response: nanika_protocol::ExtensionStateResponse::Read {
+                schema_version: 1,
                 revision: 1,
                 value: serde_json::json!({"preferredProvider": "codex"})
             }
@@ -1678,6 +1693,7 @@ fn first_inputs_wait_for_startup_and_failed_start_is_retried_only_by_new_input()
     process.handle(Message::StateResponse {
         request_id,
         response: ExtensionStateResponse::Read {
+            schema_version: 1,
             revision: 0,
             value: serde_json::json!({})
         }
@@ -1882,6 +1898,7 @@ fn new_during_startup_preserves_accepted_input_in_its_original_owner() {
     process.handle(Message::StateResponse {
         request_id,
         response: ExtensionStateResponse::Read {
+            schema_version: 1,
             revision: 0,
             value: serde_json::json!({})
         }
@@ -1935,6 +1952,7 @@ fn cached_state_without_directory_opens_setup_instead_of_launching_an_empty_path
     process.handle(Message::StateResponse {
         request_id: id,
         response: nanika_protocol::ExtensionStateResponse::Read {
+            schema_version: 1,
             revision: 0,
             value: serde_json::json!({})
         }

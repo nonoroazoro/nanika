@@ -32,7 +32,7 @@ impl ExtensionStateConnection {
             *phase = ExtensionStateConnectionPhase::Closing(Some(dispatcher.connected));
             return;
         }
-        *phase = ExtensionStateConnectionPhase::Open(dispatcher);
+        *phase = ExtensionStateConnectionPhase::Open(Box::new(dispatcher));
     }
 
     /// Consume independent state requests; forward ordinary frames and terminal errors.

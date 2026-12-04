@@ -10,8 +10,9 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    BootstrapConfig, CONFIG_FORMAT_VERSION, ConfigError, ConfigOptions, backup_path, copy_atomic,
-    load_jsonc, relative_config_path, save_atomic, save_jsonc, validate_bootstrap
+    _ensure_supported_format, BootstrapConfig, CONFIG_FORMAT_VERSION, ConfigError, ConfigOptions,
+    backup_path, copy_atomic, load_jsonc, relative_config_path, save_atomic, save_jsonc,
+    validate_bootstrap
 };
 
 /// Store for bootstrap metadata and the effective user configuration root.
@@ -38,6 +39,7 @@ impl ConfigStore {
         let bootstrap_path = machine_root.join("bootstrap.jsonc");
         let bootstrap_backup = backup_path(machine_root, None, &bootstrap_path)?;
         let missing = matches!(fs::metadata(&bootstrap_path), Err(error) if error.kind() == std::io::ErrorKind::NotFound);
+        _ensure_supported_format(&bootstrap_path)?;
         let options = ConfigOptions::load(&bootstrap_path);
         let bootstrap = BootstrapConfig {
             format_version: CONFIG_FORMAT_VERSION,
@@ -120,6 +122,7 @@ impl ConfigStore {
             ));
         }
         relative_config_path(&self.config_root, path)?;
+        _ensure_supported_format(path)?;
         let backup = backup_path(&self.machine_root, Some(&self.config_root), path)?;
         save_jsonc(path, value, Some(&backup))
     }
@@ -162,6 +165,7 @@ impl ConfigStore {
         let typed = jsonc_parser::parse_to_serde_value(&text, &ParseOptions::default())
             .map_err(|error| ConfigError::Parse(error.to_string()))?;
         validate(&typed).map_err(ConfigError::Invalid)?;
+        _ensure_supported_format(path)?;
         let backup = backup_path(&self.machine_root, Some(&self.config_root), path)?;
         save_atomic(path, text.as_bytes(), Some(&backup))?;
         Ok(typed)
@@ -204,6 +208,7 @@ impl ConfigStore {
         let typed = jsonc_parser::parse_to_serde_value(&text, &ParseOptions::default())
             .map_err(|error| ConfigError::Parse(error.to_string()))?;
         validate(&typed).map_err(ConfigError::Invalid)?;
+        _ensure_supported_format(path)?;
         let backup = backup_path(&self.machine_root, Some(&self.config_root), path)?;
         save_atomic(path, text.as_bytes(), Some(&backup))?;
         Ok(typed)

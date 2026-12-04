@@ -81,11 +81,36 @@ fn _manifest() -> Value {
         "targets": {"aarch64-apple-darwin": {"entrypoint": "bin/aarch64-apple-darwin/example"}},
         "runtime": {"protocol": "nanika", "protocolVersion": 1},
         "permissions": ["state.read", "state.write"],
-        "state": {"maxBytes": 1024, "schema": {
+        "state": {"schemaVersion": 1,"maxBytes": 1024, "schema": {
             "type": "object", "properties": {"codex": {
                 "type": "object", "properties": {"nativeSessionId": {"type": "string", "maxLength": 128}},
                 "required": ["nativeSessionId"]
             }}
         }}
     })
+}
+
+#[test]
+fn historical_formats_are_read_only_and_versions_are_bounded() {
+    let mut value = _manifest();
+    value["state"]["schemaVersion"] = json!(2);
+    value["state"]["readableSchemas"] =
+        json!({"1":{"type":"object","properties":{"oldId":{"type":"string","maxLength":128}}}});
+    let manifest = parse_extension_manifest(&value.to_string()).unwrap();
+    let declaration = manifest.state.unwrap();
+    assert!(
+        declaration
+            .validate_read(1, &json!({"oldId":"native"}))
+            .is_ok()
+    );
+    assert!(
+        declaration
+            .validate_value(&json!({"oldId":"native"}))
+            .is_err()
+    );
+    assert!(declaration.validate_read(3, &json!({})).is_err());
+    for version in [0, 1] {
+        value["state"]["schemaVersion"] = json!(version);
+        assert!(parse_extension_manifest(&value.to_string()).is_err());
+    }
 }

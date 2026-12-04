@@ -1,0 +1,9 @@
+{
+  // Frozen v1 input, including a user-added unsupported option.
+  "formatVersion": 1,
+  "launcherShortcut": "Ctrl+Space",
+  "theme": "dark",
+  "language": "en",
+  "hideOnBlur": true,
+  "unsupportedOption": "remove on managed save"
+}

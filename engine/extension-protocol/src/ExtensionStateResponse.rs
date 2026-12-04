@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "result", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ExtensionStateResponse {
     Read {
+        schema_version: u32,
         revision: u64,
         value: serde_json::Value
     },

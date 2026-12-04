@@ -55,6 +55,7 @@ fn instance_state_round_trips_and_conflicts_without_view_authority() {
         assert_eq!(
             _response(&output),
             Response::Read {
+                schema_version: 1,
                 revision: 1,
                 value: json!({"id": "native"})
             }
@@ -254,6 +255,90 @@ fn connection_loss_rejects_state_work_without_retiring_lifecycle_authority() {
     });
 }
 
+#[test]
+fn declared_historical_state_can_be_migrated_but_not_written_back() {
+    _with_root(|root| {
+        let mut access = _access(root, true);
+        let legacy = access.declaration.schema.clone();
+        let mut store =
+            nanika_storage::ExtensionStateStore::open(&access.database, "com.nanika.chat", 512)
+                .unwrap();
+        store.replace(0, 1, &json!({"id":"original"})).unwrap();
+        access.declaration.schema_version = 2;
+        access
+            .declaration
+            .readable_schemas
+            .insert("1".into(), legacy);
+        access.declaration.schema = serde_json::from_value(
+            json!({"type":"object","properties":{"renamed":{"type":"string","maxLength":128}}})
+        )
+        .unwrap();
+        let (input, output) = mpsc::sync_channel(16);
+        let (worker, dispatcher) = ExtensionStateWorker::spawn(
+            "com.nanika.chat".into(),
+            Arc::new(ExtensionInstance::new()),
+            Some(access),
+            input
+        )
+        .unwrap();
+        dispatcher
+            .dispatch("read".into(), Request::Read {})
+            .unwrap();
+        assert_eq!(
+            _response(&output),
+            Response::Read {
+                schema_version: 1,
+                revision: 1,
+                value: json!({"id":"original"})
+            }
+        );
+        dispatcher
+            .dispatch(
+                "invalid".into(),
+                Request::Replace {
+                    expected_revision: 1,
+                    value: json!({"id":"original"})
+                }
+            )
+            .unwrap();
+        assert_eq!(
+            _response(&output),
+            Response::Failed {
+                kind: Failure::InvalidValue
+            }
+        );
+        assert_eq!(store.read().unwrap().revision, 1);
+        dispatcher
+            .dispatch(
+                "migrate".into(),
+                Request::Replace {
+                    expected_revision: 1,
+                    value: json!({"renamed":"original"})
+                }
+            )
+            .unwrap();
+        assert_eq!(_response(&output), Response::Replaced { revision: 2 });
+        assert_eq!(store.read().unwrap().schema_version, 2);
+        dispatcher
+            .dispatch(
+                "retry".into(),
+                Request::Replace {
+                    expected_revision: 1,
+                    value: json!({"renamed":"original"})
+                }
+            )
+            .unwrap();
+        assert_eq!(
+            _response(&output),
+            Response::Conflict {
+                current_revision: 2
+            }
+        );
+        drop(dispatcher);
+        worker.join().unwrap();
+    });
+}
+
 fn _response(output: &mpsc::Receiver<crate::ExtensionWrite>) -> Response {
     let write = output.recv_timeout(Duration::from_secs(3)).unwrap();
     let Message::StateResponse { response, .. } = write.message else {
@@ -265,7 +350,7 @@ fn _response(output: &mpsc::Receiver<crate::ExtensionWrite>) -> Response {
 fn _access(root: &std::path::Path, writable: bool) -> ExtensionStateAccess {
     ExtensionStateAccess {
         database: root.join("state.db"),
-        declaration: serde_json::from_value(json!({"maxBytes": 512, "schema": {"type": "object", "properties": {"id": {"type": "string", "maxLength": 128}}}})).unwrap(),
+        declaration: serde_json::from_value(json!({"schemaVersion": 1, "maxBytes": 512, "schema": {"type": "object", "properties": {"id": {"type": "string", "maxLength": 128}}}})).unwrap(),
         writable
     }
 }

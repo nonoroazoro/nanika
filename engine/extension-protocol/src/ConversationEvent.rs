@@ -130,10 +130,10 @@ impl ConversationEvent {
                 let mut files = std::collections::HashSet::new();
                 for part in parts {
                     part.validate()?;
-                    if let crate::ConversationPromptPart::File { id, .. } = part {
-                        if !files.insert(id) || files.len() > 16 {
-                            return Err("invalid attachment count or duplicate identity".into());
-                        }
+                    if let crate::ConversationPromptPart::File { id, .. } = part
+                        && (!files.insert(id) || files.len() > 16)
+                    {
+                        return Err("invalid attachment count or duplicate identity".into());
                     }
                 }
                 let text = parts

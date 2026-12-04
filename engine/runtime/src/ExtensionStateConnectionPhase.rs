@@ -4,6 +4,6 @@ use std::sync::{Arc, atomic::AtomicBool};
 pub(crate) enum ExtensionStateConnectionPhase {
     #[default]
     Uninitialized,
-    Open(crate::ExtensionStateDispatcher),
+    Open(Box<crate::ExtensionStateDispatcher>),
     Closing(Option<Arc<AtomicBool>>)
 }

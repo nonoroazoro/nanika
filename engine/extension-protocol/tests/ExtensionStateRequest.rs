@@ -6,6 +6,14 @@ use serde_json::json;
 #[test]
 fn state_frames_have_no_view_or_caller_selected_namespace() {
     for message in [
+        Message::StateResponse {
+            request_id: "read".into(),
+            response: ExtensionStateResponse::Read {
+                schema_version: 1,
+                revision: 7,
+                value: json!({"id":"native"})
+            }
+        },
         Message::StateRequest {
             request_id: "read".into(),
             request: ExtensionStateRequest::Read {}
