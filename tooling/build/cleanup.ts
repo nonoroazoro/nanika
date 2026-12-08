@@ -1,7 +1,7 @@
-import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { cleanupStep } from "./cleanup-step.ts";
+import { removePath } from "./remove-path.ts";
 import { withBuildLock } from "./with-build-lock.ts";
 import { nanikaProcesses } from "../development/processes.ts";
 
@@ -23,7 +23,7 @@ export async function withCleanup(root: string, execute: () => Promise<void>): P
                 console.log("Checking running Nanika processes...");
                 if (nanikaProcesses().length !== 0)
                 {
-                    throw new Error("Stop the running Nanika instance before cleaning or resetting.");
+                    throw new Error("Stop the running Nanika instance before cleaning.");
                 }
                 await execute();
             });
@@ -49,7 +49,6 @@ export async function cleanBuildOutputs(root: string): Promise<void>
         ]
     )
     {
-        await cleanupStep(`Remove ${join(root, relative)}`, async () =>
-            rm(join(root, relative), { recursive: true, force: true }));
+        await cleanupStep(`Remove ${join(root, relative)}`, async () => removePath(join(root, relative)));
     }
 }

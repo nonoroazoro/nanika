@@ -1,8 +1,9 @@
-import { access, mkdtemp, rm, symlink } from "node:fs/promises";
+import { access, chmod, mkdtemp, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 
+import { removePath } from "../../build/remove-path.ts";
 import { resetData } from "../../development/reset-data.ts";
 
 test("reset removes all owned data and remains safe to repeat", async () =>
@@ -33,7 +34,7 @@ test("reset removes all owned data and remains safe to repeat", async () =>
     }
     finally
     {
-        await rm(root, { recursive: true, force: true });
+        await removePath(root);
     }
 });
 
@@ -53,6 +54,24 @@ test("reset removes configuration symlinks without following them", async () =>
     }
     finally
     {
-        await rm(root, { recursive: true, force: true });
+        await removePath(root);
+    }
+});
+
+test.runIf(process.platform === "darwin")("reset removes read-only subdirectories inside application data", async () =>
+{
+    const root = await mkdtemp(join(tmpdir(), "nanika-reset-locked-"));
+    try
+    {
+        const data = join(root, "Nanika");
+        const locked = join(data, "locked-cache");
+        await Bun.write(join(locked, "entry.db"), "cached");
+        await chmod(locked, 0o555);
+        await resetData(data, []);
+        await expect(access(data)).rejects.toThrow();
+    }
+    finally
+    {
+        await removePath(root);
     }
 });

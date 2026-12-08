@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, test } from "vitest";
 
+import { removePath } from "../../build/remove-path.ts";
 import { withBuildLock } from "../../build/with-build-lock.ts";
 
 test("manual clean deletes the entire repository target, ignores cwd and tolerates an absent target", async () =>
@@ -19,6 +20,7 @@ test("manual clean deletes the entire repository target, ignores cwd and tolerat
                 "tooling/build/clean.ts",
                 "tooling/build/cleanup.ts",
                 "tooling/build/cleanup-step.ts",
+                "tooling/build/remove-path.ts",
                 "tooling/build/with-build-lock.ts"
             ]
         )
@@ -57,7 +59,18 @@ test("manual clean deletes the entire repository target, ignores cwd and tolerat
         await Bun.write(join(fixture, "running"), "active");
         expect((await run()).stderr).toContain("Stop the running Nanika");
         expect(existsSync(join(fixture, "target"))).toBe(true);
-        await rm(join(fixture, "running"));
+        await removePath(join(fixture, "running"));
+        await Bun.write(join(fixture, "unrelated/linked-target/keep.txt"), "outside");
+        await symlink(
+            join(fixture, "unrelated/linked-target"),
+            join(fixture, "target/external-link"),
+            process.platform === "win32" ? "junction" : "dir"
+        );
+        if (process.platform === "darwin")
+        {
+            await Bun.write(join(fixture, "target/locked-dir/file.txt"), "read-only parent");
+            await chmod(join(fixture, "target/locked-dir"), 0o555);
+        }
         for (let attempt = 0; attempt < 2; attempt++)
         {
             const child = Bun.spawn(["bun", join(fixture, "tooling/build/clean.ts")], {
@@ -71,10 +84,11 @@ test("manual clean deletes the entire repository target, ignores cwd and tolerat
             expect(existsSync(join(fixture, "node_modules/.vite"))).toBe(false);
             expect(existsSync(join(fixture, "apps/desktop/frontend/dist"))).toBe(false);
             expect(await Bun.file(join(fixture, "unrelated/target/keep")).text()).toBe("unrelated output");
+            expect(await Bun.file(join(fixture, "unrelated/linked-target/keep.txt")).text()).toBe("outside");
         }
     }
     finally
     {
-        await rm(fixture, { recursive: true });
+        await removePath(fixture);
     }
 });

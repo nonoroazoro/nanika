@@ -1,6 +1,5 @@
-import { rm } from "node:fs/promises";
-
 import { cleanupStep } from "../build/cleanup-step.ts";
+import { removePath } from "../build/remove-path.ts";
 
 /**
  * Removes all Nanika-owned configuration, data and platform caches.
@@ -12,6 +11,6 @@ export async function resetData(dataRoot: string, ownedPaths: string[]): Promise
 {
     for (const path of [...ownedPaths, dataRoot])
     {
-        await cleanupStep(`Remove ${path}`, async () => rm(path, { recursive: true, force: true }));
+        await cleanupStep(`Remove ${path}`, async () => removePath(path));
     }
 }

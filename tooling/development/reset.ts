@@ -1,10 +1,9 @@
 import "../runtime.ts";
 
 import { isAbsolute, join, parse, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
+import { nanikaProcesses } from "./processes.ts";
 import { resetData } from "./reset-data.ts";
-import { cleanBuildOutputs, withCleanup } from "../build/cleanup.ts";
 
 let directories: string[];
 if (process.platform === "darwin")
@@ -34,18 +33,18 @@ else
     throw new Error(`Unsupported development platform: ${process.platform}`);
 }
 
-const root = fileURLToPath(new URL("../..", import.meta.url));
 const dataRoot = directories[0];
 if (!dataRoot)
 {
     throw new Error("Nanika data directory is unavailable.");
 }
-await withCleanup(root, async () =>
+console.log("Checking running Nanika processes...");
+if (nanikaProcesses().length !== 0)
 {
-    await resetData(dataRoot, directories.slice(1));
-    await cleanBuildOutputs(root);
-});
-console.log("Removed Nanika data, build output and caches.");
+    throw new Error("Stop the running Nanika instance before resetting.");
+}
+await resetData(dataRoot, directories.slice(1));
+console.log("Removed Nanika data, configuration and caches.");
 
 function _requiredDirectory(name: string): string
 {

@@ -8,7 +8,7 @@ default:
 dev:
     bun run dev
 
-# Delete build output and all Nanika data. Use `just reset dev` for a fresh start.
+# Delete all Nanika data, configuration and caches. Use `just reset dev` for a fresh start.
 reset:
     bun tooling/development/reset.ts
 
