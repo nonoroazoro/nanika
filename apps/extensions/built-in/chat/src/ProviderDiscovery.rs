@@ -88,8 +88,9 @@ impl ProviderDiscovery {
         settings: &ProviderSettings,
         should_cancel: &impl Fn() -> bool
     ) -> io::Result<nanika_platform::ExecutableResolution> {
+        let spec = settings.provider.discovery_spec();
         let mut resolution = self._resolver.resolve(
-            settings.provider.executable_name(),
+            spec.executable_name,
             settings.executable.as_deref(),
             should_cancel
         )?;
@@ -99,14 +100,9 @@ impl ProviderDiscovery {
             && settings.executable.is_none()
             && resolution.installations.is_empty()
         {
-            let relative = match settings.provider {
-                Provider::Claude => Some(".claude/local/claude"),
-                Provider::Grok => Some(".grok/bin/grok"),
-                _ => None
-            };
-            if let Some(relative) = relative {
+            for relative in spec.macos_fallback_paths {
                 match self._resolver.resolve(
-                    settings.provider.executable_name(),
+                    spec.executable_name,
                     Some(&self._resolver.home.join(relative)),
                     should_cancel
                 ) {
@@ -126,21 +122,14 @@ impl ProviderDiscovery {
         executable: &ResolvedExecutable,
         should_cancel: &impl Fn() -> bool
     ) -> io::Result<ProviderDetection> {
+        let spec = provider.discovery_spec();
         let version = self._output(executable, "--version", should_cancel)?;
-        let identity = match provider {
-            Provider::Codex => version.trim().starts_with("codex-cli "),
-            Provider::Claude => version.trim().ends_with("(Claude Code)"),
-            Provider::Grok | Provider::OpenCode | Provider::Cursor => {
-                let help = self._output(executable, "--help", should_cancel)?;
-                match provider {
-                    Provider::Grok => help.contains("Grok Build"),
-                    Provider::OpenCode => help.contains("opencode acp"),
-                    Provider::Cursor => help.lines().any(|line| line.trim() == "Cursor Agent"),
-                    _ => unreachable!()
-                }
-            }
+        let help = if spec.needs_help_probe {
+            Some(self._output(executable, "--help", should_cancel)?)
+        } else {
+            None
         };
-        if !identity {
+        if !(spec.match_identity)(&version, help.as_deref()) {
             return Ok(ProviderDetection::WrongExecutable);
         }
         Ok(match _version(&version) {

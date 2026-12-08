@@ -28,9 +28,6 @@ pub use provider_installation::ProviderInstallation;
 mod provider_discovery;
 pub use provider_discovery::ProviderDiscovery;
 
-mod provider_command;
-pub use provider_command::provider_command;
-
 pub mod codex;
 #[path = "PermissionResponder.rs"]
 mod permission_responder;
@@ -54,12 +51,21 @@ pub use session_state::SessionState;
 #[path = "ProviderAdapter.rs"]
 mod provider_adapter;
 pub use provider_adapter::ProviderAdapter;
+#[path = "ProviderCapabilities.rs"]
+mod provider_capabilities;
+pub use provider_capabilities::ProviderCapabilities;
+#[path = "ProviderDiscoverySpec.rs"]
+mod provider_discovery_spec;
+pub use provider_discovery_spec::ProviderDiscoverySpec;
+#[path = "HistoryLaunchContext.rs"]
+mod history_launch_context;
+pub use history_launch_context::HistoryLaunchContext;
 #[path = "ProviderInput.rs"]
 mod provider_input;
 pub use provider_input::ProviderInput;
-#[path = "ProviderSession.rs"]
-mod provider_session;
-pub use provider_session::ProviderSession;
+#[path = "SessionLaunchContext.rs"]
+mod session_launch_context;
+pub use session_launch_context::SessionLaunchContext;
 
 #[path = "ProviderMessage.rs"]
 mod provider_message;

@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+nanika-extension-sdk = { path = "../../../../engine/extension-sdk" }
 nanika-protocol = { path = "../../../../engine/extension-protocol" }
 
 [dev-dependencies]
@@ -30,8 +31,8 @@ harness = false
 
 # These host integration tests need Cargo's fixture binary environment.
 [[test]]
-name = "ExtensionProcess"
-path = "../../../../engine/runtime/tests/ExtensionProcess.rs"
+name = "ProtocolSession"
+path = "../../../../engine/runtime/tests/ProtocolSession.rs"
 
 [[test]]
 name = "RuntimeService"

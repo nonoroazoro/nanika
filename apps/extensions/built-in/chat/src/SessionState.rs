@@ -1,118 +1,207 @@
 use crate::{Provider, SavedProviderSession, SessionStateChange};
-use nanika_protocol::{
-    ExtensionStateRequest as Request, ExtensionStateResponse as Response, Message
-};
+use nanika_extension_sdk::{StateChange, StateClient, StateDocument, StateError, StateReconcile};
+use nanika_protocol::{ExtensionStateResponse as Response, Message};
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct _ChatStateDocument {
+    saved: Option<SavedProviderSession>,
+    preferred: Option<Provider>
+}
+
+#[derive(Debug, Clone, Default)]
+struct _ChatStatePatch {
+    selection: Option<Option<SavedProviderSession>>,
+    preferred: Option<Provider>
+}
+
+impl StateDocument for _ChatStateDocument {
+    type Patch = _ChatStatePatch;
+
+    fn decode(value: serde_json::Value) -> Result<Self, String> {
+        let object = value.as_object().ok_or("Invalid saved session state.")?;
+        if object
+            .keys()
+            .any(|key| !matches!(key.as_str(), "selectedSession" | "preferredProvider"))
+        {
+            return Err("Invalid saved session fields.".into());
+        }
+        let saved = object
+            .get("selectedSession")
+            .map(|value| {
+                let selected: SavedProviderSession = serde_json::from_value(value.clone())
+                    .map_err(|_| "Invalid saved native session.")?;
+                selected.validate().map_err(str::to_owned)?;
+                Ok::<_, String>(selected)
+            })
+            .transpose()?;
+        let preferred = object
+            .get("preferredProvider")
+            .map(|value| {
+                serde_json::from_value::<Provider>(value.clone())
+                    .map_err(|_| "Unknown saved session provider.".to_owned())
+            })
+            .transpose()?;
+        if preferred.is_some_and(|provider| provider.adapter().is_err()) {
+            return Err("Unsupported saved session provider.".into());
+        }
+        Ok(Self { saved, preferred })
+    }
+
+    fn encode(&self, pending: Option<&Self::Patch>) -> serde_json::Value {
+        let mut map = serde_json::Map::new();
+        let selected = match pending.and_then(|patch| patch.selection.as_ref()) {
+            Some(selected) => selected.as_ref(),
+            None => self.saved.as_ref()
+        };
+        if let Some(selected) = selected {
+            map.insert("selectedSession".into(), serde_json::json!(selected));
+        }
+        let preferred = pending.and_then(|patch| patch.preferred).or(self.preferred);
+        if let Some(preferred) = preferred {
+            map.insert("preferredProvider".into(), serde_json::json!(preferred));
+        }
+        serde_json::Value::Object(map)
+    }
+
+    fn apply_patch(&mut self, patch: Self::Patch) {
+        if let Some(selection) = patch.selection {
+            self.saved = selection;
+        }
+        if let Some(preferred) = patch.preferred {
+            self.preferred = Some(preferred);
+        }
+    }
+
+    fn merge_patches(existing: &mut Self::Patch, incoming: Self::Patch) {
+        if let Some(selection) = incoming.selection {
+            existing.selection = Some(selection);
+        }
+        if let Some(preferred) = incoming.preferred {
+            existing.preferred = Some(preferred);
+        }
+    }
+
+    fn reconcile(&self, remote: &Self, pending: &Self::Patch) -> Result<StateReconcile, String> {
+        if let Some(desired) = &pending.selection
+            && self.saved != remote.saved
+            && desired != &remote.saved
+        {
+            return Err(
+                "Another conversation was selected. Retry saving only if you want to replace that selection."
+                    .into()
+            );
+        }
+        let selection_ok = pending
+            .selection
+            .as_ref()
+            .is_none_or(|desired| desired == &remote.saved);
+        let preferred_ok = pending
+            .preferred
+            .is_none_or(|desired| Some(desired) == remote.preferred);
+        if selection_ok && preferred_ok {
+            Ok(StateReconcile::AlreadyApplied)
+        } else {
+            Ok(StateReconcile::RetryWrite)
+        }
+    }
+}
 
 /// One bounded, acknowledged locator document. Failed writes retain the same native ID.
-#[derive(Default)]
 pub struct SessionState {
     pub saved: Option<SavedProviderSession>,
     pub preferred: Option<Provider>,
-    _desired_preferred: Option<Provider>,
-    _desired: Option<Option<SavedProviderSession>>,
-    _revision: u64,
-    _loaded: bool,
-    _sequence: u64,
-    _pending: Option<(String, bool)>,
-    _request: Option<Message>,
-    _conflicts: u8,
-    _queued_selection: Option<Option<SavedProviderSession>>,
-    _queued_preferred: Option<Provider>
+    _client: StateClient<_ChatStateDocument>,
+    _failed: bool
+}
+
+impl Default for SessionState {
+    fn default() -> Self {
+        Self {
+            saved: None,
+            preferred: None,
+            _client: StateClient::new("chat-state"),
+            _failed: false
+        }
+    }
 }
 
 impl SessionState {
     pub fn loaded(&self) -> bool {
-        self._loaded
+        self._client.loaded()
     }
 
     /// Persist an explicit supported-provider choice even before a native session exists.
     pub fn select_provider(&mut self, provider: Provider) -> Result<(), &'static str> {
-        if provider.adapter().is_ok() && self.pending() {
-            self._queued_preferred = Some(provider);
-            return Ok(());
-        }
-        if provider.adapter().is_err()
-            || !self._loaded
-            || self.pending()
-            || self._desired.is_some()
-            || self._desired_preferred.is_some()
-        {
+        let blocked = self._failed || self._client.has_unreconciled_write();
+        if provider.adapter().is_err() || (!self._client.pending() && (!self.loaded() || blocked)) {
             return Err("Provider selection is not ready.");
         }
-        if self.preferred != Some(provider) {
-            self._desired_preferred = Some(provider);
-            self._conflicts = 0;
-            self._replace();
+        if !self._client.pending() && !blocked && self.preferred == Some(provider) {
+            return Ok(());
         }
-        Ok(())
+        self._client
+            .update(_ChatStatePatch {
+                preferred: Some(provider),
+                ..Default::default()
+            })
+            .map_err(|_| "Provider selection is not ready.")
     }
 
     pub fn pending(&self) -> bool {
-        self._pending.is_some()
+        self._client.pending()
     }
 
     pub fn read(&mut self) -> Result<(), &'static str> {
-        if self._pending.is_some() {
-            return Err("Session state request is already pending.");
-        }
-        self._queue(Request::Read {});
-        Ok(())
+        self._failed = false;
+        self._client
+            .read()
+            .map_err(|_| "Session state request is already pending.")
     }
 
     pub fn save(&mut self, selected: SavedProviderSession) -> Result<(), &'static str> {
         selected.validate()?;
-        if self.pending() {
-            self._queued_selection = Some(Some(selected));
-            return Ok(());
-        }
-        if !self._loaded
-            || self._pending.is_some()
-            || self._desired.is_some()
-            || self._desired_preferred.is_some()
-        {
+        if !self._client.pending() && (!self.loaded() || self._failed) {
             return Err("Session state is not ready for another selection.");
         }
-        self._desired = Some(Some(selected));
-        self._conflicts = 0;
-        self._replace();
-        Ok(())
+        self._client
+            .update(_ChatStatePatch {
+                selection: Some(Some(selected)),
+                ..Default::default()
+            })
+            .map_err(|_| "Session state is not ready for another selection.")
     }
 
     /// Clear only Nanika's selection when the user opens an unsent draft.
     pub fn clear_selection(&mut self) -> Result<(), &'static str> {
-        if self.pending() {
-            self._queued_selection = Some(None);
-            return Ok(());
-        }
-        if !self._loaded
-            || self.pending()
-            || self._desired.is_some()
-            || self._desired_preferred.is_some()
-        {
+        if !self._client.pending() && (!self.loaded() || self._failed) {
             return Err("Session selection write is pending.");
         }
-        self._desired = Some(None);
-        self._conflicts = 0;
-        self._replace();
-        Ok(())
+        self._client
+            .update(_ChatStatePatch {
+                selection: Some(None),
+                ..Default::default()
+            })
+            .map_err(|_| "Session selection write is pending.")
     }
 
     /// An uncertain acknowledgement is reconciled by reading before attempting another write.
     pub fn retry(&mut self) -> Result<(), &'static str> {
-        if self._pending.is_some() {
-            return Err("Session state request is already pending.");
-        }
-        self._conflicts = 0;
-        self.read()
+        self._failed = false;
+        self._client
+            .retry()
+            .map_err(|_| "Session state request is already pending.")
     }
 
     pub fn expire(&mut self) -> bool {
-        self._request = None;
-        self._pending.take().is_some()
+        let expired = self._client.expire();
+        if expired {
+            self._failed = true;
+        }
+        expired
     }
 
     pub fn take_request(&mut self) -> Option<Message> {
-        self._request.take()
+        self._client.take_request()
     }
 
     pub fn receive(
@@ -120,146 +209,41 @@ impl SessionState {
         request_id: &str,
         response: Response
     ) -> Option<Result<SessionStateChange, String>> {
-        let (expected, reading) = self._pending.as_ref()?;
-        if expected != request_id {
-            return None;
+        let outcome = self._client.receive(request_id, response);
+        if let Some(doc) = self._client.document() {
+            self.saved = doc.saved.clone();
+            self.preferred = doc.preferred;
         }
-        let reading = *reading;
-        self._pending = None;
-        let result = match response {
-            Response::Read {
-                revision,
-                value,
-                schema_version
-            } if reading => {
-                if schema_version != 1 {
-                    return Some(Err("Unsupported session state version.".into()));
-                }
-                let decoded = Self::_decode(value);
-                let selected = match decoded {
-                    Ok::<_, &'static str>(selected) => selected,
-                    Err(error) => return Some(Err(error.into()))
-                };
-                if revision > 9_007_199_254_740_991 {
-                    return Some(Err("Invalid session state revision.".into()));
-                }
-                // Reconcile a lost acknowledgement without overwriting a locator
-                // committed by another owner since our last observed state.
-                let selection_changed = self._desired.is_some()
-                    && self.saved != selected.0
-                    && self._desired.as_ref() != Some(&selected.0);
-                self._revision = revision;
-                self._loaded = true;
-                (self.saved, self.preferred) = selected;
-                if selection_changed {
-                    return Some(Err("Another conversation was selected. Retry saving only if you want to replace that selection.".into()));
-                }
-                if self._desired.is_none() && self._desired_preferred.is_none() {
-                    Some(Ok(SessionStateChange::Loaded))
-                } else if self._desired.as_ref().is_none_or(|desired| desired == &self.saved)
-                    && self._desired_preferred.is_none_or(|desired| Some(desired) == self.preferred)
-                {
-                    self._desired = None;
-                    self._desired_preferred = None;
-                    Some(Ok(SessionStateChange::Saved))
-                } else {
-                    self._replace();
-                    None
-                }
+        let outcome = outcome?;
+        match outcome {
+            Ok(StateChange::Loaded) => {
+                self._failed = false;
+                Some(Ok(SessionStateChange::Loaded))
             }
-            Response::Replaced { revision } if !reading && revision <= 9_007_199_254_740_991 && revision == self._revision + 1 => {
-                self._revision = revision;
-                if let Some(selected) = self._desired.take() {
-                    self.saved = selected;
-                }
-                if let Some(preferred) = self._desired_preferred.take() {
-                    self.preferred = Some(preferred);
-                }
+            Ok(StateChange::Saved) => {
+                self._failed = false;
                 Some(Ok(SessionStateChange::Saved))
             }
-            Response::Conflict { .. } if !reading && self._conflicts == 0 => {
-                // Selection remains blocked while reconciling this same user intent once.
-                self._conflicts += 1;
-                self._queue(Request::Read {});
-                None
+            Err(error) => {
+                self._failed = true;
+                Some(Err(match error {
+                    StateError::UnsupportedSchemaVersion => {
+                        "Unsupported session state version.".into()
+                    }
+                    StateError::InvalidRevision => "Invalid session state revision.".into(),
+                    StateError::ConcurrentConflict => {
+                        "Session selection changed concurrently. Retry saving this selection.".into()
+                    }
+                    StateError::HostOperationFailed => {
+                        "Session selection could not be saved or restored. Retry without creating a new conversation."
+                            .into()
+                    }
+                    StateError::InvalidAcknowledgement => {
+                        "Invalid session state acknowledgement.".into()
+                    }
+                    StateError::Decode(detail) | StateError::Reconcile(detail) => detail
+                }))
             }
-            Response::Conflict { .. } => Some(Err("Session selection changed concurrently. Retry saving this selection.".into())),
-            Response::Failed { .. } => Some(Err("Session selection could not be saved or restored. Retry without creating a new conversation.".into())),
-            _ => Some(Err("Invalid session state acknowledgement.".into()))
-        };
-        if result.as_ref().is_some_and(|result| result.is_ok()) {
-            self._flush_queued();
         }
-        result
-    }
-
-    // Coalesce only selection metadata; never coalesce or replay user prompts.
-    fn _flush_queued(&mut self) {
-        let selected = self._queued_selection.take();
-        let preferred = self._queued_preferred.take();
-        if selected.is_some() || preferred.is_some() {
-            self._desired = selected;
-            self._desired_preferred = preferred;
-            self._conflicts = 0;
-            self._replace();
-        }
-    }
-
-    fn _replace(&mut self) {
-        // Merge only the user's pending fields, preserving unrelated state after a conflict.
-        let mut value = serde_json::Map::new();
-        if let Some(selected) = self._desired.as_ref().unwrap_or(&self.saved).as_ref() {
-            value.insert("selectedSession".into(), serde_json::json!(selected));
-        }
-        if let Some(preferred) = self._desired_preferred.or(self.preferred) {
-            value.insert("preferredProvider".into(), serde_json::json!(preferred));
-        }
-        let value = serde_json::Value::Object(value);
-        self._queue(Request::Replace {
-            expected_revision: self._revision,
-            value
-        });
-    }
-
-    fn _queue(&mut self, request: Request) {
-        self._sequence += 1;
-        let id = format!("chat-state-{}", self._sequence);
-        self._pending = Some((id.clone(), matches!(request, Request::Read {})));
-        self._request = Some(Message::StateRequest {
-            request_id: id,
-            request
-        });
-    }
-
-    fn _decode(
-        value: serde_json::Value
-    ) -> Result<(Option<SavedProviderSession>, Option<Provider>), &'static str> {
-        let object = value.as_object().ok_or("Invalid saved session state.")?;
-        if object
-            .keys()
-            .any(|key| !matches!(key.as_str(), "selectedSession" | "preferredProvider"))
-        {
-            return Err("Invalid saved session fields.");
-        }
-        let selected = object
-            .get("selectedSession")
-            .map(|value| {
-                let selected: SavedProviderSession = serde_json::from_value(value.clone())
-                    .map_err(|_| "Invalid saved native session.")?;
-                selected.validate()?;
-                Ok::<_, &'static str>(selected)
-            })
-            .transpose()?;
-        let preferred = object
-            .get("preferredProvider")
-            .map(|value| {
-                serde_json::from_value::<Provider>(value.clone())
-                    .map_err(|_| "Unknown saved session provider.")
-            })
-            .transpose()?;
-        if preferred.is_some_and(|provider| provider.adapter().is_err()) {
-            return Err("Unsupported saved session provider.");
-        }
-        Ok((selected, preferred))
     }
 }

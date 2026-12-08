@@ -89,9 +89,8 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
             // Completion is authoritative even when no settings notification arrived.
             // Retain unconfirmed selection intent; never resume the thread as a repair step.
             if let Some(value) = next_model {
-                super::session::_reconfigure(
+                selected.reconfigure(
                     events,
-                    selected,
                     SessionCommand::SetModel {
                         config: "model".into(),
                         value
@@ -99,7 +98,7 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 )?;
             }
             if let Some(mode) = next_mode {
-                super::session::_reconfigure(events, selected, SessionCommand::SetMode { mode })?;
+                selected.reconfigure(events, SessionCommand::SetMode { mode })?;
             }
             updates::publish(events, SessionEvent::Finished { submission, result })?;
             return Ok(());

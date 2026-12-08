@@ -216,13 +216,14 @@ pub(super) fn _cursor(value: Option<&Value>) -> io::Result<Option<String>> {
 mod tests;
 
 /// History needs only the RPC handshake, not account, model or draft initialization.
-pub(super) async fn run(mut session: crate::ProviderSession) -> io::Result<()> {
+pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+    reader: R,
+    writer: W,
+    mut commands: futures_channel::mpsc::Receiver<crate::session::SessionCommand>,
+    events: impl Fn(SessionEvent) -> io::Result<()>
+) -> io::Result<()> {
     use futures_lite::StreamExt;
-    let mut connection = CodexConnection::new(
-        session.reader,
-        session.writer,
-        1_048_576.try_into().unwrap()
-    );
+    let mut connection = CodexConnection::new(reader, writer, 1_048_576.try_into().unwrap());
     let mut request = 0;
     exchange(
         &mut connection,
@@ -234,7 +235,7 @@ pub(super) async fn run(mut session: crate::ProviderSession) -> io::Result<()> {
     )
     .await?;
     connection.notify("initialized").await?;
-    while let Some(command) = session.commands.next().await {
+    while let Some(command) = commands.next().await {
         if let crate::session::SessionCommand::History { query, cursor } = command {
             let result = list(&mut connection, &mut request, &query, cursor, |_, _| Ok(())).await;
             let fatal = result.as_ref().err().is_some_and(|error| {
@@ -242,7 +243,7 @@ pub(super) async fn run(mut session: crate::ProviderSession) -> io::Result<()> {
                     .get_ref()
                     .is_some_and(|inner| inner.is::<super::CodexRpcError>())
             });
-            updates::publish(&session.events, SessionEvent::History(result))?;
+            updates::publish(&events, SessionEvent::History(result))?;
             if fatal {
                 return Err(io::Error::other(
                     "Native history transport failed and must restart."

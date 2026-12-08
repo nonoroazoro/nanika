@@ -25,26 +25,25 @@ PRAGMA user_version=1;
 ";
 
 /// Only the owned storage worker calls this in production, before retention or payload cleanup.
-pub(crate) fn open(path: &Path, payload_root: &Path) -> Result<Connection, String> {
-    match nanika_database::open(path, crate::clipboard_database::SCHEMA) {
+pub(crate) fn open(path: &Path, payload_root: &Path, schema: &str) -> Result<Connection, String> {
+    match nanika_database::open(path, schema) {
         Ok(connection) => Ok(connection),
         Err(rusqlite::Error::SqliteFailure(error, _))
             if error.extended_code == rusqlite::ffi::SQLITE_SCHEMA =>
         {
             let mut connection =
                 nanika_database::open(path, LEGACY_SCHEMA).map_err(|e| e.to_string())?;
-            _migrate(&mut connection, payload_root).map_err(|error| format!(
+            _migrate(&mut connection, payload_root, schema).map_err(|error| format!(
                 "Clipboard metadata migration failed. Existing history was preserved. Restore the reported payload or resolve the database error, then restart the extension to retry: {error}"
             ))?;
             drop(connection);
-            nanika_database::open(path, crate::clipboard_database::SCHEMA)
-                .map_err(|e| e.to_string())
+            nanika_database::open(path, schema).map_err(|e| e.to_string())
         }
         Err(error) => Err(error.to_string())
     }
 }
 
-fn _migrate(connection: &mut Connection, payload_root: &Path) -> Result<(), String> {
+fn _migrate(connection: &mut Connection, payload_root: &Path, schema: &str) -> Result<(), String> {
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| e.to_string())?;
@@ -58,7 +57,7 @@ fn _migrate(connection: &mut Connection, payload_root: &Path) -> Result<(), Stri
     }
     transaction.execute_batch("DROP INDEX clipboard_entries_ordering; DROP INDEX clipboard_entries_images; ALTER TABLE clipboard_entries RENAME TO legacy_clipboard_entries;").map_err(|e| e.to_string())?;
     transaction
-        .execute_batch(crate::clipboard_database::SCHEMA)
+        .execute_batch(schema)
         .map_err(|e| e.to_string())?;
     {
         let mut statement = transaction.prepare("SELECT entry_id, content_kind, text_payload, image_path FROM legacy_clipboard_entries ORDER BY entry_id").map_err(|e| e.to_string())?;

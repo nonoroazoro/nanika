@@ -167,6 +167,7 @@ fn copy_action() -> Action {
     Action {
         shortcut: None,
         icon: None,
+        role: None,
         id: COPY_ACTION_ID.to_owned(),
         title: nanika_protocol::message("action-copy", []),
         confirmation_description: None,
@@ -202,18 +203,17 @@ pub fn read_range(
     offset: usize,
     count: std::num::NonZeroU32
 ) -> Result<(), String> {
-    let View::List { list } = current else {
+    if !matches!(current, View::List { .. }) {
         return Err("Clipboard view is not a list.".into());
-    };
-    if collection_id != list.collection_id
-        || count.get() as usize > nanika_protocol::MAX_VIEW_ITEMS
-        || offset > list.total()
-        || (offset == list.total() && offset != 0)
-    {
-        return Err("The requested collection range is no longer available.".into());
     }
-    state.offset = offset;
-    state.count = count.get() as usize;
+    let window = nanika_extension_sdk::ListViewHelper::validate_range(
+        current,
+        collection_id,
+        offset,
+        count
+    )?;
+    state.offset = window.offset;
+    state.count = window.count;
     state.anchor_id = None;
     Ok(())
 }

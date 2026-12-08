@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 fend-core.workspace = true
+nanika-extension-sdk = { path = "../../../../engine/extension-sdk" }
 nanika-protocol = { path = "../../../../engine/extension-protocol" }
 sha2.workspace = true
 

@@ -167,17 +167,15 @@ fn inventory_initializes_without_account_config_or_model_requests() {
         drop(sender);
         let events = std::sync::Arc::new(Mutex::new(Vec::new()));
         let received = events.clone();
-        run(crate::ProviderSession {
-            reader: Box::new(Cursor::new(wire.to_vec())),
-            writer: Box::new(Cursor::new(Vec::new())),
-            directory: std::env::temp_dir(),
-            initial: None,
+        run(
+            Cursor::new(wire.to_vec()),
+            Cursor::new(Vec::new()),
             commands,
-            events: Box::new(move |event| {
+            move |event| {
                 received.lock().unwrap().push(event);
                 Ok(())
-            })
-        })
+            }
+        )
         .await
         .unwrap();
         let events = events.lock().unwrap();
@@ -199,17 +197,15 @@ fn history_transport_exits_on_fatal_io_error_and_stays_open_on_rpc_error() {
             .unwrap();
         let events = std::sync::Arc::new(Mutex::new(Vec::new()));
         let received = events.clone();
-        let result = run(crate::ProviderSession {
-            reader: Box::new(Cursor::new(fatal_wire.to_vec())),
-            writer: Box::new(Cursor::new(Vec::new())),
-            directory: std::env::temp_dir(),
-            initial: None,
+        let result = run(
+            Cursor::new(fatal_wire.to_vec()),
+            Cursor::new(Vec::new()),
             commands,
-            events: Box::new(move |event| {
+            move |event| {
                 received.lock().unwrap().push(event);
                 Ok(())
-            })
-        })
+            }
+        )
         .await;
         assert!(
             result.is_err(),
@@ -241,17 +237,15 @@ fn history_transport_exits_on_fatal_io_error_and_stays_open_on_rpc_error() {
         drop(sender);
         let events = std::sync::Arc::new(Mutex::new(Vec::new()));
         let received = events.clone();
-        run(crate::ProviderSession {
-            reader: Box::new(Cursor::new(rpc_wire.as_bytes().to_vec())),
-            writer: Box::new(Cursor::new(Vec::new())),
-            directory: std::env::temp_dir(),
-            initial: None,
+        run(
+            Cursor::new(rpc_wire.as_bytes().to_vec()),
+            Cursor::new(Vec::new()),
             commands,
-            events: Box::new(move |event| {
+            move |event| {
                 received.lock().unwrap().push(event);
                 Ok(())
-            })
-        })
+            }
+        )
         .await
         .unwrap();
         let events = events.lock().unwrap();

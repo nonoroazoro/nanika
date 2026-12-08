@@ -66,4 +66,31 @@ impl CodexSession {
         }
         Ok(())
     }
+
+    /// Stage next-message intent locally. Native turn/start owns the actual mutation.
+    pub(super) fn reconfigure(
+        &mut self,
+        events: &impl Fn(crate::session::SessionEvent) -> std::io::Result<()>,
+        command: crate::session::SessionCommand
+    ) -> std::io::Result<()> {
+        let (model, mode) = match &command {
+            crate::session::SessionCommand::SetModel { config, value } if config == "model" => {
+                (Some(value.as_str()), None)
+            }
+            crate::session::SessionCommand::SetMode { mode } => (None, Some(mode.as_str())),
+            _ => (Some(""), None)
+        };
+        match self.settings.stage(model, mode) {
+            Ok(()) => {
+                super::updates::publish(events, self.settings.event(&self.locator.session_id)?)
+            }
+            Err(error) => super::updates::publish(
+                events,
+                crate::session::SessionEvent::Failed {
+                    operation: "configure",
+                    error: error.to_string()
+                }
+            )
+        }
+    }
 }

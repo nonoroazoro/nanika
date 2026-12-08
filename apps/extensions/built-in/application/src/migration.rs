@@ -20,8 +20,8 @@ PRAGMA user_version=1;
 ";
 
 /// The discovery owner upgrades cached metadata without deleting entries or changing their IDs.
-pub(crate) fn open(path: &Path) -> rusqlite::Result<Connection> {
-    match nanika_database::open(path, crate::application_database::SCHEMA) {
+pub(crate) fn open(path: &Path, schema: &str) -> rusqlite::Result<Connection> {
+    match nanika_database::open(path, schema) {
         Ok(connection) => Ok(connection),
         Err(rusqlite::Error::SqliteFailure(error, _))
             if error.extended_code == rusqlite::ffi::SQLITE_SCHEMA =>
@@ -38,11 +38,11 @@ pub(crate) fn open(path: &Path) -> rusqlite::Result<Connection> {
                 ));
             }
             transaction.execute_batch("ALTER TABLE app_sources RENAME TO legacy_app_sources;")?;
-            transaction.execute_batch(crate::application_database::SCHEMA)?;
+            transaction.execute_batch(schema)?;
             transaction.execute_batch("INSERT INTO app_sources (source_id, entry_id, source_key, display_name, normalized_tokens, launch_kind, target_path, arguments_json, icon_key, icon_source, priority, localized_names) SELECT source_id, entry_id, source_key, display_name, normalized_tokens, launch_kind, target_path, arguments_json, icon_key, icon_source, priority, '{}' FROM legacy_app_sources; DROP TABLE legacy_app_sources;")?;
             transaction.commit()?;
             drop(connection);
-            nanika_database::open(path, crate::application_database::SCHEMA)
+            nanika_database::open(path, schema)
         }
         Err(error) => Err(error)
     }

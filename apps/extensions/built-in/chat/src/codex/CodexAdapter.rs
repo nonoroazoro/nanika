@@ -1,10 +1,39 @@
-use crate::{ProviderAdapter, ProviderInput, ProviderSession};
-use std::{future::Future, io, pin::Pin};
+use crate::{
+    HistoryLaunchContext, ProviderAdapter, ProviderCapabilities, ProviderInput,
+    SessionLaunchContext, session::AgentProcess
+};
+use nanika_platform::ResolvedExecutable;
+use std::{future::Future, io, path::Path, pin::Pin, process::Command};
 
 /// Codex app-server implementation. Slash spelling belongs here, not in the shared view.
 pub struct CodexAdapter;
 
+impl CodexAdapter {
+    /// Builds the process command for spawning `codex app-server --stdio` in `directory`.
+    pub fn launch_command(
+        executable: &ResolvedExecutable,
+        directory: &Path
+    ) -> io::Result<Command> {
+        if !directory.is_absolute() || !directory.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "conversation directory must be an existing absolute directory"
+            ));
+        }
+        let mut command = Command::new(&executable.candidate.launch_path);
+        command
+            .current_dir(directory)
+            .env("PATH", &executable.search_path)
+            .env("NO_COLOR", "1")
+            .args(["app-server", "--stdio"]);
+        Ok(command)
+    }
+}
+
 impl ProviderAdapter for CodexAdapter {
+    fn capabilities(&self) -> ProviderCapabilities {
+        ProviderCapabilities::full()
+    }
     fn explain_error(&self, error: &str) -> Option<nanika_protocol::LocalizedText> {
         let thread = error
             .strip_prefix("thread ")?
@@ -66,10 +95,6 @@ impl ProviderAdapter for CodexAdapter {
             .ok_or_else(|| io::Error::other("Codex data root is unavailable."))
     }
 
-    fn launch_arguments(&self) -> &'static [&'static str] {
-        &["app-server", "--stdio"]
-    }
-
     fn completions(&self) -> Vec<String> {
         ["/rename ", "/permissions", "/new", "/resume"]
             .into_iter()
@@ -115,20 +140,47 @@ impl ProviderAdapter for CodexAdapter {
 
     fn run_history(
         &self,
-        session: ProviderSession
+        ctx: HistoryLaunchContext
     ) -> Pin<Box<dyn Future<Output = io::Result<()>> + '_>> {
-        Box::pin(super::history::run(session))
+        Box::pin(async move {
+            let command = Self::launch_command(&ctx.executable, &std::env::temp_dir())?;
+            let mut process = AgentProcess::spawn(command)?;
+            let (stdin, stdout) = process.take_stdio()?;
+            let task = super::history::run(stdout, stdin, ctx.commands, ctx.events);
+            let result = futures_lite::future::race(task, async {
+                let _ = ctx.shutdown.await;
+                Ok(())
+            })
+            .await;
+            process.close()?;
+            result
+        })
     }
 
-    fn run(&self, session: ProviderSession) -> Pin<Box<dyn Future<Output = io::Result<()>> + '_>> {
-        Box::pin(super::run_session(
-            session.reader,
-            session.writer,
-            session.directory,
-            session.initial,
-            session.commands,
-            session.events
-        ))
+    fn run_session(
+        &self,
+        ctx: SessionLaunchContext
+    ) -> Pin<Box<dyn Future<Output = io::Result<()>> + '_>> {
+        Box::pin(async move {
+            let command = Self::launch_command(&ctx.executable, &ctx.directory)?;
+            let mut process = AgentProcess::spawn(command)?;
+            let (stdin, stdout) = process.take_stdio()?;
+            let task = super::run_session(
+                stdout,
+                stdin,
+                ctx.directory,
+                ctx.initial,
+                ctx.commands,
+                ctx.events
+            );
+            let result = futures_lite::future::race(task, async {
+                let _ = ctx.shutdown.await;
+                Ok(())
+            })
+            .await;
+            process.close()?;
+            result
+        })
     }
 }
 

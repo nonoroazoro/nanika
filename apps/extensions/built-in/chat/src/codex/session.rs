@@ -17,7 +17,7 @@ use std::{io, path::PathBuf, time::Duration};
 pub async fn run_session<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     reader: R,
     writer: W,
-    mut directory: PathBuf,
+    directory: PathBuf,
     initial: Option<SessionLocator>,
     mut commands: Receiver<SessionCommand>,
     events: impl Fn(SessionEvent) -> std::io::Result<()>
@@ -186,60 +186,12 @@ pub async fn run_session<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 .await?;
             }
             SessionCommand::Stop => {}
-            SessionCommand::New {
-                directory: next_directory
-            } => {
-                directory = next_directory;
-                selected = None;
-                pending_restore = None;
-                updates::publish(
-                    &events,
-                    SessionEvent::Draft {
-                        directory: directory.clone(),
-                        reset: true
-                    }
-                )?;
-                draft = _draft(&mut connection, &mut request, &events, &directory).await?;
-            }
-            SessionCommand::Load { session, directory } => {
-                let locator = SessionLocator {
-                    session_id: session.clone(),
-                    directory: directory.clone()
-                };
-                match _select(
-                    &mut connection,
-                    &mut request,
-                    &events,
-                    Some(locator),
-                    directory.clone()
-                )
-                .await
-                {
-                    Ok(session) => {
-                        selected = Some(session);
-                        pending_restore = None;
-                    }
-                    Err(error) => {
-                        let fatal = !_remote_error(&error);
-                        updates::publish(
-                            &events,
-                            SessionEvent::Loaded {
-                                session,
-                                directory: selected
-                                    .as_ref()
-                                    .map(|session| session.locator.directory.clone())
-                                    .unwrap_or(directory.clone()),
-                                metadata: Vec::new(),
-                                result: Err(error)
-                            }
-                        )?;
-                        if fatal {
-                            return Err(io::Error::other(
-                                "Native restore completion was not confirmed."
-                            ));
-                        }
-                    }
-                }
+            SessionCommand::New { .. }
+            | SessionCommand::Load { .. }
+            | SessionCommand::History { .. } => {
+                return Err(io::Error::other(
+                    "Navigation or history command sent to session transport."
+                ));
             }
             SessionCommand::Rename { submission, title } => {
                 let selected = selected
@@ -281,34 +233,9 @@ pub async fn run_session<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     ));
                 }
             }
-            SessionCommand::History { cursor, query } => {
-                let result = super::history::list(
-                    &mut connection,
-                    &mut request,
-                    &query,
-                    cursor,
-                    |method, params| {
-                        if let Some(session) = selected.as_mut() {
-                            session.notify(method, params, None, None, &events)?;
-                        }
-                        Ok(())
-                    }
-                )
-                .await;
-                let fatal = result
-                    .as_ref()
-                    .err()
-                    .is_some_and(|error| !_remote_error(error));
-                updates::publish(&events, SessionEvent::History(result))?;
-                if fatal {
-                    return Err(io::Error::other(
-                        "Native history request did not complete safely."
-                    ));
-                }
-            }
             command @ (SessionCommand::SetModel { .. } | SessionCommand::SetMode { .. }) => {
                 if let Some(selected) = selected.as_mut() {
-                    _reconfigure(&events, selected, command)?;
+                    selected.reconfigure(&events, command)?;
                 } else if let (Some(draft), SessionCommand::SetModel { config, value }) =
                     (&mut draft, &command)
                 {
@@ -510,34 +437,6 @@ async fn _select_model<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         )?;
     }
     Ok(CodexSession { locator, settings })
-}
-
-/// Stage next-message intent locally. Native turn/start owns the actual mutation.
-pub(super) fn _reconfigure(
-    events: &impl Fn(SessionEvent) -> std::io::Result<()>,
-    selected: &mut CodexSession,
-    command: SessionCommand
-) -> io::Result<()> {
-    let (model, mode) = match &command {
-        SessionCommand::SetModel { config, value } if config == "model" => {
-            (Some(value.as_str()), None)
-        }
-        SessionCommand::SetMode { mode } => (None, Some(mode.as_str())),
-        _ => (Some(""), None)
-    };
-    match selected.settings.stage(model, mode) {
-        Ok(()) => updates::publish(
-            events,
-            selected.settings.event(&selected.locator.session_id)?
-        ),
-        Err(error) => updates::publish(
-            events,
-            SessionEvent::Failed {
-                operation: "configure",
-                error: error.to_string()
-            }
-        )
-    }
 }
 
 #[cfg(test)]

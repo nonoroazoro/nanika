@@ -108,6 +108,7 @@ impl ApplicationEntry {
             actions.push(nanika_protocol::Action {
                 shortcut: Some(Box::new(nanika_protocol::ActionShortcut::primary("Enter"))),
                 icon: None,
+                role: None,
                 id: "application.reveal".to_owned(),
                 title: nanika_protocol::message(title, []),
                 allow_default_execution: false,
@@ -124,6 +125,7 @@ impl ApplicationEntry {
                 actions.push(nanika_protocol::Action {
                     shortcut: None,
                     icon: None,
+                    role: None,
                     id: "application.revealTarget".to_owned(),
                     title: nanika_protocol::message("action-reveal-target", []),
                     allow_default_execution: false,

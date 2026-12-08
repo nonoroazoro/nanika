@@ -210,3 +210,113 @@ fn explicit_cancellation_interrupts_evaluation_and_allows_the_next_query() {
     reader.join().unwrap();
     result.unwrap();
 }
+
+#[test]
+fn handles_concurrent_queries_while_host_clipboard_write_is_in_flight() {
+    let mut child = Command::new(PathBuf::from(env!(
+        "CARGO_BIN_EXE_nanika-extension-calculator"
+    )))
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .spawn()
+    .expect("calculator extension should spawn");
+    let mut input = BufWriter::new(child.stdin.take().expect("child stdin"));
+    let mut output = BufReader::new(child.stdout.take().expect("child stdout"));
+    write_frame(
+        &mut input,
+        &Message::Initialize {
+            request_id: "initialize".to_owned(),
+            protocol: PROTOCOL_NAME.to_owned(),
+            configuration: Default::default()
+        }
+    )
+    .unwrap();
+    assert!(matches!(
+        read_frame(&mut output).unwrap(),
+        Some(Message::Initialized { .. })
+    ));
+    write_frame(
+        &mut input,
+        &Message::Query {
+            incremental: false,
+            request_id: "q1".to_owned(),
+            generation: 1,
+            query: "6 * 7".to_owned()
+        }
+    )
+    .unwrap();
+    let Some(Message::Snapshot { entries, .. }) = read_frame(&mut output).unwrap() else {
+        panic!("expected snapshot");
+    };
+    let entry = entries.into_iter().next().unwrap();
+
+    // Start Invoke (writes HostRequest and waits for HostResponse).
+    write_frame(
+        &mut input,
+        &Message::Invoke {
+            request_id: "inv-1".to_owned(),
+            generation: 1,
+            entry_id: entry.entry_id,
+            action_id: entry.action_id
+        }
+    )
+    .unwrap();
+    let Some(Message::HostRequest {
+        request_id: service_id,
+        parent_request_id,
+        generation,
+        ..
+    }) = read_frame(&mut output).unwrap()
+    else {
+        panic!("expected host request");
+    };
+
+    // Send concurrent Query & Refresh BEFORE returning HostResponse.
+    write_frame(
+        &mut input,
+        &Message::Query {
+            incremental: false,
+            request_id: "q2".to_owned(),
+            generation: 2,
+            query: "10 + 5".to_owned()
+        }
+    )
+    .unwrap();
+    assert!(matches!(
+        read_frame(&mut output).unwrap(),
+        Some(Message::Snapshot { request_id, entries, .. })
+            if request_id == "q2" && entries[0].title == "= 15".into()
+    ));
+
+    write_frame(
+        &mut input,
+        &Message::Refresh {
+            request_id: "ref-1".to_owned(),
+            generation: 2
+        }
+    )
+    .unwrap();
+    assert!(matches!(
+        read_frame(&mut output).unwrap(),
+        Some(Message::Refreshed { request_id, generation: 2 }) if request_id == "ref-1"
+    ));
+
+    // Deliver delayed HostResponse and confirm original Invoke still completes.
+    write_frame(
+        &mut input,
+        &Message::HostResponse {
+            request_id: service_id,
+            parent_request_id,
+            generation,
+            response: HostServiceResponse::ClipboardWritten { revision: 1 }
+        }
+    )
+    .unwrap();
+    assert!(matches!(
+        read_frame(&mut output).unwrap(),
+        Some(Message::Result { request_id, generation: 1, .. }) if request_id == "inv-1"
+    ));
+
+    drop(input);
+    assert!(child.wait().unwrap().success());
+}

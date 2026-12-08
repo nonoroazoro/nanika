@@ -36,6 +36,17 @@ impl ChatMessage {
         message
     }
 
+    pub(crate) fn reassign_id(&mut self, id: u64) {
+        self.id = id;
+        self.index.document.id = format!("message-{id}");
+        for (position, (_, index)) in self.attachments.iter_mut().enumerate() {
+            index.document.id = format!("attachment-{id}-{position}");
+            if let Some(detail) = self.details.attachments.get_mut(position) {
+                detail.source.id = index.document.id.clone();
+            }
+        }
+    }
+
     pub(crate) fn append(&mut self, value: &str, revision: u64) {
         self.text.push_str(value);
         self.index
@@ -123,6 +134,10 @@ impl ChatMessage {
                         .then(|| nanika_protocol::message("conversation-error", []))
                 })
             }),
+            interrupted: self
+                .tool
+                .as_ref()
+                .is_some_and(crate::chat_tool::ChatTool::is_interrupted),
             explanation: self.explanation.clone(),
             document: self.index.document.clone()
         }

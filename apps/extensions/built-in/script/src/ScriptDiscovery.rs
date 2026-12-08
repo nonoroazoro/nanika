@@ -1,16 +1,17 @@
-use crate::{RuntimeEvent, ScriptScan};
-use nanika_extension_script::{ScriptCatalog, ScriptEntry};
 use std::collections::BTreeMap;
 use std::sync::{
     Arc, RwLock,
     atomic::{AtomicU64, Ordering},
-    mpsc::{self, Receiver, Sender, SyncSender}
+    mpsc::{self, Sender}
 };
 use std::thread::JoinHandle;
 
-/// Owns the event consumer and worker so EOF and failed writes always release blocked sends.
+use nanika_extension_script::{ScriptCatalog, ScriptEntry};
+use nanika_extension_sdk::EventSender;
+
+use crate::{ScriptEvent, ScriptScan};
+
 pub(crate) struct ScriptDiscovery {
-    _events: Option<Receiver<RuntimeEvent>>,
     _commands: Option<Sender<ScriptScan>>,
     _cancelled: Arc<AtomicU64>,
     _thread: Option<JoinHandle<()>>
@@ -18,8 +19,7 @@ pub(crate) struct ScriptDiscovery {
 
 impl ScriptDiscovery {
     pub(crate) fn spawn(
-        events: Receiver<RuntimeEvent>,
-        sender: SyncSender<RuntimeEvent>,
+        sender: EventSender<ScriptEvent>,
         entries: Arc<RwLock<BTreeMap<String, ScriptEntry>>>
     ) -> std::io::Result<Self> {
         let (commands, requests) = mpsc::channel::<ScriptScan>();
@@ -51,7 +51,7 @@ impl ScriptDiscovery {
                         drop(current);
                         touched.borrow_mut().extend(ids.iter().cloned());
                         if !ids.is_empty() {
-                            let _ = sender.send(RuntimeEvent::CatalogUpdated { entry_ids: ids });
+                            let _ = sender.send(ScriptEvent::CatalogUpdated { entry_ids: ids });
                         }
                     };
                     // A failed settings application restores only the identities it touched.
@@ -77,7 +77,7 @@ impl ScriptDiscovery {
                         catalog.scan(&scan.config, is_cancelled, publish)
                     };
                     if sender
-                        .send(RuntimeEvent::ScanFinished {
+                        .send(ScriptEvent::ScanFinished {
                             request_id: scan.request_id,
                             result
                         })
@@ -88,7 +88,6 @@ impl ScriptDiscovery {
                 }
             })?;
         Ok(Self {
-            _events: Some(events),
             _commands: Some(commands),
             _cancelled: cancelled,
             _thread: Some(thread)
@@ -103,10 +102,6 @@ impl ScriptDiscovery {
             .map_err(|_| "script discovery worker is closed".to_owned())
     }
 
-    pub(crate) fn receive(&self) -> Result<RuntimeEvent, mpsc::RecvError> {
-        self._events.as_ref().expect("discovery is active").recv()
-    }
-
     pub(crate) fn cancel(&self, generation: u64) {
         self._cancelled.fetch_max(generation, Ordering::AcqRel);
     }
@@ -115,7 +110,6 @@ impl ScriptDiscovery {
 impl Drop for ScriptDiscovery {
     fn drop(&mut self) {
         self.cancel(u64::MAX);
-        self._events.take();
         self._commands.take();
         if let Some(thread) = self._thread.take()
             && thread.join().is_err()

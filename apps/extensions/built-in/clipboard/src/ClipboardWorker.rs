@@ -34,6 +34,18 @@ impl ClipboardWorker {
         )
     }
 
+    #[cfg(test)]
+    pub(crate) fn spawn_without_native_clipboard(
+        database_path: PathBuf,
+        payload_root: PathBuf,
+        config: ClipboardConfig,
+        invalidated: Arc<dyn Fn(nanika_protocol::TextInvalidation) + Send + Sync>
+    ) -> Result<Self, String> {
+        Self::_spawn(database_path, payload_root, config, invalidated, |_| {
+            Ok(None)
+        })
+    }
+
     pub(crate) fn command_sender(&self) -> SyncSender<ClipboardCommand> {
         self.commands.clone()
     }
@@ -93,7 +105,7 @@ impl ClipboardWorker {
             .map_err(|_| "clipboard owner closed without a view result".to_owned())?
     }
 
-    pub fn content(&self, entry_id: String) -> Result<ClipboardContentLease<'_>, String> {
+    pub fn content(&self, entry_id: String) -> Result<ClipboardContentLease, String> {
         // Transfer only to a waiting reader; an abandoned response cannot strand a lease.
         let (response, result) = mpsc::sync_channel(0);
         self.commands
@@ -102,7 +114,7 @@ impl ClipboardWorker {
         let content = result
             .recv()
             .map_err(|_| "clipboard owner closed without a content result".to_owned())??;
-        Ok(ClipboardContentLease::new(content, &self.commands))
+        Ok(ClipboardContentLease::new(content, self.commands.clone()))
     }
 
     pub fn shutdown(mut self) -> Result<(), String> {

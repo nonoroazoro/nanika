@@ -28,14 +28,12 @@ pub(crate) use entry_priority::EntryPriority;
 #[path = "IconWorker.rs"]
 mod icon_worker;
 pub(crate) use icon_worker::IconWorker;
+#[path = "DiscoveryEvent.rs"]
+mod discovery_event;
 #[path = "IconCache.rs"]
 mod icon_cache;
 mod normalization;
 mod platform;
-#[path = "RuntimeEvent.rs"]
-mod runtime_event;
-#[path = "RuntimePaths.rs"]
-mod runtime_paths;
 #[path = "ScanCoverage.rs"]
 mod scan_coverage;
 #[path = "ScanReport.rs"]
@@ -48,13 +46,12 @@ pub use application_entry::*;
 pub use application_error::*;
 pub use application_index::*;
 pub(crate) use discovery_command::*;
+pub use discovery_event::*;
 pub(crate) use discovery_services::*;
 pub(crate) use discovery_state::*;
 pub use discovery_worker::*;
 pub use icon_cache::*;
 pub(crate) use nanika_platform::normalize_icon_rgba;
-pub use runtime_event::*;
-pub use runtime_paths::*;
 pub use scan_report::*;
 
 pub const EXTENSION_ID: &str = "com.nanika.application";

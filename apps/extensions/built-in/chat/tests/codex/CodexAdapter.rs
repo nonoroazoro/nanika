@@ -112,3 +112,32 @@ fn structured_prompts_keep_order_and_commands_are_validated_by_codex() {
         Ok(ProviderInput::Prompt(prompt.clone()))
     );
 }
+
+#[test]
+fn launch_command_preserves_selected_cli_path_and_explicit_directory() {
+    use nanika_platform::{ExecutableCandidate, ResolvedExecutable};
+    use std::ffi::OsStr;
+
+    let root = std::env::temp_dir();
+    let cli = ResolvedExecutable {
+        candidate: ExecutableCandidate::inspect(&std::env::current_exe().unwrap()).unwrap(),
+        search_path: std::env::join_paths([root.join("selected-cli-bin"), root.join("system-bin")])
+            .unwrap()
+    };
+    assert_eq!(
+        CodexAdapter::launch_command(&cli, std::path::Path::new("relative"))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::InvalidInput
+    );
+    let command = CodexAdapter::launch_command(&cli, &root).unwrap();
+    assert_eq!(command.get_current_dir(), Some(root.as_path()));
+    assert_eq!(command.get_program(), cli.candidate.launch_path.as_os_str());
+    let env: std::collections::BTreeMap<_, _> = command.get_envs().collect();
+    assert_eq!(
+        env.get(OsStr::new("PATH")),
+        Some(&Some(cli.search_path.as_os_str()))
+    );
+    let args: Vec<_> = command.get_args().collect();
+    assert_eq!(args, ["app-server", "--stdio"]);
+}

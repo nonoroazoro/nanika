@@ -517,3 +517,74 @@ fn initial_read_flushes_latest_selection_and_provider_intent() {
     );
     assert!(state.take_request().is_none());
 }
+
+#[test]
+fn conflict_reconciliation_syncs_mirror_fields_before_retry_write_acknowledgement() {
+    use nanika_extension_chat::Provider;
+    let mut state = _loaded();
+    let remote = _selected();
+    state.select_provider(Provider::Codex).unwrap();
+    let (replace_id, _) = _request(&mut state);
+    assert!(
+        state
+            .receive(
+                &replace_id,
+                Response::Conflict {
+                    current_revision: 1
+                }
+            )
+            .is_none()
+    );
+    let (read_id, _) = _request(&mut state);
+    let mut competing = remote.clone();
+    competing.session.session_id = "remote-other".into();
+    // Remote has only selectedSession; preferredProvider triggers RetryWrite so receive returns None.
+    assert!(
+        state
+            .receive(
+                &read_id,
+                Response::Read {
+                    schema_version: 1,
+                    revision: 1,
+                    value: json!({"selectedSession": competing})
+                }
+            )
+            .is_none()
+    );
+    assert_eq!(state.saved.as_ref(), Some(&competing));
+    assert_eq!(state.preferred, None);
+    let (retry_id, request) = _request(&mut state);
+    assert!(matches!(
+        request,
+        Request::Replace {
+            expected_revision: 1,
+            ..
+        }
+    ));
+    assert_eq!(
+        state.receive(&retry_id, Response::Replaced { revision: 2 }),
+        Some(Ok(SessionStateChange::Saved))
+    );
+    assert_eq!(state.preferred, Some(Provider::Codex));
+    assert_eq!(state.saved, Some(competing));
+}
+
+#[test]
+fn select_provider_rejects_unreconciled_state_after_timeout_without_leaking_sdk_error() {
+    use nanika_extension_chat::Provider;
+    let mut state = _loaded();
+    state.select_provider(Provider::Codex).unwrap();
+    let _ = _request(&mut state);
+    assert!(state.expire());
+
+    // Simulate reconciled _failed clearing via direct write expiry check: both matching and alternate
+    // providers must be rejected with the SessionState contract message until retry().
+    assert_eq!(
+        state.select_provider(Provider::Codex),
+        Err("Provider selection is not ready.")
+    );
+    assert_eq!(
+        state.select_provider(Provider::Claude),
+        Err("Provider selection is not ready.")
+    );
+}

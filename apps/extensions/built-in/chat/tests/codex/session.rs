@@ -317,15 +317,15 @@ fn turn_completion_never_depends_on_settings_confirmation_or_compatibility_resum
             )
             .await
             .unwrap();
-            _reconfigure(
-                &events,
-                &mut selected,
-                SessionCommand::SetModel {
-                    config: "model".into(),
-                    value: "model-b".into()
-                }
-            )
-            .unwrap();
+            selected
+                .reconfigure(
+                    &events,
+                    SessionCommand::SetModel {
+                        config: "model".into(),
+                        value: "model-b".into()
+                    }
+                )
+                .unwrap();
             assert!(selected.settings.pending());
             assert!(matches!(
                 collected.lock().unwrap().last(),
@@ -423,24 +423,21 @@ fn installed_codex_loads_catalog_and_stages_controls_before_the_first_prompt() -
                     })
                 })
                 .ok_or_else(|| io::Error::other("Native catalog has no alternative model."))?;
-            _reconfigure(
+            selected.reconfigure(
                 &events,
-                &mut selected,
                 SessionCommand::SetModel {
                     config: "model".into(),
                     value: next.into()
                 }
             )?;
-            _reconfigure(
+            selected.reconfigure(
                 &events,
-                &mut selected,
                 SessionCommand::SetMode {
                     mode: "read-only".into()
                 }
             )?;
-            _reconfigure(
+            selected.reconfigure(
                 &events,
-                &mut selected,
                 SessionCommand::SetMode {
                     mode: "workspace-write".into()
                 }
@@ -969,5 +966,92 @@ fn settings_notifications_are_processed_after_completion_and_inside_control_repl
                 .iter()
                 .any(|event| matches!(event, SessionEvent::Failed { .. }))
         );
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn navigation_and_history_commands_are_rejected_by_session_transport() {
+    use futures_lite::{
+        future::race,
+        io::{AsyncBufReadExt, AsyncWriteExt, BufReader}
+    };
+    use std::os::unix::net::UnixStream;
+    use std::sync::Mutex;
+
+    block_on(async {
+        let directory = std::env::temp_dir();
+        for rejected in [
+            SessionCommand::New {
+                directory: directory.clone()
+            },
+            SessionCommand::Load {
+                session: "thread-1".into(),
+                directory: directory.clone()
+            },
+            SessionCommand::History {
+                query: String::new(),
+                cursor: None
+            }
+        ] {
+            let (client, peer) = UnixStream::pair().unwrap();
+            let reader = async_io::Async::new(client.try_clone().unwrap()).unwrap();
+            let writer = async_io::Async::new(client).unwrap();
+            let mut peer_reader =
+                BufReader::new(async_io::Async::new(peer.try_clone().unwrap()).unwrap());
+            let mut peer_writer = async_io::Async::new(peer).unwrap();
+            let (sender, commands) = futures_channel::mpsc::channel(4);
+            let sender = Mutex::new(sender);
+            let sent = Mutex::new(Some(rejected));
+            let events = |event| {
+                if let SessionEvent::DraftConfigured { .. } = event
+                    && let Some(cmd) = sent.lock().unwrap().take()
+                {
+                    sender.lock().unwrap().try_send(cmd).unwrap();
+                }
+                Ok(())
+            };
+            let task = run_session(reader, writer, directory.clone(), None, commands, events);
+            let server = async {
+                for method in [
+                    "initialize",
+                    "initialized",
+                    "account/read",
+                    "config/read",
+                    "model/list"
+                ] {
+                    let mut line = String::new();
+                    peer_reader.read_line(&mut line).await.unwrap();
+                    let request: Value = serde_json::from_str(&line).unwrap();
+                    assert_eq!(request["method"], method);
+                    if method == "initialized" {
+                        continue;
+                    }
+                    let result = match method {
+                        "initialize" => json!({}),
+                        "account/read" => json!({"account":null,"requiresOpenaiAuth":false}),
+                        "config/read" => json!({"config":{"model":"model-a"}}),
+                        "model/list" => {
+                            json!({"data":[{"model":"model-a","displayName":"A"}],"nextCursor":null})
+                        }
+                        _ => unreachable!()
+                    };
+                    peer_writer
+                        .write_all(
+                            format!("{}\n", json!({"id":request["id"],"result":result})).as_bytes()
+                        )
+                        .await
+                        .unwrap();
+                }
+                std::future::pending::<io::Result<()>>().await
+            };
+            let error = race(task, server).await.unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("Navigation or history command sent to session transport"),
+                "{error}"
+            );
+        }
     });
 }

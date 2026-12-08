@@ -41,8 +41,6 @@ mod file_icon_resolution;
 mod file_icon_worker;
 mod labels;
 mod query;
-#[path = "RuntimePaths.rs"]
-mod runtime_paths;
 mod view;
 
 pub(crate) use capture::*;
@@ -68,7 +66,6 @@ pub use clipboard_worker::*;
 pub(crate) use encoded_clipboard_content::*;
 pub(crate) use file_icon_resolution::*;
 pub use file_icon_worker::*;
-pub use runtime_paths::*;
 pub use view::*;
 
 pub const EXTENSION_ID: &str = "com.nanika.clipboard";
@@ -104,3 +101,7 @@ pub(crate) use clipboard_summary::ClipboardSummary;
 #[path = "ClipboardImageDimensions.rs"]
 mod clipboard_image_dimensions;
 pub use clipboard_image_dimensions::ClipboardImageDimensions;
+
+#[path = "ClipboardExtension.rs"]
+mod clipboard_extension;
+pub use clipboard_extension::run;

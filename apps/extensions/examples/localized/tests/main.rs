@@ -1,7 +1,6 @@
 use nanika_extension_package::parse_extension_manifest;
 use nanika_host::{
-    ExtensionInvocationOutcome, ExtensionProcess, ExtensionRuntimeSource,
-    ExtensionSearchCoordinator
+    ExtensionInvocationOutcome, ExtensionRuntimeSource, ExtensionSearchCoordinator, ProtocolSession
 };
 use nanika_localization::{ResourceSet, SupportedLocale, validate_view_presentation};
 use nanika_protocol::{DetailContent, NavigationEffect, VIEW_OPEN_ACTION_ID, View, ViewEvent};
@@ -30,10 +29,9 @@ fn external_process_publishes_once_and_host_switches_retained_messages_without_r
                 state_access: None,
                 localization: Some(resources.clone()),
                 activation: manifest.activation,
-                start: Box::new(move |_| {
+                start: Box::new(move || {
                     launched.fetch_add(1, Ordering::SeqCst);
-                    ExtensionProcess::spawn(env!("CARGO_BIN_EXE_nanika-localization-example"))
-                        .map(Into::into)
+                    ProtocolSession::spawn(env!("CARGO_BIN_EXE_nanika-localization-example"))
                 })
             },
             owner.handle(),

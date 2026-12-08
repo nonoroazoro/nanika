@@ -5,17 +5,13 @@ use nanika_protocol::ClipboardContent;
 use crate::ClipboardCommand;
 
 /// Keeps a stored image alive until the host has finished consuming the copy request.
-/// Borrowing the owner prevents shutdown while a copy still holds its payload.
-pub struct ClipboardContentLease<'a> {
+pub struct ClipboardContentLease {
     content: ClipboardContent,
-    commands: &'a SyncSender<ClipboardCommand>
+    commands: SyncSender<ClipboardCommand>
 }
 
-impl<'a> ClipboardContentLease<'a> {
-    pub(crate) fn new(
-        content: ClipboardContent,
-        commands: &'a SyncSender<ClipboardCommand>
-    ) -> Self {
+impl ClipboardContentLease {
+    pub(crate) fn new(content: ClipboardContent, commands: SyncSender<ClipboardCommand>) -> Self {
         Self { content, commands }
     }
 
@@ -24,7 +20,7 @@ impl<'a> ClipboardContentLease<'a> {
     }
 }
 
-impl Drop for ClipboardContentLease<'_> {
+impl Drop for ClipboardContentLease {
     fn drop(&mut self) {
         if let ClipboardContent::PngFile { path } = &self.content
             && self

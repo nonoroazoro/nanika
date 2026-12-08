@@ -9,6 +9,7 @@ autotests = false
 
 [dependencies]
 nanika-database = { path = "../../../../engine/database" }
+nanika-extension-sdk = { path = "../../../../engine/extension-sdk" }
 nanika-platform = { path = "../../../../engine/platform" }
 nanika-protocol = { path = "../../../../engine/extension-protocol" }
 rusqlite.workspace = true

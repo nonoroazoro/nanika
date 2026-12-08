@@ -1,3 +1,4 @@
+use crate::ProviderDiscoverySpec;
 use serde::{Deserialize, Serialize};
 
 /// Stable configuration identity, independent of installation paths and native session IDs.
@@ -56,12 +57,44 @@ impl Provider {
     /// Locate candidates by name, then verify identity before admitting an installation.
     /// In particular, an arbitrary `agent` executable is not evidence of Cursor.
     pub fn executable_name(self) -> &'static str {
+        self.discovery_spec().executable_name
+    }
+
+    /// Returns the provider's declarative CLI discovery and identity verification specification.
+    pub fn discovery_spec(self) -> ProviderDiscoverySpec {
         match self {
-            Self::Codex => "codex",
-            Self::Claude => "claude",
-            Self::Grok => "grok",
-            Self::OpenCode => "opencode",
-            Self::Cursor => "agent"
+            Self::Codex => ProviderDiscoverySpec {
+                executable_name: "codex",
+                macos_fallback_paths: &[],
+                needs_help_probe: false,
+                match_identity: |version, _| version.trim().starts_with("codex-cli ")
+            },
+            Self::Claude => ProviderDiscoverySpec {
+                executable_name: "claude",
+                macos_fallback_paths: &[".claude/local/claude"],
+                needs_help_probe: false,
+                match_identity: |version, _| version.trim().ends_with("(Claude Code)")
+            },
+            Self::Grok => ProviderDiscoverySpec {
+                executable_name: "grok",
+                macos_fallback_paths: &[".grok/bin/grok"],
+                needs_help_probe: true,
+                match_identity: |_, help| help.is_some_and(|text| text.contains("Grok Build"))
+            },
+            Self::OpenCode => ProviderDiscoverySpec {
+                executable_name: "opencode",
+                macos_fallback_paths: &[],
+                needs_help_probe: true,
+                match_identity: |_, help| help.is_some_and(|text| text.contains("opencode acp"))
+            },
+            Self::Cursor => ProviderDiscoverySpec {
+                executable_name: "agent",
+                macos_fallback_paths: &[],
+                needs_help_probe: true,
+                match_identity: |_, help| {
+                    help.is_some_and(|text| text.lines().any(|line| line.trim() == "Cursor Agent"))
+                }
+            }
         }
     }
 }

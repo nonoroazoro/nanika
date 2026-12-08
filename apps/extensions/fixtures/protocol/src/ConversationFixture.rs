@@ -1,6 +1,7 @@
+use nanika_extension_sdk::{ExtensionContext, ExtensionError, ExtensionHandler, ExtensionRuntime};
 use nanika_protocol::{
-    ConversationEvent, ConversationOperation, ConversationOperationState, Message,
-    NavigationEffect, TextDocumentIndex, View, ViewEvent
+    ConversationEvent, ConversationOperation, ConversationOperationState, ExtensionConfiguration,
+    Message, NavigationEffect, SourceRead, TextDocumentIndex, View, ViewEvent
 };
 
 #[path = "../../../../../engine/extension-protocol/tests/fixtures/conversation.rs"]
@@ -16,15 +17,7 @@ pub(crate) struct ConversationFixture {
 
 impl ConversationFixture {
     pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
-        let mut fixture = Self::_new()?;
-        let mut input = std::io::stdin().lock();
-        let mut output = std::io::stdout().lock();
-        while let Some(message) = nanika_protocol::read_frame(&mut input)? {
-            for response in fixture._respond(message)? {
-                nanika_protocol::write_frame(&mut output, &response)?;
-            }
-        }
-        Ok(())
+        ExtensionRuntime::run(Self::_new()?)
     }
 
     fn _new() -> Result<Self, Box<dyn std::error::Error>> {
@@ -44,109 +37,11 @@ impl ConversationFixture {
             "switch",
             "New conversation"
         ));
-        let fixture = Self {
+        Ok(Self {
             _view: view,
             _documents: documents,
             _revision: 1,
             _open: false
-        };
-        Ok(fixture)
-    }
-
-    fn _respond(&mut self, message: Message) -> Result<Vec<Message>, Box<dyn std::error::Error>> {
-        Ok(match message {
-            Message::Query {
-                request_id,
-                generation,
-                ..
-            } => vec![Message::Snapshot {
-                request_id,
-                generation,
-                complete: true,
-                replace: true,
-                removed: Vec::new(),
-                entries: Vec::new()
-            }],
-            Message::Refresh {
-                request_id,
-                generation
-            } => vec![Message::Refreshed {
-                request_id,
-                generation
-            }],
-            Message::Initialize { request_id, .. } => vec![Message::Initialized {
-                request_id,
-                protocol: nanika_protocol::PROTOCOL_NAME.into()
-            }],
-            Message::Invoke {
-                request_id,
-                generation,
-                ..
-            } => {
-                self._open = true;
-                vec![Message::Result {
-                    request_id,
-                    generation,
-                    effect: NavigationEffect::Push {
-                        view_id: "conversation".into(),
-                        revision: self._revision,
-                        view: Box::new(self._publication())
-                    }
-                }]
-            }
-            Message::ViewEvent {
-                request_id,
-                generation,
-                view_id,
-                event,
-                ..
-            } => {
-                if !self._open || view_id != "conversation" {
-                    vec![Self::_error(request_id, "Conversation is closed.")]
-                } else {
-                    self._event(request_id, generation, view_id, event)?
-                }
-            }
-            Message::TextRead {
-                request_id,
-                generation,
-                view_id,
-                read
-            } => {
-                let chunk = if self._open && view_id == "conversation" {
-                    self._read(&read)
-                } else {
-                    None
-                };
-                vec![match chunk {
-                    Some(chunk) => Message::TextReadResult {
-                        request_id,
-                        generation,
-                        chunk
-                    },
-                    None => Self::_error(request_id, "Text revision is unavailable.")
-                }]
-            }
-            Message::ViewClose {
-                request_id,
-                view_id
-            } => {
-                self._open = false;
-                // A late publication must not restore a route after its close has been admitted.
-                vec![
-                    Message::ViewsChanged {
-                        text: Default::default()
-                    },
-                    Message::ViewClosed {
-                        request_id,
-                        view_id
-                    },
-                ]
-            }
-            Message::ConfigurationChanged { request_id, .. } => {
-                vec![Message::ConfigurationApplied { request_id }]
-            }
-            _ => Vec::new()
         })
     }
 
@@ -303,6 +198,7 @@ impl ConversationFixture {
                             role: nanika_protocol::ConversationMessageRole::Assistant,
                             severity: None,
                             label: None,
+                            interrupted: false,
                             explanation: None,
                             document: index.document.clone()
                         }
@@ -329,5 +225,132 @@ impl ConversationFixture {
             request_id: Some(request_id),
             error: nanika_protocol::ProtocolError::new("fixture.conversation", message)
         }
+    }
+}
+
+impl ExtensionHandler for ConversationFixture {
+    type Event = ();
+
+    fn initialize(
+        &mut self,
+        _request_id: &str,
+        _configuration: ExtensionConfiguration,
+        _ctx: &mut ExtensionContext<Self::Event>
+    ) -> Result<(), ExtensionError> {
+        Ok(())
+    }
+
+    fn on_query(
+        &mut self,
+        request_id: String,
+        generation: u64,
+        _query: String,
+        _incremental: bool,
+        _cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        ctx: &mut ExtensionContext<Self::Event>
+    ) -> Result<(), ExtensionError> {
+        ctx.send(&Message::Snapshot {
+            request_id,
+            generation,
+            complete: true,
+            replace: true,
+            removed: Vec::new(),
+            entries: Vec::new()
+        })?;
+        Ok(())
+    }
+
+    fn on_invoke(
+        &mut self,
+        request_id: String,
+        generation: u64,
+        _entry_id: String,
+        _action_id: String,
+        ctx: &mut ExtensionContext<Self::Event>
+    ) -> Result<(), ExtensionError> {
+        self._open = true;
+        ctx.send(&Message::Result {
+            request_id,
+            generation,
+            effect: NavigationEffect::Push {
+                view_id: "conversation".into(),
+                revision: self._revision,
+                view: Box::new(self._publication())
+            }
+        })?;
+        Ok(())
+    }
+
+    fn on_view_event(
+        &mut self,
+        request_id: String,
+        generation: u64,
+        view_id: String,
+        _revision: u64,
+        event: ViewEvent,
+        ctx: &mut ExtensionContext<Self::Event>
+    ) -> Result<(), ExtensionError> {
+        let replies = if !self._open || view_id != "conversation" {
+            vec![Self::_error(request_id, "Conversation is closed.")]
+        } else {
+            self._event(request_id, generation, view_id, event)
+                .map_err(|error| ExtensionError::fatal(std::io::Error::other(error.to_string())))?
+        };
+        for reply in replies {
+            ctx.send(&reply)?;
+        }
+        Ok(())
+    }
+
+    fn on_text_read(
+        &mut self,
+        request_id: String,
+        generation: u64,
+        view_id: String,
+        read: SourceRead,
+        ctx: &mut ExtensionContext<Self::Event>
+    ) -> Result<(), ExtensionError> {
+        let chunk = if self._open && view_id == "conversation" {
+            self._read(&read)
+        } else {
+            None
+        };
+        let reply = match chunk {
+            Some(chunk) => Message::TextReadResult {
+                request_id,
+                generation,
+                chunk
+            },
+            None => Self::_error(request_id, "Text revision is unavailable.")
+        };
+        ctx.send(&reply)?;
+        Ok(())
+    }
+
+    fn on_view_close(
+        &mut self,
+        request_id: String,
+        view_id: String,
+        ctx: &mut ExtensionContext<Self::Event>
+    ) -> Result<(), ExtensionError> {
+        self._open = false;
+        ctx.send(&Message::ViewsChanged {
+            text: Default::default()
+        })?;
+        ctx.send(&Message::ViewClosed {
+            request_id,
+            view_id
+        })?;
+        Ok(())
+    }
+
+    fn on_configuration_changed(
+        &mut self,
+        request_id: String,
+        _configuration: ExtensionConfiguration,
+        ctx: &mut ExtensionContext<Self::Event>
+    ) -> Result<(), ExtensionError> {
+        ctx.send(&Message::ConfigurationApplied { request_id })?;
+        Ok(())
     }
 }

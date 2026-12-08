@@ -17,7 +17,7 @@ fn superseding_an_active_probe_publishes_only_the_latest_configuration() {
         "#!/bin/sh\nprintf started > started\n/bin/sleep 20\nprintf 'codex-cli 1.2.3\\n'\n"
     )
     .unwrap();
-    let (send, receive) = mpsc::sync_channel(8);
+    let (send, receive) = nanika_extension_sdk::event_channel(8);
     let mut worker = DiscoveryWorker::start(_resolver(&fixture), send).unwrap();
     let mut config = _disabled();
     config.providers[0].enabled = true;
@@ -55,7 +55,7 @@ fn superseding_an_active_probe_publishes_only_the_latest_configuration() {
 #[test]
 fn shutdown_releases_a_worker_waiting_to_publish_into_a_full_inbox() {
     let fixture = fixture::DiscoveryFixture::new();
-    let (send, receive) = mpsc::sync_channel(0);
+    let (send, receive) = nanika_extension_sdk::event_channel(0);
     let mut worker = DiscoveryWorker::start(_resolver(&fixture), send).unwrap();
     worker.request(_disabled()).unwrap();
     _wait(|| worker._queue.0.lock().unwrap().next.is_none());

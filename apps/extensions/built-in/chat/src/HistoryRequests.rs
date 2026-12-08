@@ -37,8 +37,17 @@ impl HistoryRequests {
         Some((owner, event))
     }
 
-    pub fn ready(&self) -> bool {
-        self.active.is_none() && !self._pending.is_empty()
+    pub fn peek_next_owner(&self) -> Option<u64> {
+        self.active
+            .is_none()
+            .then(|| self._pending.front().map(|(owner, _)| *owner))
+            .flatten()
+    }
+
+    pub fn discard_next(&mut self) {
+        if self.active.is_none() {
+            self._pending.pop_front();
+        }
     }
 
     pub fn next(&mut self) -> Option<SessionCommand> {

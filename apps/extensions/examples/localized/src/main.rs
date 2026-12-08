@@ -1,91 +1,123 @@
-//! A read-only external extension. Its runtime depends only on the wire protocol.
+//! A read-only external extension. Its runtime depends only on the wire protocol and SDK.
+use nanika_extension_sdk::{ExtensionContext, ExtensionError, ExtensionHandler, ExtensionRuntime};
 use nanika_protocol::{
-    Message, NavigationEffect, PROTOCOL_NAME, VIEW_OPEN_ACTION_ID, ViewEvent, read_frame,
-    write_frame
+    ExtensionConfiguration, Message, NavigationEffect, VIEW_OPEN_ACTION_ID, ViewEvent
 };
-use std::io::{stdin, stdout};
 
 mod view;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut input = stdin().lock();
-    let mut output = stdout().lock();
-    let Some(Message::Initialize {
-        request_id,
-        protocol,
-        ..
-    }) = read_frame(&mut input)?
-    else {
-        return Err("Expected initialization before other messages".into());
-    };
-    if protocol != PROTOCOL_NAME {
-        return Err("Unsupported extension protocol".into());
+struct LocalizedExample;
+
+impl ExtensionHandler for LocalizedExample {
+    type Event = ();
+
+    fn initialize(
+        &mut self,
+        _request_id: &str,
+        _configuration: ExtensionConfiguration,
+        _ctx: &mut ExtensionContext<Self::Event>
+    ) -> Result<(), ExtensionError> {
+        Ok(())
     }
-    write_frame(
-        &mut output,
-        &Message::Initialized {
-            request_id,
-            protocol
-        }
-    )?;
-    while let Some(request) = read_frame(&mut input)? {
-        let response = match request {
-            Message::Invoke {
+
+    fn on_invoke(
+        &mut self,
+        request_id: String,
+        generation: u64,
+        entry_id: String,
+        action_id: String,
+        ctx: &mut ExtensionContext<Self::Event>
+    ) -> Result<(), ExtensionError> {
+        if entry_id == "example.files" && action_id == VIEW_OPEN_ACTION_ID {
+            ctx.send(&Message::Result {
                 request_id,
                 generation,
-                entry_id,
-                action_id
-            } if entry_id == "example.files" && action_id == VIEW_OPEN_ACTION_ID => {
-                Message::Result {
-                    request_id,
-                    generation,
-                    effect: NavigationEffect::Push {
-                        view_id: "example.files".into(),
-                        revision: 1,
-                        view: Box::new(view::files())
-                    }
+                effect: NavigationEffect::Push {
+                    view_id: "example.files".into(),
+                    revision: 1,
+                    view: Box::new(view::files())
                 }
-            }
-            Message::ViewEvent {
+            })?;
+            return Ok(());
+        }
+        Err(ExtensionError::fatal(
+            "Unexpected request for the read-only example"
+        ))
+    }
+
+    fn on_view_event(
+        &mut self,
+        request_id: String,
+        generation: u64,
+        view_id: String,
+        revision: u64,
+        event: ViewEvent,
+        ctx: &mut ExtensionContext<Self::Event>
+    ) -> Result<(), ExtensionError> {
+        if view_id == "example.files"
+            && revision == 1
+            && matches!(event, ViewEvent::Resumed | ViewEvent::Invalidated)
+        {
+            ctx.send(&Message::ViewUpdated {
                 request_id,
                 generation,
                 view_id,
                 revision,
-                event
-            } if view_id == "example.files"
-                && revision == 1
-                && matches!(event, ViewEvent::Resumed | ViewEvent::Invalidated) =>
-            {
-                Message::ViewUpdated {
-                    request_id,
-                    generation,
-                    view_id,
-                    revision,
-                    effect: NavigationEffect::None,
-                    view: None
-                }
-            }
-            Message::ViewClose {
-                request_id,
-                view_id
-            } => Message::ViewClosed {
-                request_id,
-                view_id
-            },
-            Message::Refresh {
-                request_id,
-                generation
-            } => Message::Refreshed {
-                request_id,
-                generation
-            },
-            Message::ConfigurationChanged { request_id, .. } => {
-                Message::ConfigurationApplied { request_id }
-            }
-            Message::PrepareEntries { .. } | Message::Cancel { .. } => continue,
-            _ => return Err("Unexpected request for the read-only example".into())
-        };
-        write_frame(&mut output, &response)?;
+                effect: NavigationEffect::None,
+                view: None
+            })?;
+            return Ok(());
+        }
+        Err(ExtensionError::fatal(
+            "Unexpected request for the read-only example"
+        ))
     }
-    Ok(())
+
+    fn on_view_close(
+        &mut self,
+        request_id: String,
+        view_id: String,
+        ctx: &mut ExtensionContext<Self::Event>
+    ) -> Result<(), ExtensionError> {
+        ctx.send(&Message::ViewClosed {
+            request_id,
+            view_id
+        })?;
+        Ok(())
+    }
+
+    fn on_configuration_changed(
+        &mut self,
+        request_id: String,
+        _configuration: ExtensionConfiguration,
+        ctx: &mut ExtensionContext<Self::Event>
+    ) -> Result<(), ExtensionError> {
+        ctx.send(&Message::ConfigurationApplied { request_id })?;
+        Ok(())
+    }
+
+    fn on_host_error(
+        &mut self,
+        _request_id: Option<String>,
+        _error: nanika_protocol::ProtocolError,
+        _ctx: &mut ExtensionContext<Self::Event>
+    ) -> Result<(), ExtensionError> {
+        Err(ExtensionError::fatal(
+            "Unexpected request for the read-only example"
+        ))
+    }
+
+    fn on_unexpected_message(
+        &mut self,
+        _message: Message,
+        _ctx: &mut ExtensionContext<Self::Event>
+    ) -> Result<(), ExtensionError> {
+        Err(ExtensionError::fatal(
+            "Unexpected request for the read-only example"
+        ))
+    }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    ExtensionRuntime::run(LocalizedExample)
 }

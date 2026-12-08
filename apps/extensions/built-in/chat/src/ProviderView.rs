@@ -24,6 +24,7 @@ mod tests;
 
 impl ProviderView {
     pub(crate) fn publication(&self) -> View {
+        let query = self.query.to_lowercase();
         let detected = self.installations.iter().any(|installation| {
             matches!(installation.detection, ProviderDetection::Detected { .. })
         });
@@ -33,10 +34,7 @@ impl ProviderView {
                 self.installations.iter().any(|installation| {
                     installation.provider == *provider
                         && matches!(installation.detection, ProviderDetection::Detected { .. })
-                }) && provider
-                    .name()
-                    .to_lowercase()
-                    .contains(&self.query.to_lowercase())
+                }) && provider.name().to_lowercase().contains(&query)
             })
             .map(|provider| ListItem {
                 id: provider.id().into(),
@@ -225,7 +223,7 @@ impl ProviderView {
             ProviderDetection::Detected { version } => {
                 return message(
                     if provider.adapter().is_ok() {
-                        "provider-codex-detected"
+                        "provider-ready"
                     } else {
                         "provider-detected"
                     },

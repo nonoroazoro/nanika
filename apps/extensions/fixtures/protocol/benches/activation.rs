@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use criterion::{Criterion, SamplingMode, criterion_group, criterion_main};
-use nanika_host::ExtensionProcess;
+use nanika_host::ProtocolSession;
 
 fn extension_activation_benchmark(criterion: &mut Criterion) {
     let fixture = fixture_path();
@@ -17,7 +17,7 @@ fn extension_activation_benchmark(criterion: &mut Criterion) {
             for _ in 0..iterations {
                 let started = Instant::now();
                 let mut extension =
-                    ExtensionProcess::spawn(black_box(&fixture)).expect("fixture should spawn");
+                    ProtocolSession::spawn(black_box(&fixture)).expect("fixture should spawn");
                 extension
                     .initialize("benchmark-initialize")
                     .expect("fixture should initialize");
@@ -32,7 +32,7 @@ fn extension_activation_benchmark(criterion: &mut Criterion) {
             let mut elapsed = Duration::ZERO;
             for _ in 0..iterations {
                 let mut extension =
-                    ExtensionProcess::spawn(black_box(&fixture)).expect("fixture should spawn");
+                    ProtocolSession::spawn(black_box(&fixture)).expect("fixture should spawn");
                 extension
                     .initialize("benchmark-initialize")
                     .expect("fixture should initialize");
@@ -46,7 +46,7 @@ fn extension_activation_benchmark(criterion: &mut Criterion) {
     group.bench_function("fixture_process_lifecycle", |bencher| {
         bencher.iter(|| {
             let mut extension =
-                ExtensionProcess::spawn(black_box(&fixture)).expect("fixture should spawn");
+                ProtocolSession::spawn(black_box(&fixture)).expect("fixture should spawn");
             extension
                 .initialize("benchmark-initialize")
                 .expect("fixture should initialize");

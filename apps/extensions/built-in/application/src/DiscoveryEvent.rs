@@ -1,15 +1,11 @@
-use nanika_protocol::Message;
-
 use crate::ScanReport;
 
-/// Protocol input and discovery completion serialized onto the runtime loop.
-pub enum RuntimeEvent {
-    Protocol(Box<Message>),
+/// Discovery completion, progress and incremental catalog updates emitted to the runtime loop.
+#[derive(Debug)]
+pub enum DiscoveryEvent {
     CatalogUpdated {
         entry_ids: Vec<String>
     },
-    ProtocolClosed,
-    ProtocolError(String),
     ScanProgress {
         request_id: String,
         progress: nanika_protocol::OperationProgress

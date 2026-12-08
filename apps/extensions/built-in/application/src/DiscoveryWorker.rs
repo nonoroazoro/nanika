@@ -1,18 +1,22 @@
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Sender, SyncSender};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::JoinHandle;
 
+use nanika_extension_sdk::EventSender;
+
 use crate::{
     ApplicationConfig, ApplicationDatabase, ApplicationEntry, ApplicationIndex, DiscoveryCommand,
-    DiscoveryServices, EntryPriority, IconWorker, RuntimeEvent
+    DiscoveryEvent, DiscoveryServices, EntryPriority, IconWorker
 };
 
 /// Named owner for filesystem discovery and application database writes.
 pub struct DiscoveryWorker {
     commands: Sender<DiscoveryCommand>,
     cancelled_through: Arc<AtomicU64>,
+    _clean_exit: Arc<AtomicBool>,
+    _fatal_error: Arc<Mutex<Option<String>>>,
     _icons: IconWorker,
     thread: Option<JoinHandle<()>>
 }
@@ -23,11 +27,15 @@ impl DiscoveryWorker {
         icon_root: PathBuf,
         config: Arc<RwLock<ApplicationConfig>>,
         entries: Arc<RwLock<std::collections::HashMap<String, ApplicationEntry>>>,
-        events: SyncSender<RuntimeEvent>
+        events: EventSender<DiscoveryEvent>
     ) -> std::io::Result<Self> {
         let (commands, receiver) = mpsc::channel();
         let cancelled_through = Arc::new(AtomicU64::new(0));
         let worker_cancellation = Arc::clone(&cancelled_through);
+        let clean_exit = Arc::new(AtomicBool::new(false));
+        let worker_clean_exit = Arc::clone(&clean_exit);
+        let fatal_error = Arc::new(Mutex::new(None));
+        let worker_fatal = Arc::clone(&fatal_error);
         let mut icons = IconWorker::spawn(icon_root, Arc::clone(&entries), events.clone())?;
         let icon_wake = icons.wake_handle();
         let thread = std::thread::Builder::new()
@@ -38,14 +46,17 @@ impl DiscoveryWorker {
                 {
                     Ok(index) => index,
                     Err(error) => {
+                        *worker_fatal.lock().unwrap_or_else(|e| e.into_inner()) =
+                            Some(error.to_string());
                         if events
-                            .send(RuntimeEvent::ScanFinished {
-                            request_id: None,
-                            response_generation: 1,
-                            result: Err(error.to_string()),
+                            .send(DiscoveryEvent::ScanFinished {
+                                request_id: None,
+                                response_generation: 1,
+                                result: Err(error.to_string())
                             })
                             .is_err()
                         {
+                            worker_clean_exit.store(true, Ordering::Release);
                             eprintln!(
                                 "application runtime closed before receiving database initialization failure: {error}"
                             );
@@ -56,6 +67,8 @@ impl DiscoveryWorker {
                 match index.load() {
                     Ok(loaded) => publish_entries(&entries, &events, &icon_wake, loaded, Vec::new()),
                     Err(error) => {
+                        *worker_fatal.lock().unwrap_or_else(|e| e.into_inner()) =
+                            Some(error.to_string());
                         send_failure(&events, None, 1, &error);
                         return;
                     }
@@ -65,29 +78,39 @@ impl DiscoveryWorker {
                     entries: &entries,
                     events: &events,
                     cancelled_through: &worker_cancellation,
-                    icon_wake: &icon_wake,
+                    icon_wake: &icon_wake
                 };
-                index = match run_scan(index, &services, None, 1) {
+                index = match run_scan(index, &services, &worker_fatal, None, 1) {
                     Some(index) => index,
-                    None => return,
+                    None => {
+                        worker_clean_exit.store(true, Ordering::Release);
+                        return;
+                    }
                 };
                 while let Ok(command) = receiver.recv() {
                     match command {
                         DiscoveryCommand::Refresh {
                             request_id,
-                            generation,
+                            generation
                         } => {
                             index = match run_scan(
                                 index,
                                 &services,
+                                &worker_fatal,
                                 request_id,
-                                generation,
+                                generation
                             ) {
                                 Some(index) => index,
-                                None => return,
+                                None => {
+                                    worker_clean_exit.store(true, Ordering::Release);
+                                    return;
+                                }
                             };
                         }
-                        DiscoveryCommand::Shutdown => break,
+                        DiscoveryCommand::Shutdown => {
+                            worker_clean_exit.store(true, Ordering::Release);
+                            break;
+                        }
                     }
                 }
             });
@@ -102,6 +125,8 @@ impl DiscoveryWorker {
         Ok(Self {
             commands,
             cancelled_through,
+            _clean_exit: clean_exit,
+            _fatal_error: fatal_error,
             _icons: icons,
             thread: Some(thread)
         })
@@ -125,45 +150,38 @@ impl DiscoveryWorker {
         self._icons.prepare_entries(generation, entry_ids);
     }
 
-    pub fn shutdown(mut self, events: mpsc::Receiver<RuntimeEvent>) -> Result<(), String> {
-        self.cancel(u64::MAX);
-        self._icons.stop();
-        let _ = self.commands.send(DiscoveryCommand::Shutdown);
-        // Keep consuming the bounded event queue while the owner drains. Joining
-        // first can deadlock on a final progress or database failure publication.
-        let mut failure = None;
-        while let Ok(event) = events.recv() {
-            if let RuntimeEvent::ScanFinished {
-                result: Err(error), ..
-            } = event
-            {
-                failure.get_or_insert(error);
-            }
-        }
-        if let Some(thread) = self.thread.take()
-            && thread.join().is_err()
-        {
-            failure.get_or_insert("application discovery worker panicked".to_owned());
-        }
-        if let Err(error) = self._icons.join() {
-            failure.get_or_insert(error);
-        }
-        failure.map_or(Ok(()), Err)
+    pub fn shutdown(mut self) -> Result<(), String> {
+        self._stop()
     }
 
     fn _stop(&mut self) -> Result<(), String> {
+        if self.thread.is_none() {
+            return Ok(());
+        }
         self.cancel(u64::MAX);
         self._icons.stop();
         let sent = self.commands.send(DiscoveryCommand::Shutdown).is_ok();
         let mut failure = None;
-        if let Some(thread) = self.thread.take() {
-            if thread.join().is_err() {
-                failure = Some("application discovery worker panicked".to_owned());
-            } else if !sent {
+        let joined = self.thread.take().map(|thread| thread.join().is_err());
+        if let Some(fatal) = self
+            ._fatal_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
+            failure = Some(fatal);
+        }
+        let exited_cleanly = self._clean_exit.load(Ordering::Acquire);
+        match joined {
+            Some(true) => {
+                failure.get_or_insert("application discovery worker panicked".to_owned());
+            }
+            Some(false) if !sent && !exited_cleanly && failure.is_none() => {
                 failure = Some(
                     "application discovery worker closed before shutdown was requested".to_owned()
                 );
             }
+            _ => {}
         }
         if let Err(error) = self._icons.join() {
             failure.get_or_insert(error);
@@ -183,6 +201,7 @@ impl Drop for DiscoveryWorker {
 fn run_scan(
     mut index: ApplicationIndex,
     services: &DiscoveryServices<'_>,
+    fatal_error: &Mutex<Option<String>>,
     request_id: Option<String>,
     generation: u64
 ) -> Option<ApplicationIndex> {
@@ -207,7 +226,7 @@ fn run_scan(
         services.cancelled_through,
         |progress| {
             if let Some(request_id) = &request_id {
-                let _ = services.events.send(RuntimeEvent::ScanProgress {
+                let _ = services.events.send(DiscoveryEvent::ScanProgress {
                     request_id: request_id.clone(),
                     progress
                 });
@@ -227,7 +246,7 @@ fn run_scan(
         Ok(report) => {
             if services
                 .events
-                .send(RuntimeEvent::ScanFinished {
+                .send(DiscoveryEvent::ScanFinished {
                     request_id,
                     response_generation: generation,
                     result: Ok(report)
@@ -237,19 +256,22 @@ fn run_scan(
                 return None;
             }
         }
-        Err(error) => send_failure(services.events, request_id, generation, &error)
+        Err(error) => {
+            *fatal_error.lock().unwrap_or_else(|e| e.into_inner()) = Some(error.to_string());
+            send_failure(services.events, request_id, generation, &error);
+        }
     }
     Some(index)
 }
 
 fn send_failure(
-    events: &SyncSender<RuntimeEvent>,
+    events: &EventSender<DiscoveryEvent>,
     request_id: Option<String>,
     generation: u64,
     error: &crate::ApplicationError
 ) {
     if events
-        .send(RuntimeEvent::ScanFinished {
+        .send(DiscoveryEvent::ScanFinished {
             request_id,
             response_generation: generation,
             result: Err(error.to_string())
@@ -262,7 +284,7 @@ fn send_failure(
 
 fn publish_entries(
     entries: &RwLock<std::collections::HashMap<String, ApplicationEntry>>,
-    events: &SyncSender<RuntimeEvent>,
+    events: &EventSender<DiscoveryEvent>,
     icon_wake: &(Mutex<EntryPriority>, Condvar),
     updated: Vec<ApplicationEntry>,
     removed: Vec<String>
@@ -291,6 +313,6 @@ fn publish_entries(
             .unwrap_or_else(|error| error.into_inner())
             .wake();
         wake.notify_one();
-        let _ = events.send(RuntimeEvent::CatalogUpdated { entry_ids: changed });
+        let _ = events.send(DiscoveryEvent::CatalogUpdated { entry_ids: changed });
     }
 }

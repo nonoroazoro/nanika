@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::JoinHandle;
 
-use crate::{ApplicationEntry, EntryPriority, IconCache, RuntimeEvent};
+use nanika_extension_sdk::EventSender;
+
+use crate::{ApplicationEntry, DiscoveryEvent, EntryPriority, IconCache};
 use nanika_protocol::{IconReference, IconSource};
 
 /// One cache writer, independent of filesystem discovery and database transactions.
@@ -17,7 +18,7 @@ impl IconWorker {
     pub(crate) fn spawn(
         root: PathBuf,
         entries: Arc<RwLock<HashMap<String, ApplicationEntry>>>,
-        events: SyncSender<RuntimeEvent>
+        events: EventSender<DiscoveryEvent>
     ) -> std::io::Result<Self> {
         let cache = Arc::new(IconCache::new(root));
         let reader = Arc::clone(&cache);
@@ -79,7 +80,7 @@ impl IconWorker {
 
     fn _spawn(
         entries: Arc<RwLock<HashMap<String, ApplicationEntry>>>,
-        events: SyncSender<RuntimeEvent>,
+        events: EventSender<DiscoveryEvent>,
         cached_icon: impl Fn(&ApplicationEntry) -> Option<IconReference> + Send + 'static,
         mut prepare: impl FnMut(&ApplicationEntry) -> IconSource + Send + 'static
     ) -> std::io::Result<Self> {
@@ -190,7 +191,7 @@ fn _clear_failed_icons(entries: &RwLock<HashMap<String, ApplicationEntry>>) {
 
 fn _publish(
     entries: &RwLock<HashMap<String, ApplicationEntry>>,
-    events: &SyncSender<RuntimeEvent>,
+    events: &EventSender<DiscoveryEvent>,
     prepared: impl IntoIterator<Item = (ApplicationEntry, IconSource)>
 ) -> bool {
     let mut current = entries.write().unwrap_or_else(|error| error.into_inner());
@@ -208,7 +209,7 @@ fn _publish(
     drop(current);
     changed.is_empty()
         || events
-            .send(RuntimeEvent::CatalogUpdated { entry_ids: changed })
+            .send(DiscoveryEvent::CatalogUpdated { entry_ids: changed })
             .is_ok()
 }
 

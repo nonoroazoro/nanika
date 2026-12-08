@@ -1,9 +1,5 @@
-use nanika_protocol::Message;
-
-pub(crate) enum RuntimeEvent {
-    Protocol(Box<Message>),
-    ProtocolClosed,
-    ProtocolError(String),
+/// Background script discovery events sent to the script extension runtime loop.
+pub(crate) enum ScriptEvent {
     CatalogUpdated {
         entry_ids: Vec<String>
     },

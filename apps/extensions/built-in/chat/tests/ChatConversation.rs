@@ -1,20 +1,163 @@
 use super::ChatConversation;
+use crate::conversation_action::ConversationAction;
 use nanika_extension_chat::session::{SessionCommand, SessionEvent};
-use nanika_extension_chat::{ProviderSessionSnapshot, ProviderTurnOutcome};
-use nanika_protocol::{ConversationEvent, ConversationOperationState, TextRead, View};
+use nanika_extension_chat::{
+    Provider, ProviderCapabilities, ProviderMessage, ProviderSessionSnapshot, ProviderToolStatus,
+    ProviderTurnOutcome
+};
+use nanika_protocol::{ConversationEvent, ConversationOperationState, TextChunk, TextRead, View};
+
+trait _TranscriptStoreTestExt {
+    fn len(&self) -> usize;
+}
+
+impl _TranscriptStoreTestExt for crate::transcript_store::TranscriptStore {
+    fn len(&self) -> usize {
+        self.messages().len()
+    }
+}
+
+trait _ChatConversationTestExt {
+    fn provider(&self) -> Provider;
+    fn transcript(&self) -> &crate::transcript_store::TranscriptStore;
+    fn modes(&self) -> &crate::chat_modes::ChatModes;
+    fn history(&self) -> &crate::chat_history::ChatHistory;
+    fn history_mut(&mut self) -> &mut crate::chat_history::ChatHistory;
+    fn permissions(&self) -> &[crate::chat_permission::ChatPermission];
+    fn operation(&self) -> Option<&nanika_protocol::ConversationOperation>;
+    fn title(&self) -> &str;
+    fn error(&self) -> Option<&str>;
+    fn has_active_prompts(&self) -> bool;
+    fn is_connecting(&self) -> bool;
+    fn read(&self, read: &TextRead) -> Option<TextChunk>;
+}
+
+impl _ChatConversationTestExt for ChatConversation {
+    fn provider(&self) -> Provider {
+        self._provider
+    }
+
+    fn transcript(&self) -> &crate::transcript_store::TranscriptStore {
+        &self._transcript
+    }
+
+    fn modes(&self) -> &crate::chat_modes::ChatModes {
+        &self._modes
+    }
+
+    fn history(&self) -> &crate::chat_history::ChatHistory {
+        &self._history
+    }
+
+    fn history_mut(&mut self) -> &mut crate::chat_history::ChatHistory {
+        &mut self._history
+    }
+
+    fn permissions(&self) -> &[crate::chat_permission::ChatPermission] {
+        &self._permissions
+    }
+
+    fn operation(&self) -> Option<&nanika_protocol::ConversationOperation> {
+        self._submissions.operation()
+    }
+
+    fn title(&self) -> &str {
+        &self._title
+    }
+
+    fn error(&self) -> Option<&str> {
+        self._error.as_deref()
+    }
+
+    fn has_active_prompts(&self) -> bool {
+        self._submissions.has_active_prompts()
+    }
+
+    fn is_connecting(&self) -> bool {
+        self._connecting
+    }
+
+    fn read(&self, read: &TextRead) -> Option<TextChunk> {
+        self._transcript.read(read)
+    }
+}
+
+fn _conv() -> ChatConversation {
+    ChatConversation::new(Provider::Codex, 0, ProviderCapabilities::full())
+}
+
+fn _history_conv() -> ChatConversation {
+    let mut state = _conv();
+    state._history_open = true;
+    state
+}
+
+fn _native_conv(session: &str) -> ChatConversation {
+    let mut state = _conv();
+    state.receive(SessionEvent::Created(
+        Box::new(ProviderSessionSnapshot::new(session)),
+        std::env::temp_dir(),
+        Vec::new()
+    ));
+    state
+}
+
+fn _send_message(
+    state: &mut ChatConversation,
+    session: &str,
+    id: &str,
+    role: nanika_protocol::ConversationMessageRole,
+    text: &str,
+    append: bool
+) {
+    state.receive(SessionEvent::Message {
+        session: session.into(),
+        message: ProviderMessage::new(id.into(), role, text.into()),
+        append
+    });
+}
+
+fn _send_tool(
+    state: &mut ChatConversation,
+    session: &str,
+    id: &str,
+    title: &str,
+    status: ProviderToolStatus
+) {
+    let sanitized: String = title
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .take(256)
+        .collect();
+    let mut message = ProviderMessage::new(
+        id.into(),
+        nanika_protocol::ConversationMessageRole::Tool,
+        sanitized
+    );
+    message.activity = true;
+    message.status = Some(status);
+    state.receive(SessionEvent::Message {
+        session: session.into(),
+        message,
+        append: false
+    });
+}
 
 #[test]
 fn onboarding_preserves_retained_messages_without_configuration_controls() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("native")),
         std::env::temp_dir(),
         Vec::new()
     ));
-    _native_update(
+    _send_message(
         &mut state,
         "native",
-        serde_json::json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Retained reply"}})
+        "msg-1",
+        nanika_protocol::ConversationMessageRole::Assistant,
+        "Retained reply",
+        true
     );
     state.choose_directory();
     let publication = state.publication();
@@ -26,7 +169,7 @@ fn onboarding_preserves_retained_messages_without_configuration_controls() {
     assert!(conversation.setup.is_some());
     assert_eq!(conversation.transcript.count, 1);
     assert_eq!(conversation.transcript.count, 1);
-    assert_eq!(state._messages[0].text, "Retained reply");
+    assert_eq!(state.transcript().messages()[0].text, "Retained reply");
     assert!(
         state
             .event(ConversationEvent::TextSubmitted {
@@ -53,7 +196,7 @@ fn onboarding_preserves_retained_messages_without_configuration_controls() {
 
 #[test]
 fn login_and_native_errors_do_not_block_explicit_prompt_submission() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     for (index, account) in [
         Ok(nanika_extension_chat::ProviderAccount::Unknown),
         Ok(nanika_extension_chat::ProviderAccount::SignInRequired),
@@ -67,7 +210,7 @@ fn login_and_native_errors_do_not_block_explicit_prompt_submission() {
         let submission = (index as u32 + 1).try_into().unwrap();
         state
             .event(ConversationEvent::TextSubmitted {
-                binding: state._binding.clone(),
+                binding: state.binding().to_owned(),
                 control_id: "composer".into(),
                 submission_id: submission,
                 text: "Send this to the CLI".into()
@@ -82,7 +225,7 @@ fn login_and_native_errors_do_not_block_explicit_prompt_submission() {
 
 #[test]
 fn failed_account_refresh_is_visible_without_disabling_send() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Account(Ok(
         nanika_extension_chat::ProviderAccount::SignInRequired
     )));
@@ -100,7 +243,10 @@ fn failed_account_refresh_is_visible_without_disabling_send() {
             .any(|action| action.id == "send" && action.enabled)
     );
     assert!(conversation.disabled_reason.is_none());
-    assert_eq!(state._messages.back().unwrap().text, "Unavailable");
+    assert_eq!(
+        state.transcript().messages().back().unwrap().text,
+        "Unavailable"
+    );
     state
         .event(ConversationEvent::TextSubmitted {
             binding: conversation.binding.clone(),
@@ -117,10 +263,10 @@ fn failed_account_refresh_is_visible_without_disabling_send() {
 
 #[test]
 fn compact_context_keeps_full_execution_scope_in_details() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     let directory = std::env::temp_dir().join("workspace with spaces");
-    state.context.directory = Some(directory.clone());
-    state.context.policy = vec![nanika_protocol::ViewMetadata {
+    state.context_mut().directory = Some(directory.clone());
+    state.context_mut().policy = vec![nanika_protocol::ViewMetadata {
         copyable: None,
         title: nanika_protocol::message("context-sandbox", []),
         value: nanika_protocol::message("policy-workspace", []).into()
@@ -148,15 +294,15 @@ fn compact_context_keeps_full_execution_scope_in_details() {
 
 #[test]
 fn unconfigured_context_has_no_unknown_summary_placeholders() {
-    let mut state = ChatConversation::default();
-    assert!(state.context.summary(state.provider).is_empty());
+    let mut state = _conv();
+    assert!(state.context().summary(state.provider()).is_empty());
     let View::Conversation { conversation } = state.publication() else {
         panic!()
     };
     let conversation = _with_messages(&state, conversation);
     assert!(conversation.metadata.is_empty());
-    state.context.directory = Some(std::env::temp_dir().join("chosen folder"));
-    let summary = state.context.summary(state.provider);
+    state.context_mut().directory = Some(std::env::temp_dir().join("chosen folder"));
+    let summary = state.context().summary(state.provider());
     assert_eq!(summary.len(), 1);
     assert_eq!(
         summary[0].value,
@@ -171,7 +317,7 @@ fn unconfigured_context_has_no_unknown_summary_placeholders() {
 #[test]
 fn native_settings_confirmation_preserves_active_work_and_rejects_another_session() {
     use nanika_extension_chat::{ProviderMode, ProviderModes};
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("native")),
         std::env::temp_dir(),
@@ -179,7 +325,7 @@ fn native_settings_confirmation_preserves_active_work_and_rejects_another_sessio
     ));
     state
         .event(ConversationEvent::TextSubmitted {
-            binding: state._binding.clone(),
+            binding: state.binding().to_owned(),
             control_id: "composer".into(),
             submission_id: 1.try_into().unwrap(),
             text: "hello".into()
@@ -196,12 +342,12 @@ fn native_settings_confirmation_preserves_active_work_and_rejects_another_sessio
         pending: false
     };
     state.receive(configured("other-session"));
-    assert!(state._modes.state.is_none());
+    assert!(state.modes().state.is_none());
     state.receive(configured("native"));
-    assert!(!state._prompts.is_empty());
+    assert!(state.has_background_work());
     assert!(state.has_background_work());
     assert!(matches!(
-        state._operation.as_ref().unwrap().state,
+        state.operation().unwrap().state,
         ConversationOperationState::Admitted {}
     ));
     let View::Conversation { conversation } = state.publication() else {
@@ -228,7 +374,7 @@ fn resolved_native_permission_removes_old_choices_without_authorizing_or_stoppin
         Arc,
         atomic::{AtomicBool, Ordering}
     };
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("native")),
         std::env::temp_dir(),
@@ -236,7 +382,7 @@ fn resolved_native_permission_removes_old_choices_without_authorizing_or_stoppin
     ));
     state
         .event(ConversationEvent::TextSubmitted {
-            binding: state._binding.clone(),
+            binding: state.binding().to_owned(),
             control_id: "composer".into(),
             submission_id: 1.try_into().unwrap(),
             text: "hello".into()
@@ -261,8 +407,8 @@ fn resolved_native_permission_removes_old_choices_without_authorizing_or_stoppin
             Ok(())
         })
     });
-    assert_eq!(state._permissions.len(), 1);
-    let old = state._permissions[0].publication.clone();
+    assert_eq!(state.permissions().len(), 1);
+    let old = state.permissions()[0].publication.clone();
     assert_eq!(
         old.description,
         nanika_protocol::message("permission-command", [])
@@ -278,15 +424,15 @@ fn resolved_native_permission_removes_old_choices_without_authorizing_or_stoppin
     state.receive(SessionEvent::PermissionResolved {
         native_id: "unrelated".into()
     });
-    assert_eq!(state._permissions.len(), 1);
+    assert_eq!(state.permissions().len(), 1);
     state.receive(SessionEvent::PermissionResolved {
         native_id: "native-approval-1".into()
     });
-    assert!(state._permissions.is_empty());
+    assert!(state.permissions().is_empty());
     assert!(
         state
             .event(ConversationEvent::PermissionSelected {
-                binding: state._binding.clone(),
+                binding: state.binding().to_owned(),
                 request_id: old.id,
                 option_id: old.options[0].id.clone()
             })
@@ -298,17 +444,14 @@ fn resolved_native_permission_removes_old_choices_without_authorizing_or_stoppin
 
 #[test]
 fn history_loading_and_empty_results_have_distinct_shared_states() {
-    let mut state = ChatConversation {
-        _history_open: true,
-        ..Default::default()
-    };
+    let mut state = _history_conv();
     for (loading, query, description) in [
         (true, "", "history-empty"),
         (false, "", "history-empty"),
         (false, "missing", "history-no-matches")
     ] {
-        state._history.loading = loading;
-        state._history.query = query.into();
+        state.history_mut().loading = loading;
+        state.history_mut().query = query.into();
         let view = state.publication();
         view.validate().unwrap();
         let View::List { list } = view else { panic!() };
@@ -326,12 +469,9 @@ fn history_loading_and_empty_results_have_distinct_shared_states() {
 
 #[test]
 fn history_failure_remains_visible_with_old_entries_and_retries_the_failed_page() {
-    let mut state = ChatConversation {
-        _history_open: true,
-        ..Default::default()
-    };
-    state._history.requested_cursor = Some("failed-page".into());
-    state._history.entries = serde_json::from_value(serde_json::json!([
+    let mut state = _history_conv();
+    state.history_mut().requested_cursor = Some("failed-page".into());
+    state.history_mut().entries = serde_json::from_value(serde_json::json!([
         {"sessionId":"kept", "cwd":"/tmp", "title":"Kept conversation"}
     ]))
     .unwrap();
@@ -354,13 +494,13 @@ fn history_failure_remains_visible_with_old_entries_and_retries_the_failed_page(
         matches!(state.commands.pop_front(), Some(SessionCommand::History { cursor: Some(cursor), .. }) if cursor == "failed-page")
     );
     assert!(!state.has_background_work());
-    assert_eq!(state._history.entries.len(), 1);
+    assert_eq!(state.history().entries.len(), 1);
 }
 
 #[test]
 fn initial_restore_keeps_the_input_binding_for_text_entered_while_connecting() {
-    let mut state = ChatConversation::default();
-    let binding = state._binding.clone();
+    let mut state = _conv();
+    let binding = state.binding().to_owned();
     state.receive(SessionEvent::Loading {
         session: "saved".into()
     });
@@ -372,8 +512,8 @@ fn initial_restore_keeps_the_input_binding_for_text_entered_while_connecting() {
             nanika_extension_chat::ProviderSessionSnapshot::default()
         ))
     });
-    assert_eq!(state._binding, binding);
-    assert_eq!(state._session.as_deref(), Some("saved"));
+    assert_eq!(state.binding(), binding);
+    assert_eq!(state.native_session(), Some("saved"));
 }
 
 #[test]
@@ -382,13 +522,13 @@ fn native_model_failure_keeps_conversation_and_confirmed_model_usable() {
         "id": "model", "name": "Model", "category": "model", "type": "select",
         "currentValue": "a", "options": [{ "value": "a", "name": "A" }, { "value": "b", "name": "B" }]
     })).unwrap();
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("native").model_config(option)),
         std::env::temp_dir(),
         Vec::new()
     ));
-    let binding = state._binding.clone();
+    let binding = state.binding().to_owned();
     state
         .event(ConversationEvent::OptionSelected {
             binding: binding.clone(),
@@ -416,9 +556,9 @@ fn native_model_failure_keeps_conversation_and_confirmed_model_usable() {
         operation: "configure",
         error: "Model selection expired".into()
     });
-    assert_eq!(state._binding, binding);
+    assert_eq!(state.binding(), binding);
     assert!(!state.has_background_work());
-    assert!(state._error.is_none());
+    assert!(state.error().is_none());
     let View::Conversation { conversation } = state.publication() else {
         panic!()
     };
@@ -444,7 +584,7 @@ fn native_model_failure_keeps_conversation_and_confirmed_model_usable() {
 
 #[test]
 fn failed_stop_preserves_work_until_native_completion() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("native")),
         std::env::temp_dir(),
@@ -482,12 +622,12 @@ fn failed_stop_preserves_work_until_native_completion() {
         result: Ok(ProviderTurnOutcome::Completed)
     });
     assert!(!state.has_background_work());
-    assert!(state._error.is_none());
+    assert!(state.error().is_none());
 }
 
 #[test]
 fn reopening_a_closed_route_refreshes_input_authority_without_replacing_native_work() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("native")),
         std::env::temp_dir(),
@@ -504,9 +644,9 @@ fn reopening_a_closed_route_refreshes_input_authority_without_replacing_native_w
     state.commands.pop_front();
     state.open = false;
     state.reopen();
-    assert_eq!(state._session.as_deref(), Some("native"));
-    assert!(!state._prompts.is_empty());
-    assert_eq!(state._messages.len(), 1);
+    assert_eq!(state.native_session(), Some("native"));
+    assert!(state.has_background_work());
+    assert_eq!(state.transcript().messages().len(), 1);
     assert!(
         state
             .event(ConversationEvent::ActionInvoked {
@@ -519,7 +659,7 @@ fn reopening_a_closed_route_refreshes_input_authority_without_replacing_native_w
     );
     state
         .event(ConversationEvent::ActionInvoked {
-            binding: state._binding.clone(),
+            binding: state.binding().to_owned(),
             submission_id: 1.try_into().unwrap(),
             action_id: "stop".into(),
             invocation: nanika_protocol::ActionInvocation::Default
@@ -533,7 +673,7 @@ fn reopening_a_closed_route_refreshes_input_authority_without_replacing_native_w
 
 #[test]
 fn streamed_revisions_revoke_old_reads_without_changing_binding_or_replaying_submission() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.publication().validate().unwrap();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("native")),
@@ -551,11 +691,14 @@ fn streamed_revisions_revoke_old_reads_without_changing_binding_or_replaying_sub
         state.commands.pop_front(),
         Some(SessionCommand::Prompt { submission: 1, .. })
     ));
-    assert_eq!(state._messages.len(), 1);
-    _native_update(
+    assert_eq!(state.transcript().messages().len(), 1);
+    _send_message(
         &mut state,
         "native",
-        serde_json::json!({ "sessionUpdate": "agent_message_chunk", "messageId": "reply", "content": { "type": "text", "text": "" } })
+        "reply",
+        nanika_protocol::ConversationMessageRole::Assistant,
+        "",
+        true
     );
     let View::Conversation {
         conversation: before
@@ -575,10 +718,13 @@ fn streamed_revisions_revoke_old_reads_without_changing_binding_or_replaying_sub
     };
     assert_eq!(state.read(&read).unwrap().value, "");
     state.open = false;
-    _native_update(
+    _send_message(
         &mut state,
         "native",
-        serde_json::json!({ "sessionUpdate": "agent_message_chunk", "messageId": "reply", "content": { "type": "text", "text": "Reply 中文" } })
+        "reply",
+        nanika_protocol::ConversationMessageRole::Assistant,
+        "Reply 中文",
+        true
     );
     state.receive(SessionEvent::Finished {
         submission: 1,
@@ -617,7 +763,7 @@ fn streamed_revisions_revoke_old_reads_without_changing_binding_or_replaying_sub
 
 #[test]
 fn other_session_updates_are_ignored_and_failed_dispatch_keeps_failure_acknowledgement() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("native")),
         std::env::temp_dir(),
@@ -631,13 +777,16 @@ fn other_session_updates_are_ignored_and_failed_dispatch_keeps_failure_acknowled
     };
     state.event(event.clone()).unwrap();
     state.commands.pop_front();
-    _native_update(
+    _send_message(
         &mut state,
         "other",
-        serde_json::json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "foreign" } })
+        "foreign-1",
+        nanika_protocol::ConversationMessageRole::Assistant,
+        "foreign",
+        true
     );
-    assert_eq!(state._messages.len(), 1);
-    assert_eq!(state._messages.back().unwrap().text, "Hello");
+    assert_eq!(state.transcript().messages().len(), 1);
+    assert_eq!(state.transcript().messages().back().unwrap().text, "Hello");
     state.failed("queue disconnected");
     let view = state.publication();
     view.validate().unwrap();
@@ -675,7 +824,7 @@ fn other_session_updates_are_ignored_and_failed_dispatch_keeps_failure_acknowled
 
 #[test]
 fn rename_is_not_a_prompt_and_native_failure_preserves_title_and_messages() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("native")),
         std::env::temp_dir(),
@@ -683,7 +832,7 @@ fn rename_is_not_a_prompt_and_native_failure_preserves_title_and_messages() {
     ));
     state
         .event(ConversationEvent::TextSubmitted {
-            binding: state._binding.clone(),
+            binding: state.binding().to_owned(),
             control_id: "rename".into(),
             submission_id: 1.try_into().unwrap(),
             text: "Renamed".into()
@@ -693,42 +842,53 @@ fn rename_is_not_a_prompt_and_native_failure_preserves_title_and_messages() {
         state.commands.pop_front(),
         Some(SessionCommand::Rename { submission: 1, .. })
     ));
-    assert!(state._messages.is_empty());
+    assert!(state.transcript().messages().is_empty());
     state.receive(SessionEvent::Renamed {
         submission: 1,
         title: "Renamed".into(),
         result: Err(std::io::Error::other("native failure"))
     });
-    assert_eq!(state._title, "Codex");
+    assert_eq!(state.title(), "Codex");
     state.publication().validate().unwrap();
 }
 
 #[test]
 fn loading_commits_replay_only_after_native_success_and_never_opens_hidden_presentation() {
     use nanika_extension_chat::ProviderSessionSnapshot;
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("original")),
         std::env::temp_dir(),
         Vec::new()
     ));
-    state._push(nanika_protocol::ConversationMessageRole::User, "Keep me");
+    _send_message(
+        &mut state,
+        "original",
+        "keep-1",
+        nanika_protocol::ConversationMessageRole::User,
+        "Keep me",
+        false
+    );
     for success in [false, true] {
         state.open = false;
         state.receive(SessionEvent::Loading {
             session: "restored".into()
         });
-        for (kind, text) in [
-            ("user_message_chunk", "Question"),
-            ("agent_message_chunk", "Answer")
+        for (role, id, text) in [
+            (
+                nanika_protocol::ConversationMessageRole::User,
+                "replay-q",
+                "Question"
+            ),
+            (
+                nanika_protocol::ConversationMessageRole::Assistant,
+                "replay-a",
+                "Answer"
+            )
         ] {
-            _native_update(
-                &mut state,
-                "restored",
-                serde_json::json!({ "sessionUpdate": kind, "content": { "type": "text", "text": text } })
-            );
+            _send_message(&mut state, "restored", id, role, text, true);
         }
-        assert_eq!(state._messages[0].text, "Keep me");
+        assert_eq!(state.transcript().messages()[0].text, "Keep me");
         state.receive(SessionEvent::Loaded {
             metadata: Vec::new(),
             directory: std::env::temp_dir(),
@@ -741,12 +901,12 @@ fn loading_commits_replay_only_after_native_success_and_never_opens_hidden_prese
         });
         assert!(!state.open);
         if success {
-            assert_eq!(state._session.as_deref(), Some("restored"));
-            assert_eq!(state._messages[0].text, "Question");
-            assert_eq!(state._messages[1].text, "Answer");
+            assert_eq!(state.native_session(), Some("restored"));
+            assert_eq!(state.transcript().messages()[0].text, "Question");
+            assert_eq!(state.transcript().messages()[1].text, "Answer");
         } else {
-            assert_eq!(state._session.as_deref(), Some("original"));
-            assert_eq!(state._messages[0].text, "Keep me");
+            assert_eq!(state.native_session(), Some("original"));
+            assert_eq!(state.transcript().messages()[0].text, "Keep me");
         }
         state.publication().validate().unwrap();
     }
@@ -755,17 +915,26 @@ fn loading_commits_replay_only_after_native_success_and_never_opens_hidden_prese
 #[test]
 fn active_turn_keeps_navigation_available_without_finishing_work() {
     for action_id in ["new", "history", "providers"] {
-        let mut state = ChatConversation::default();
+        let mut state = _conv();
         state.receive(SessionEvent::Created(
             Box::new(ProviderSessionSnapshot::new("native")),
             std::env::temp_dir(),
             Vec::new()
         ));
-        state._prompts.insert(0);
+        let binding = state.binding().to_owned();
+        state
+            .event(ConversationEvent::TextSubmitted {
+                binding: binding.clone(),
+                control_id: "composer".into(),
+                submission_id: 1.try_into().unwrap(),
+                text: "Working".into()
+            })
+            .unwrap();
+        let _ = state.commands.pop_front();
         state
             .event(ConversationEvent::ActionInvoked {
-                binding: state._binding.clone(),
-                submission_id: 1.try_into().unwrap(),
+                binding,
+                submission_id: 2.try_into().unwrap(),
                 action_id: action_id.into(),
                 invocation: nanika_protocol::ActionInvocation::Explicit
             })
@@ -782,43 +951,74 @@ fn active_turn_keeps_navigation_available_without_finishing_work() {
 #[test]
 fn native_tool_status_keeps_identity_and_assistant_text_across_interleaved_updates() {
     use nanika_protocol::ConversationMessageRole;
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("native")),
         std::env::temp_dir(),
         Vec::new()
     ));
-    for update in [
-        serde_json::json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Before"}}),
-        serde_json::json!({"sessionUpdate":"tool_call","toolCallId":"read-1","title":"Read fixture","status":"in_progress"}),
-        serde_json::json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"After"}})
-    ] {
-        _native_update(&mut state, "native", update);
-    }
-    let tool_id = state._messages[1].id;
-    let document = state._messages[1].index.document.clone();
-    _native_update(
+    _send_message(
         &mut state,
         "native",
-        serde_json::json!({"sessionUpdate":"tool_call_update","toolCallId":"read-1","status":"completed"})
+        "m-before",
+        nanika_protocol::ConversationMessageRole::Assistant,
+        "Before",
+        true
     );
-    assert_eq!(state._messages.len(), 3);
-    assert_eq!(state._messages[0].text, "Before");
-    assert_eq!(state._messages[1].id, tool_id);
-    assert_eq!(state._messages[1].index.document, document);
-    assert_eq!(state._messages[1].role, ConversationMessageRole::Tool);
-    assert_eq!(
-        state._messages[1].tool.as_ref().unwrap().status,
+    _send_tool(
+        &mut state,
+        "native",
+        "read-1",
+        "Read fixture",
+        nanika_extension_chat::ProviderToolStatus::InProgress
+    );
+    _send_message(
+        &mut state,
+        "native",
+        "m-after",
+        nanika_protocol::ConversationMessageRole::Assistant,
+        "After",
+        true
+    );
+    let tool_id = state.transcript().messages()[1].id;
+    let document = state.transcript().messages()[1].index.document.clone();
+    _send_tool(
+        &mut state,
+        "native",
+        "read-1",
+        "Read fixture",
         nanika_extension_chat::ProviderToolStatus::Completed
     );
-    assert_eq!(state._messages[2].text, "After");
-    _native_update(
-        &mut state,
-        "other",
-        serde_json::json!({"sessionUpdate":"tool_call_update","toolCallId":"read-1","status":"failed"})
+    assert_eq!(state.transcript().len(), 3);
+    assert_eq!(state.transcript().messages()[0].text, "Before");
+    assert_eq!(state.transcript().messages()[1].id, tool_id);
+    assert_eq!(state.transcript().messages()[1].index.document, document);
+    assert_eq!(
+        state.transcript().messages()[1].role,
+        ConversationMessageRole::Tool
     );
     assert_eq!(
-        state._messages[1].tool.as_ref().unwrap().status,
+        state.transcript().messages()[1]
+            .tool
+            .as_ref()
+            .unwrap()
+            .status,
+        nanika_extension_chat::ProviderToolStatus::Completed
+    );
+    assert_eq!(state.transcript().messages()[2].text, "After");
+    _send_tool(
+        &mut state,
+        "other",
+        "read-1",
+        "Read fixture",
+        nanika_extension_chat::ProviderToolStatus::Failed
+    );
+    assert_eq!(
+        state.transcript().messages()[1]
+            .tool
+            .as_ref()
+            .unwrap()
+            .status,
         nanika_extension_chat::ProviderToolStatus::Completed
     );
     state.publication().validate().unwrap();
@@ -826,30 +1026,30 @@ fn native_tool_status_keeps_identity_and_assistant_text_across_interleaved_updat
 
 #[test]
 fn replayed_tools_retain_identity_and_accept_updates_to_early_records() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Loading {
         session: "restored".into()
     });
-    let initial_revision = state.revision;
+    let initial_revision = state.revision();
     for index in 0..70 {
-        _native_update(
+        _send_tool(
             &mut state,
             "restored",
-            serde_json::json!({
-                "sessionUpdate":"tool_call", "toolCallId":format!("tool-{index}"),
-                "title":format!("{}\u{0000}", "测".repeat(300)), "status":"completed"
-            })
+            &format!("tool-{index}"),
+            &format!("{}\u{0000}", "测".repeat(300)),
+            ProviderToolStatus::Completed
         );
     }
-    assert_eq!(state.revision, initial_revision);
-    assert_eq!(state._loading_messages.len(), 70);
-    let first = state._loading_messages.front().unwrap().id;
-    _native_update(
+    assert_eq!(state.revision(), initial_revision);
+    assert_eq!(state.transcript_source().count, 0);
+    _send_tool(
         &mut state,
         "restored",
-        serde_json::json!({"sessionUpdate":"tool_call_update","toolCallId":"tool-0","title":"Late","status":"failed"})
+        "tool-0",
+        "Late",
+        ProviderToolStatus::Failed
     );
-    assert_eq!(state._loading_messages.front().unwrap().id, first);
+    assert_eq!(state.transcript_source().count, 0);
     state.receive(SessionEvent::Loaded {
         metadata: Vec::new(),
         directory: std::env::temp_dir(),
@@ -858,79 +1058,29 @@ fn replayed_tools_retain_identity_and_accept_updates_to_early_records() {
             nanika_extension_chat::ProviderSessionSnapshot::default()
         ))
     });
+    assert_eq!(state.transcript().messages().len(), 70);
+    assert!(state.transcript().messages()[0].text.equals("Late"));
+    assert_eq!(
+        state.transcript().messages()[0]
+            .tool
+            .as_ref()
+            .unwrap()
+            .status,
+        ProviderToolStatus::Failed
+    );
     assert!(
-        state
-            ._messages
-            .iter()
-            .all(|message| !message.text.read_all().unwrap().contains('\0'))
+        state.transcript().messages().iter().all(|message| !message
+            .text
+            .read_all()
+            .unwrap()
+            .contains('\0'))
     );
     state.publication().validate().unwrap();
 }
 
-fn _native_update(state: &mut ChatConversation, session: &str, update: serde_json::Value) {
-    let kind = update["sessionUpdate"].as_str().unwrap();
-    if kind == "session_info_update" {
-        if update.get("title").is_some() {
-            state.receive(SessionEvent::Title {
-                session: session.into(),
-                title: update["title"].as_str().map(str::to_owned)
-            });
-        }
-        return;
-    }
-    let tool = kind.starts_with("tool_call");
-    let role = if tool {
-        nanika_protocol::ConversationMessageRole::Tool
-    } else if kind == "user_message_chunk" {
-        nanika_protocol::ConversationMessageRole::User
-    } else {
-        nanika_protocol::ConversationMessageRole::Assistant
-    };
-    let id = update["toolCallId"]
-        .as_str()
-        .or_else(|| update["messageId"].as_str())
-        .map(str::to_owned)
-        .unwrap_or_else(|| format!("test-{}", state._next_message));
-    let existing = state
-        ._messages
-        .iter()
-        .chain(state._loading_messages.iter())
-        .find(|message| message.source_id.as_deref() == Some(id.as_str()));
-    if kind == "tool_call_update" && existing.is_none() {
-        return;
-    }
-    let text = if tool {
-        update["title"]
-            .as_str()
-            .map(|s| {
-                s.chars()
-                    .filter(|ch| !ch.is_control())
-                    .take(256)
-                    .collect::<String>()
-            })
-            .unwrap_or_else(|| {
-                existing
-                    .map(|m| m.text.read_all().unwrap())
-                    .unwrap_or_default()
-            })
-    } else {
-        update["content"]["text"].as_str().unwrap_or("").into()
-    };
-    let mut message = nanika_extension_chat::ProviderMessage::new(id, role, text);
-    message.activity = tool;
-    message.status = update
-        .get("status")
-        .and_then(|status| serde_json::from_value(status.clone()).ok());
-    state.receive(SessionEvent::Message {
-        session: session.into(),
-        message,
-        append: !tool
-    });
-}
-
 #[test]
 fn native_titles_commit_with_restored_session_and_ignore_other_session_updates() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("original")),
         std::env::temp_dir(),
@@ -939,12 +1089,11 @@ fn native_titles_commit_with_restored_session_and_ignore_other_session_updates()
     state.receive(SessionEvent::Loading {
         session: "restored".into()
     });
-    _native_update(
-        &mut state,
-        "restored",
-        serde_json::json!({"sessionUpdate":"session_info_update", "title":"Native restored title"})
-    );
-    assert_eq!(state._title, "Codex");
+    state.receive(SessionEvent::Title {
+        session: "restored".into(),
+        title: Some("Native restored title".into())
+    });
+    assert_eq!(state.title(), "Codex");
     state.receive(SessionEvent::Loaded {
         metadata: Vec::new(),
         directory: std::env::temp_dir(),
@@ -953,69 +1102,93 @@ fn native_titles_commit_with_restored_session_and_ignore_other_session_updates()
             nanika_extension_chat::ProviderSessionSnapshot::default()
         ))
     });
-    assert_eq!(state._title, "Native restored title");
-    _native_update(
-        &mut state,
-        "original",
-        serde_json::json!({"sessionUpdate":"session_info_update", "title":"Wrong session"})
-    );
-    assert_eq!(state._title, "Native restored title");
-    _native_update(
-        &mut state,
-        "restored",
-        serde_json::json!({"sessionUpdate":"session_info_update", "title": format!("{}\u{0000}", "字".repeat(300))})
-    );
-    assert_eq!(state._title.chars().count(), 256);
-    _native_update(
-        &mut state,
-        "restored",
-        serde_json::json!({"sessionUpdate":"session_info_update"})
-    );
-    assert_eq!(state._title.chars().count(), 256);
-    _native_update(
-        &mut state,
-        "restored",
-        serde_json::json!({"sessionUpdate":"session_info_update", "title":null})
-    );
-    assert_eq!(state._title, "Codex");
+    assert_eq!(state.title(), "Native restored title");
+    state.receive(SessionEvent::Title {
+        session: "original".into(),
+        title: Some("Wrong session".into())
+    });
+    assert_eq!(state.title(), "Native restored title");
+    state.receive(SessionEvent::Title {
+        session: "restored".into(),
+        title: Some(format!("{}\u{0000}", "字".repeat(300)))
+    });
+    assert_eq!(state.title().chars().count(), 256);
+    assert_eq!(state.title().chars().count(), 256);
+    state.receive(SessionEvent::Title {
+        session: "restored".into(),
+        title: None
+    });
+    assert_eq!(state.title(), "Codex");
     state.publication().validate().unwrap();
 }
 
 #[test]
 fn cancelled_turn_marks_unfinished_tools_interrupted_without_rewriting_native_status() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("native")),
         std::env::temp_dir(),
         Vec::new()
     ));
-    _native_update(
+    _send_tool(
         &mut state,
         "native",
-        serde_json::json!({"sessionUpdate":"tool_call","toolCallId":"sleep","title":"sleep 30","status":"in_progress"})
+        "sleep",
+        "sleep 30",
+        ProviderToolStatus::InProgress
     );
     state.receive(SessionEvent::Finished {
         submission: 1,
         result: Ok(ProviderTurnOutcome::Cancelled)
     });
-    let tool = state._messages.back().unwrap().tool.as_ref().unwrap();
+    let tool = state
+        .transcript()
+        .messages()
+        .back()
+        .unwrap()
+        .tool
+        .as_ref()
+        .unwrap();
     assert!(tool.interrupted);
     assert_eq!(
         tool.status,
         nanika_extension_chat::ProviderToolStatus::InProgress
     );
+    let publication = state.transcript().messages().back().unwrap().publication();
+    assert!(publication.interrupted);
     assert_eq!(
         tool.label(),
         nanika_protocol::message("tool-interrupted", [])
     );
-    _native_update(
+    let View::Conversation { conversation } = state.publication() else {
+        panic!("expected conversation view");
+    };
+    let stop = conversation
+        .actions
+        .iter()
+        .find(|action| action.id == "stop")
+        .unwrap();
+    assert_eq!(stop.role, Some(nanika_protocol::ActionRole::Stop));
+    _send_tool(
         &mut state,
         "native",
-        serde_json::json!({"sessionUpdate":"tool_call_update","toolCallId":"sleep","status":"completed"})
+        "sleep",
+        "sleep 30",
+        ProviderToolStatus::Completed
+    );
+    assert!(
+        !state
+            .transcript()
+            .messages()
+            .back()
+            .unwrap()
+            .publication()
+            .interrupted
     );
     assert_eq!(
         state
-            ._messages
+            .transcript()
+            .messages()
             .back()
             .unwrap()
             .tool
@@ -1029,7 +1202,7 @@ fn cancelled_turn_marks_unfinished_tools_interrupted_without_rewriting_native_st
 #[test]
 fn mode_selection_waits_for_native_result_and_failure_keeps_previous_mode() {
     use nanika_extension_chat::{ProviderMode, ProviderModes};
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(
             ProviderSessionSnapshot::new("native").modes(ProviderModes::new(
@@ -1045,7 +1218,7 @@ fn mode_selection_waits_for_native_result_and_failure_keeps_previous_mode() {
     ));
     state
         .event(ConversationEvent::TextSubmitted {
-            binding: state._binding.clone(),
+            binding: state.binding().to_owned(),
             submission_id: 1.try_into().unwrap(),
             control_id: "composer".into(),
             text: "/permissions".into()
@@ -1068,7 +1241,7 @@ fn mode_selection_waits_for_native_result_and_failure_keeps_previous_mode() {
     );
     assert_eq!(
         state
-            ._modes
+            .modes()
             .state
             .as_ref()
             .unwrap()
@@ -1082,7 +1255,7 @@ fn mode_selection_waits_for_native_result_and_failure_keeps_previous_mode() {
     });
     assert_eq!(
         state
-            ._modes
+            .modes()
             .state
             .as_ref()
             .unwrap()
@@ -1103,10 +1276,10 @@ fn mode_selection_waits_for_native_result_and_failure_keeps_previous_mode() {
             ]
         )
     });
-    assert!(state._modes.pending);
+    assert!(state.modes().pending);
     assert_eq!(
         state
-            ._modes
+            .modes()
             .state
             .as_ref()
             .unwrap()
@@ -1119,17 +1292,21 @@ fn mode_selection_waits_for_native_result_and_failure_keeps_previous_mode() {
 
 #[test]
 fn rejected_restore_keeps_history_and_explicit_sends_available() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("native")),
         std::env::temp_dir(),
         Vec::new()
     ));
-    state._push(
+    _send_message(
+        &mut state,
+        "native",
+        "orig-1",
         nanika_protocol::ConversationMessageRole::User,
-        "Keep the original transcript"
+        "Keep the original transcript",
+        false
     );
-    let binding = state._binding.clone();
+    let binding = state.binding().to_owned();
     for submission in 1..=3 {
         state.receive(SessionEvent::Loading {
             session: "occupied".into()
@@ -1142,9 +1319,12 @@ fn rejected_restore_keeps_history_and_explicit_sends_available() {
                 "thread occupied already has an active writer"
             ))
         });
-        assert_eq!(state._session.as_deref(), Some("native"));
-        assert_eq!(state._binding, binding);
-        assert_eq!(state._messages[0].text, "Keep the original transcript");
+        assert_eq!(state.native_session(), Some("native"));
+        assert_eq!(state.binding(), binding);
+        assert_eq!(
+            state.transcript().messages()[0].text,
+            "Keep the original transcript"
+        );
         let View::Conversation { conversation } = state.publication() else {
             panic!()
         };
@@ -1192,7 +1372,14 @@ fn rejected_restore_keeps_history_and_explicit_sends_available() {
         ))));
         state.close_child("history");
     }
-    state._prompts.insert(0);
+    state
+        .event(ConversationEvent::TextSubmitted {
+            binding,
+            control_id: "composer".into(),
+            submission_id: 4.try_into().unwrap(),
+            text: "Active prompt".into()
+        })
+        .unwrap();
     let View::Conversation { conversation } = state.publication() else {
         panic!()
     };
@@ -1207,16 +1394,16 @@ fn rejected_restore_keeps_history_and_explicit_sends_available() {
 
 #[test]
 fn recovery_failure_settles_the_operation_and_success_retains_input_authority() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("native")),
         std::env::temp_dir(),
         Vec::new()
     ));
-    let binding = state._binding.clone();
+    let binding = state.binding().to_owned();
     state.failed("connection reset by peer");
     for submission in 1..=2 {
-        state
+        let action = state
             .event(ConversationEvent::ActionInvoked {
                 binding: binding.clone(),
                 submission_id: submission.try_into().unwrap(),
@@ -1224,7 +1411,7 @@ fn recovery_failure_settles_the_operation_and_success_retains_input_authority() 
                 invocation: nanika_protocol::ActionInvocation::Explicit
             })
             .unwrap();
-        assert!(std::mem::take(&mut state.retry_connection));
+        assert_eq!(action, ConversationAction::RetryConnection);
         state.state_pending();
         state.receive(SessionEvent::Loading {
             session: "native".into()
@@ -1264,8 +1451,8 @@ fn recovery_failure_settles_the_operation_and_success_retains_input_authority() 
                 .iter()
                 .any(|action| { action.id == "send" && action.enabled })
         );
-        assert_eq!(state._session.as_deref(), Some("native"));
-        assert_eq!(state._binding, binding);
+        assert_eq!(state.native_session(), Some("native"));
+        assert_eq!(state.binding(), binding);
         assert!(state.commands.is_empty());
     }
     state
@@ -1284,17 +1471,37 @@ fn recovery_failure_settles_the_operation_and_success_retains_input_authority() 
 
 #[test]
 fn selected_model_summary_stays_replaced_by_the_model_selector() {
-    let mut state = ChatConversation::default();
-    let options = serde_json::from_value(serde_json::json!({
-        "id": "model", "name": "Model", "category": "model", "type": "select",
-        "currentValue": "model-a", "options": [{"value": "model-a", "name": "Model A"}]
-    }))
-    .unwrap();
-    state._models.replace(Some(&options));
-    state.context.set_model(Some(&options));
-    state.context.directory = Some(std::env::temp_dir());
+    let mut state = _conv();
+    let options: nanika_extension_chat::ProviderSelect =
+        serde_json::from_value(serde_json::json!({
+            "id": "model", "name": "Model", "category": "model", "type": "select",
+            "currentValue": "model-a", "options": [{"value": "model-a", "name": "Model A"}]
+        }))
+        .unwrap();
+    let modes = nanika_extension_chat::ProviderModes::new(
+        "read-only",
+        vec![nanika_extension_chat::ProviderMode::new(
+            "read-only",
+            "Read-only"
+        )]
+    );
+    state.receive(SessionEvent::Created(
+        Box::new(
+            ProviderSessionSnapshot::new("native")
+                .model_config(options.clone())
+                .modes(modes.clone())
+        ),
+        std::env::temp_dir(),
+        Vec::new()
+    ));
     for pending in [true, false] {
-        state._modes.pending = pending;
+        state.receive(SessionEvent::Configured {
+            session: "native".into(),
+            config: Some(options.clone()),
+            modes: modes.clone(),
+            metadata: Vec::new(),
+            pending
+        });
         let View::Conversation { conversation } = state.publication() else {
             panic!()
         };
@@ -1306,10 +1513,7 @@ fn selected_model_summary_stays_replaced_by_the_model_selector() {
 
 #[test]
 fn history_scroll_appends_without_pagination_rows_or_replacing_collection() {
-    let mut state = ChatConversation {
-        _history_open: true,
-        ..Default::default()
-    };
+    let mut state = _history_conv();
     let page = |id: &str, cursor: Option<&str>| {
         SessionEvent::History(Ok(Box::new(
             serde_json::from_value(serde_json::json!({
@@ -1351,17 +1555,14 @@ fn history_scroll_appends_without_pagination_rows_or_replacing_collection() {
 
 #[test]
 fn history_search_coalesces_input_and_rejects_previous_query_results() {
-    let mut state = ChatConversation {
-        _history_open: true,
-        ..Default::default()
-    };
-    state._history.entries.push(
+    let mut state = _history_conv();
+    state.history_mut().entries.push(
         serde_json::from_value(
             serde_json::json!({"sessionId":"visible", "cwd":"/tmp", "title":"Keep visible"})
         )
         .unwrap()
     );
-    let collection = state._history.collection;
+    let collection = state.history().collection;
     for query in ["first query", "global title"] {
         state
             .view_event(nanika_protocol::ViewEvent::SearchChanged {
@@ -1379,9 +1580,9 @@ fn history_search_coalesces_input_and_rejects_previous_query_results() {
         )
         .unwrap()
     ))));
-    assert_eq!(state._history.entries.len(), 1);
-    assert_eq!(state._history.entries[0].session_id.to_string(), "visible");
-    assert_eq!(state._history.collection, collection);
+    assert_eq!(state.history().entries.len(), 1);
+    assert_eq!(state.history().entries[0].session_id.to_string(), "visible");
+    assert_eq!(state.history().collection, collection);
 
     assert!(
         matches!(state.commands.pop_front(), Some(SessionCommand::History { query, cursor:None }) if query == "global title")
@@ -1390,8 +1591,8 @@ fn history_search_coalesces_input_and_rejects_previous_query_results() {
     let View::List { list } = state.publication() else {
         panic!()
     };
-    assert_eq!(state._history.entries[0].session_id.to_string(), "match");
-    assert_ne!(state._history.collection, collection);
+    assert_eq!(state.history().entries[0].session_id.to_string(), "match");
+    assert_ne!(state.history().collection, collection);
     assert_eq!(
         list.total(),
         1,
@@ -1401,7 +1602,7 @@ fn history_search_coalesces_input_and_rejects_previous_query_results() {
 
 #[test]
 fn slash_rename_uses_native_rename_without_creating_a_prompt() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("native")),
         std::env::temp_dir(),
@@ -1418,13 +1619,14 @@ fn slash_rename_uses_native_rename_without_creating_a_prompt() {
     assert!(
         matches!(state.commands.pop_front(), Some(SessionCommand::Rename { title, .. }) if title == "New title")
     );
-    assert!(state._messages.is_empty());
-    assert!(state._prompts.is_empty());
+    assert!(state.transcript().messages().is_empty());
+    assert!(!state.has_active_prompts());
+    assert!(state.has_background_work());
 }
 
 #[test]
 fn reopening_history_refreshes_without_a_visible_loader() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("native")),
         std::env::temp_dir(),
@@ -1433,7 +1635,7 @@ fn reopening_history_refreshes_without_a_visible_loader() {
     for submission in [1u32, 2] {
         state
             .event(ConversationEvent::ActionInvoked {
-                binding: state._binding.clone(),
+                binding: state.binding().to_owned(),
                 submission_id: submission.try_into().unwrap(),
                 action_id: "history".into(),
                 invocation: nanika_protocol::ActionInvocation::Explicit
@@ -1463,11 +1665,11 @@ fn reopening_history_refreshes_without_a_visible_loader() {
 
 #[test]
 fn cli_errors_are_ordered_messages_and_never_composer_guidance() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     for submission in 1..=2 {
         state
             .event(ConversationEvent::TextSubmitted {
-                binding: state._binding.clone(),
+                binding: state.binding().to_owned(),
                 control_id: "composer".into(),
                 submission_id: submission.try_into().unwrap(),
                 text: "hello".into()
@@ -1480,8 +1682,8 @@ fn cli_errors_are_ordered_messages_and_never_composer_guidance() {
         });
         state.failed("401 Unauthorized\nCLI response");
     }
-    assert_eq!(state._messages.len(), 4);
-    for (index, message) in state._messages.iter().enumerate() {
+    assert_eq!(state.transcript().messages().len(), 4);
+    for (index, message) in state.transcript().messages().iter().enumerate() {
         assert_eq!(
             message.role,
             if index % 2 == 0 {
@@ -1507,13 +1709,16 @@ fn cli_errors_are_ordered_messages_and_never_composer_guidance() {
         Some(nanika_protocol::ConversationMessageSeverity::Error)
     );
     assert!(conversation.messages[0].severity.is_none());
-    assert_eq!(state._messages[1].text, "401 Unauthorized\nCLI response");
+    assert_eq!(
+        state.transcript().messages()[1].text,
+        "401 Unauthorized\nCLI response"
+    );
 }
 
 #[test]
 fn connected_draft_finishes_loading_without_a_native_thread() {
     for reset in [false, true] {
-        let mut state = ChatConversation::default();
+        let mut state = _conv();
         state.reconnecting();
         let View::Conversation { conversation } = state.publication() else {
             panic!()
@@ -1528,7 +1733,7 @@ fn connected_draft_finishes_loading_without_a_native_thread() {
             panic!()
         };
         let conversation = _with_messages(&state, conversation);
-        assert!(state._session.is_none());
+        assert!(state.native_session().is_none());
         assert!(conversation.loading.is_none());
         assert!(!conversation.working);
         assert!(
@@ -1542,7 +1747,7 @@ fn connected_draft_finishes_loading_without_a_native_thread() {
 
 #[test]
 fn failed_connection_finishes_loading_and_publishes_the_error() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.discovering();
     state.reconnect_failed(nanika_protocol::message(
         "error-conversation-provider-unavailable",
@@ -1561,7 +1766,7 @@ fn failed_connection_finishes_loading_and_publishes_the_error() {
 
 #[test]
 fn unsent_draft_exposes_model_selection_without_a_thread() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Draft {
         directory: std::env::temp_dir(),
         reset: false
@@ -1577,7 +1782,7 @@ fn unsent_draft_exposes_model_selection_without_a_thread() {
         panic!()
     };
     let conversation = _with_messages(&state, conversation);
-    assert!(state._session.is_none());
+    assert!(state.native_session().is_none());
     assert_eq!(conversation.selects.len(), 1);
     assert!(conversation.selects[0].enabled);
     assert_eq!(conversation.selects[0].selected_value, "a");
@@ -1585,7 +1790,7 @@ fn unsent_draft_exposes_model_selection_without_a_thread() {
 
 #[test]
 fn leaving_pending_history_keeps_parent_actions_available_and_reuses_the_request() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Draft {
         directory: std::env::temp_dir(),
         reset: false
@@ -1593,7 +1798,7 @@ fn leaving_pending_history_keeps_parent_actions_available_and_reuses_the_request
     for submission in [1u32, 2] {
         state
             .event(ConversationEvent::ActionInvoked {
-                binding: state._binding.clone(),
+                binding: state.binding().to_owned(),
                 submission_id: submission.try_into().unwrap(),
                 action_id: "history".into(),
                 invocation: nanika_protocol::ActionInvocation::Explicit
@@ -1622,35 +1827,36 @@ fn leaving_pending_history_keeps_parent_actions_available_and_reuses_the_request
                     .enabled
             );
         }
-        assert!(state._history.loading);
+        assert!(state.history().loading);
         assert!(!state.has_background_work());
     }
     state
         .event(ConversationEvent::ActionInvoked {
-            binding: state._binding.clone(),
+            binding: state.binding().to_owned(),
             submission_id: 3.try_into().unwrap(),
             action_id: "new".into(),
             invocation: nanika_protocol::ActionInvocation::Explicit
         })
         .unwrap();
     state.commands.pop_front();
-    let operation = state._operation.clone();
+    let operation = state.operation().cloned();
     state.receive(SessionEvent::History(Ok(Box::new(
         nanika_extension_chat::ProviderHistoryPage::new(Vec::new())
     ))));
     assert_eq!(
-        state._operation, operation,
+        state.operation().cloned(),
+        operation,
         "late history must not finish an unrelated operation"
     );
 }
 
 #[test]
 fn consecutive_input_preserves_every_command_and_disconnect_never_replays_unsent_input() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     for (submission, text) in [(1, "first"), (2, "second")] {
         state
             .event(ConversationEvent::TextSubmitted {
-                binding: state._binding.clone(),
+                binding: state.binding().to_owned(),
                 control_id: "composer".into(),
                 submission_id: submission.try_into().unwrap(),
                 text: text.into()
@@ -1665,13 +1871,15 @@ fn consecutive_input_preserves_every_command_and_disconnect_never_replays_unsent
     assert!(state.commands.is_empty());
     assert!(
         state
-            ._messages
+            .transcript()
+            .messages()
             .iter()
             .any(|message| message.text == "second")
     );
     assert!(
         state
-            ._messages
+            .transcript()
+            .messages()
             .iter()
             .any(|message| message.text == "Transport closed before second input was dispatched")
     );
@@ -1679,7 +1887,7 @@ fn consecutive_input_preserves_every_command_and_disconnect_never_replays_unsent
 
 #[test]
 fn explained_errors_preserve_raw_diagnostics_and_do_not_block_input() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     let raw = "thread 01a18b3a-a268-7150-8664-de644d9298a5 already has an active writer";
     state.failed(raw);
     let View::Conversation { conversation } = state.publication() else {
@@ -1698,7 +1906,7 @@ fn explained_errors_preserve_raw_diagnostics_and_do_not_block_input() {
             .timestamp
             .is_some()
     );
-    assert_eq!(state._messages.back().unwrap().text, raw);
+    assert_eq!(state.transcript().messages().back().unwrap().text, raw);
     assert!(
         conversation
             .actions
@@ -1706,9 +1914,17 @@ fn explained_errors_preserve_raw_diagnostics_and_do_not_block_input() {
             .any(|action| action.id == "send" && action.enabled)
     );
     state.failed("unknown native failure");
-    assert!(state._messages.back().unwrap().explanation.is_none());
+    assert!(
+        state
+            .transcript()
+            .messages()
+            .back()
+            .unwrap()
+            .explanation
+            .is_none()
+    );
     assert_eq!(
-        state._messages.back().unwrap().text,
+        state.transcript().messages().back().unwrap().text,
         "unknown native failure"
     );
 }
@@ -1716,10 +1932,7 @@ fn explained_errors_preserve_raw_diagnostics_and_do_not_block_input() {
 #[test]
 fn composer_placeholder_supplies_the_selected_provider_name() {
     for provider in nanika_extension_chat::Provider::ALL {
-        let state = ChatConversation {
-            provider,
-            ..Default::default()
-        };
+        let state = ChatConversation::new(provider, 0, ProviderCapabilities::minimal());
         let View::Conversation { conversation } = state.publication() else {
             panic!()
         };
@@ -1737,7 +1950,7 @@ fn composer_placeholder_supplies_the_selected_provider_name() {
 // Failure-isolation regressions from the lifecycle audit.
 #[test]
 fn pending_prompt_survives_previous_completion() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     for submission in 1..=2 {
         state
             .event(ConversationEvent::TextSubmitted {
@@ -1760,7 +1973,7 @@ fn pending_prompt_survives_previous_completion() {
 
 #[test]
 fn reopened_binding_does_not_collide_with_another_owner() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     let other = state.fresh_draft(std::env::temp_dir(), 2);
     state.open = false;
     state.reopen();
@@ -1782,7 +1995,7 @@ fn reopened_binding_does_not_collide_with_another_owner() {
 
 #[test]
 fn pending_rename_survives_navigation() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state
         .event(ConversationEvent::TextSubmitted {
             binding: "codex-conversation".into(),
@@ -1800,10 +2013,10 @@ fn pending_rename_survives_navigation() {
 
 #[test]
 fn command_failure_and_old_route_completions_do_not_settle_other_work() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state
         .event(ConversationEvent::TextSubmitted {
-            binding: state._binding.clone(),
+            binding: state.binding().to_owned(),
             control_id: "composer".into(),
             submission_id: 1.try_into().unwrap(),
             text: "first".into()
@@ -1817,7 +2030,7 @@ fn command_failure_and_old_route_completions_do_not_settle_other_work() {
     state.reopen();
     state
         .event(ConversationEvent::TextSubmitted {
-            binding: state._binding.clone(),
+            binding: state.binding().to_owned(),
             control_id: "composer".into(),
             submission_id: 1.try_into().unwrap(),
             text: "second".into()
@@ -1828,7 +2041,7 @@ fn command_failure_and_old_route_completions_do_not_settle_other_work() {
     state.command_failed(second, "Command transport full");
     assert!(state.has_background_work());
     assert!(matches!(
-        state._operation.as_ref().unwrap().state,
+        state.operation().unwrap().state,
         ConversationOperationState::Failed { .. }
     ));
     state.receive(SessionEvent::Finished {
@@ -1837,7 +2050,7 @@ fn command_failure_and_old_route_completions_do_not_settle_other_work() {
     });
     assert!(!state.has_background_work());
     assert!(matches!(
-        state._operation.as_ref().unwrap().state,
+        state.operation().unwrap().state,
         ConversationOperationState::Failed { .. }
     ));
 }
@@ -1845,10 +2058,10 @@ fn command_failure_and_old_route_completions_do_not_settle_other_work() {
 #[test]
 fn native_startup_restore_and_failure_do_not_close_open_history() {
     for restored in [false, true] {
-        let mut state = ChatConversation::default();
+        let mut state = _conv();
         state
             .event(ConversationEvent::ActionInvoked {
-                binding: state._binding.clone(),
+                binding: state.binding().to_owned(),
                 submission_id: 1.try_into().unwrap(),
                 action_id: "history".into(),
                 invocation: nanika_protocol::ActionInvocation::Explicit
@@ -1873,10 +2086,10 @@ fn native_startup_restore_and_failure_do_not_close_open_history() {
             });
         }
         assert_eq!(state.child_view(), Some("history"));
-        assert!(state._history.loading);
+        assert!(state.history().loading);
         state.disconnected("Native worker closed");
         assert_eq!(state.child_view(), Some("history"));
-        assert!(state._history.loading);
+        assert!(state.history().loading);
         assert!(matches!(state.publication(), View::List { .. }));
     }
 }
@@ -1888,7 +2101,7 @@ fn retry_is_only_offered_for_transient_failures_and_account_loading_settles() {
         ("permission denied", false),
         ("thread native already has an active writer", false)
     ] {
-        let mut state = ChatConversation::default();
+        let mut state = _conv();
         state.disconnected(error);
         let View::Conversation { conversation } = state.publication() else {
             panic!()
@@ -1901,13 +2114,13 @@ fn retry_is_only_offered_for_transient_failures_and_account_loading_settles() {
                 .any(|action| action.id == "recover"),
             retry
         );
-        assert!(state.context.account.is_some());
+        assert!(state.context().account.is_some());
     }
 }
 
 #[test]
 fn restored_native_directory_replaces_unknown_context() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     let directory = std::env::temp_dir();
     state.receive(SessionEvent::Loading {
         session: "restored".into()
@@ -1920,18 +2133,15 @@ fn restored_native_directory_replaces_unknown_context() {
             nanika_extension_chat::ProviderSessionSnapshot::default()
         ))
     });
-    assert_eq!(state.context.directory, Some(directory));
-    assert!(!state._connecting);
+    assert_eq!(state.context().directory, Some(directory));
+    assert!(!state.is_connecting());
 }
 
 #[test]
 fn history_filters_cached_rows_while_publishing_pending_cli_search() {
-    let mut state = ChatConversation {
-        _history_open: true,
-        ..Default::default()
-    };
-    state._history.loaded = true;
-    state._history.entries = serde_json::from_value(serde_json::json!([
+    let mut state = _history_conv();
+    state.history_mut().loaded = true;
+    state.history_mut().entries = serde_json::from_value(serde_json::json!([
         {"sessionId":"one", "cwd":"/project-one", "title":"One project"},
         {"sessionId":"two", "cwd":"/project-two", "title":"Two project"}
     ]))
@@ -1965,15 +2175,15 @@ fn history_filters_cached_rows_while_publishing_pending_cli_search() {
 
 #[test]
 fn history_refresh_retains_rows_after_send_and_across_new_sessions() {
-    let mut state = ChatConversation::default();
-    state._history.loaded = true;
-    state._history.entries = serde_json::from_value(serde_json::json!([
+    let mut state = _conv();
+    state.history_mut().loaded = true;
+    state.history_mut().entries = serde_json::from_value(serde_json::json!([
         {"sessionId":"one", "cwd":"/project-one", "title":"One project"}
     ]))
     .unwrap();
     state
         .event(ConversationEvent::TextSubmitted {
-            binding: state._binding.clone(),
+            binding: state.binding().to_owned(),
             control_id: "composer".into(),
             submission_id: 1.try_into().unwrap(),
             text: "hello".into()
@@ -1982,7 +2192,7 @@ fn history_refresh_retains_rows_after_send_and_across_new_sessions() {
     state.commands.clear();
     state
         .event(ConversationEvent::ActionInvoked {
-            binding: state._binding.clone(),
+            binding: state.binding().to_owned(),
             submission_id: 2.try_into().unwrap(),
             action_id: "history".into(),
             invocation: nanika_protocol::ActionInvocation::Explicit
@@ -1993,14 +2203,14 @@ fn history_refresh_retains_rows_after_send_and_across_new_sessions() {
     };
     assert_eq!(list.total(), 1);
     assert!(list.empty_loading.is_none());
-    assert!(state._history.loading);
+    assert!(state.history().loading);
     let mut draft = state.fresh_draft(std::env::temp_dir(), 2);
     state.transfer_history(&mut draft);
-    assert!(draft._history.loading);
+    assert!(draft.history().loading);
     draft.close_history();
     draft
         .event(ConversationEvent::ActionInvoked {
-            binding: draft._binding.clone(),
+            binding: draft.binding().to_owned(),
             submission_id: 1.try_into().unwrap(),
             action_id: "history".into(),
             invocation: nanika_protocol::ActionInvocation::Explicit
@@ -2014,24 +2224,24 @@ fn history_refresh_retains_rows_after_send_and_across_new_sessions() {
     draft.receive(SessionEvent::History(Err(std::io::Error::other(
         "network unavailable"
     ))));
-    assert_eq!(draft._history.entries.len(), 1);
-    assert!(draft._history.loaded);
+    assert_eq!(draft.history().entries.len(), 1);
+    assert!(draft.history().loaded);
 }
 
 #[test]
 fn restored_questions_keep_native_identity_and_adjacent_same_role_messages() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Loading {
         session: "saved".into()
     });
     for id in ["question-one", "question-two", "question-three"] {
-        _native_update(
+        _send_message(
             &mut state,
             "saved",
-            serde_json::json!({
-                "sessionUpdate":"user_message_chunk", "messageId":id,
-                "content":{"type":"text","text":"Identical text must not determine identity"}
-            })
+            id,
+            nanika_protocol::ConversationMessageRole::User,
+            "Identical text must not determine identity",
+            true
         );
     }
     state.receive(SessionEvent::Loaded {
@@ -2062,11 +2272,8 @@ fn restored_questions_keep_native_identity_and_adjacent_same_role_messages() {
 
 #[test]
 fn leaving_history_during_search_keeps_late_results_off_the_conversation_route() {
-    let mut state = ChatConversation {
-        _history_open: true,
-        ..Default::default()
-    };
-    state._history.loaded = true;
+    let mut state = _history_conv();
+    state.history_mut().loaded = true;
     state
         .view_event(nanika_protocol::ViewEvent::SearchChanged {
             text: "pending".into(),
@@ -2074,14 +2281,14 @@ fn leaving_history_during_search_keeps_late_results_off_the_conversation_route()
         })
         .unwrap();
     state.close_child("history");
-    assert!(state._history.loading);
+    assert!(state.history().loading);
     assert!(matches!(state.publication(), View::Conversation { .. }));
     state.receive(SessionEvent::History(Ok(Box::new(
         nanika_extension_chat::ProviderHistoryPage::new(Vec::new())
     ))));
-    assert!(!state._history.loading);
+    assert!(!state.history().loading);
     assert!(matches!(state.publication(), View::Conversation { .. }));
-    state.show_history();
+    state._history_open = true;
     let View::List { list } = state.publication() else {
         panic!()
     };
@@ -2090,18 +2297,14 @@ fn leaving_history_during_search_keeps_late_results_off_the_conversation_route()
 
 #[test]
 fn continuous_transcript_retains_native_order_and_documents_beyond_old_window_limit() {
-    let mut state = ChatConversation {
-        _session: Some("native".into()),
-        ..Default::default()
-    };
+    let mut state = _native_conv("native");
     for index in 0..800 {
-        _native_update(
+        _send_tool(
             &mut state,
             "native",
-            serde_json::json!({
-                "sessionUpdate":"tool_call", "toolCallId":format!("tool-{index}"),
-                "title":format!("Read file {index}"), "status":"completed"
-            })
+            &format!("tool-{index}"),
+            &format!("Read file {index}"),
+            ProviderToolStatus::Completed
         );
     }
     let View::Conversation {
@@ -2113,12 +2316,12 @@ fn continuous_transcript_retains_native_order_and_documents_beyond_old_window_li
     let before = _with_messages(&state, before);
     assert_eq!(before.messages.len(), 800);
     let documents: Vec<_> = before.messages.iter().map(|m| m.document.clone()).collect();
-    _native_update(
+    _send_tool(
         &mut state,
         "native",
-        serde_json::json!({
-            "sessionUpdate":"tool_call", "toolCallId":"tool-800", "title":"Last", "status":"completed"
-        })
+        "tool-800",
+        "Last",
+        ProviderToolStatus::Completed
     );
     let View::Conversation {
         conversation: after
@@ -2144,15 +2347,12 @@ fn continuous_transcript_retains_native_order_and_documents_beyond_old_window_li
 #[test]
 fn deleting_history_query_to_empty_keeps_loading_until_current_results_arrive() {
     for had_results in [false, true] {
-        let mut state = ChatConversation {
-            _history_open: true,
-            ..Default::default()
-        };
-        state._history.loaded = true;
-        state._history.query = "project".into();
-        state._history.requested_query = "project".into();
+        let mut state = _history_conv();
+        state.history_mut().loaded = true;
+        state.history_mut().query = "project".into();
+        state.history_mut().requested_query = "project".into();
         if had_results {
-            state._history.entries.push(
+            state.history_mut().entries.push(
                 serde_json::from_value(serde_json::json!({
                     "sessionId": "existing", "cwd": "/tmp", "title": "project"
                 }))
@@ -2208,10 +2408,7 @@ fn deleting_history_query_to_empty_keeps_loading_until_current_results_arrive() 
 #[test]
 fn clearing_search_restores_unfiltered_inventory_before_pending_search_finishes() {
     for empty in [false, true] {
-        let mut state = ChatConversation {
-            _history_open: true,
-            ..Default::default()
-        };
+        let mut state = _history_conv();
         let rows = if empty {
             serde_json::json!([])
         } else {
@@ -2245,7 +2442,7 @@ fn clearing_search_restores_unfiltered_inventory_before_pending_search_finishes(
         };
         assert_eq!(list.total(), usize::from(!empty));
         assert!(list.empty_loading.is_none());
-        assert!(state._history.loading);
+        assert!(state.history().loading);
         // The old search response must not overwrite the immediately restored inventory.
         state.receive(SessionEvent::History(Ok(Box::new(
             serde_json::from_value(serde_json::json!({"sessions": []})).unwrap()
@@ -2255,23 +2452,29 @@ fn clearing_search_restores_unfiltered_inventory_before_pending_search_finishes(
         };
         assert_eq!(list.total(), usize::from(!empty));
         assert!(list.empty_loading.is_none());
-        assert!(state._history.unfiltered.is_some());
+        assert!(state.history().unfiltered.is_some());
     }
 }
 
 #[test]
 fn loading_more_history_shows_progress_without_removing_existing_rows() {
-    let mut state = ChatConversation {
-        _history_open: true,
-        ..Default::default()
-    };
+    let mut state = _history_conv();
     state.receive(SessionEvent::History(Ok(Box::new(
         serde_json::from_value(serde_json::json!({"sessions": [
             {"sessionId": "first", "cwd": "/tmp", "title": "First conversation"}
         ], "nextCursor": "page-two"}))
         .unwrap()
     ))));
-    state._request_history(Some("page-two".into()));
+    let View::List { list } = state.publication() else {
+        panic!()
+    };
+    state
+        .view_event(nanika_protocol::ViewEvent::ListRangeChanged {
+            collection_id: list.collection_id,
+            offset: 0,
+            count: 1.try_into().unwrap()
+        })
+        .unwrap();
     let View::List { list } = state.publication() else {
         panic!()
     };
@@ -2289,12 +2492,12 @@ fn loading_more_history_shows_progress_without_removing_existing_rows() {
     };
     assert_eq!(list.total(), 2);
     assert!(list.empty_loading.is_none());
-    assert_eq!(state._history.unfiltered.as_ref().unwrap().len(), 2);
+    assert_eq!(state.history().unfiltered.as_ref().unwrap().len(), 2);
 }
 
 #[test]
 fn native_item_snapshots_replace_streams_and_attachment_reads_stay_scoped() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("native")),
         std::env::temp_dir(),
@@ -2323,8 +2526,8 @@ fn native_item_snapshots_replace_streams_and_attachment_reads_stay_scoped() {
         message: message.clone(),
         append: false
     });
-    assert_eq!(state._messages.len(), 1);
-    assert_eq!(state._messages[0].text, "Hello world");
+    assert_eq!(state.transcript().messages().len(), 1);
+    assert_eq!(state.transcript().messages()[0].text, "Hello world");
     let View::Conversation { conversation } = state.publication() else {
         panic!()
     };
@@ -2345,14 +2548,14 @@ fn native_item_snapshots_replace_streams_and_attachment_reads_stay_scoped() {
         state.read(&read).unwrap().value,
         "https://example.com/image.png"
     );
-    let before = state._messages[0].text.read_all().unwrap();
+    let before = state.transcript().messages()[0].text.read_all().unwrap();
     message.text = "Foreign".into();
     state.receive(SessionEvent::Message {
         session: "other".into(),
         message,
         append: false
     });
-    assert_eq!(state._messages[0].text, before);
+    assert_eq!(state.transcript().messages()[0].text, before);
     let mut stale = read;
     stale.revision = "obsolete".into();
     assert!(state.read(&stale).is_none());
@@ -2360,17 +2563,21 @@ fn native_item_snapshots_replace_streams_and_attachment_reads_stay_scoped() {
 
 #[test]
 fn identical_native_prompts_bind_pending_messages_in_submission_order() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Created(
         Box::new(ProviderSessionSnapshot::new("native")),
         std::env::temp_dir(),
         Vec::new()
     ));
-    for _ in 0..2 {
-        state._push(
-            nanika_protocol::ConversationMessageRole::User,
-            "Same prompt"
-        );
+    for submission in 1..=2 {
+        state
+            .event(ConversationEvent::TextSubmitted {
+                binding: state.binding().to_owned(),
+                control_id: "composer".into(),
+                submission_id: submission.try_into().unwrap(),
+                text: "Same prompt".into()
+            })
+            .unwrap();
     }
     for id in ["first", "second"] {
         state.receive(SessionEvent::Message {
@@ -2383,17 +2590,20 @@ fn identical_native_prompts_bind_pending_messages_in_submission_order() {
             append: false
         });
     }
-    assert_eq!(state._messages.len(), 2);
-    assert_eq!(state._messages[0].source_id.as_deref(), Some("first"));
-    assert_eq!(state._messages[1].source_id.as_deref(), Some("second"));
+    assert_eq!(state.transcript().messages().len(), 2);
+    assert_eq!(
+        state.transcript().messages()[0].source_id.as_deref(),
+        Some("first")
+    );
+    assert_eq!(
+        state.transcript().messages()[1].source_id.as_deref(),
+        Some("second")
+    );
 }
 
 #[test]
 fn details_expose_the_native_provider_and_conversation_identity() {
-    let state = ChatConversation {
-        _session: Some("native-thread-123".into()),
-        ..Default::default()
-    };
+    let state = _native_conv("native-thread-123");
     let View::Conversation { conversation } = state.publication() else {
         panic!()
     };
@@ -2411,7 +2621,7 @@ fn details_expose_the_native_provider_and_conversation_identity() {
 #[test]
 fn structured_input_reaches_the_provider_without_flattening_attachments() {
     use nanika_protocol::ConversationPromptPart;
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     let parts = vec![
         ConversationPromptPart::Text {
             text: "Inspect ".into()
@@ -2432,7 +2642,7 @@ fn structured_input_reaches_the_provider_without_flattening_attachments() {
     ];
     state
         .event(ConversationEvent::PromptSubmitted {
-            binding: state._binding.clone(),
+            binding: state.binding().to_owned(),
             control_id: "composer".into(),
             submission_id: 1.try_into().unwrap(),
             parts: parts.clone()
@@ -2483,32 +2693,26 @@ fn _with_messages(
 
 #[test]
 fn transcript_delta_indexes_only_latest_changes_and_keeps_native_order() {
-    let mut state = ChatConversation {
-        _session: Some("native".into()),
-        ..Default::default()
-    };
+    let mut state = _native_conv("native");
     for index in 0..200 {
-        _native_update(
+        _send_tool(
             &mut state,
             "native",
-            serde_json::json!({
-                "sessionUpdate":"tool_call", "toolCallId":format!("tool-{index}"),
-                "title":"Read", "status":"completed"
-            })
+            &format!("tool-{index}"),
+            "Read",
+            ProviderToolStatus::Completed
         );
     }
     let checkpoint = state.transcript_source().revision;
     for index in [199, 2, 199] {
-        _native_update(
+        _send_tool(
             &mut state,
             "native",
-            serde_json::json!({
-                "sessionUpdate":"tool_call_update", "toolCallId":format!("tool-{index}"),
-                "title":"Updated", "status":"completed"
-            })
+            &format!("tool-{index}"),
+            "Updated",
+            ProviderToolStatus::Completed
         );
     }
-    assert_eq!(state._changes.len(), state._messages.len());
     let request = nanika_protocol::SourceRead::Transcript(nanika_protocol::TranscriptRead::Index {
         source: state.transcript_source(),
         offset: 0,
@@ -2531,7 +2735,7 @@ fn transcript_delta_indexes_only_latest_changes_and_keeps_native_order() {
 
 #[test]
 fn restore_failure_clears_loading_state_and_allows_reconnect_completion() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Loading {
         session: "thread-1".into()
     });
@@ -2548,15 +2752,13 @@ fn restore_failure_clears_loading_state_and_allows_reconnect_completion() {
         operation: "restore",
         error: "restore failed".into()
     });
-    assert!(state._loading_session.is_none());
-    assert!(state._loading_messages.is_empty());
-    assert!(state._loading_positions.is_empty());
-    assert!(!state._connecting);
+    assert!(!state._transcript.is_loading());
+    assert!(!state.is_connecting());
 }
 
 #[test]
 fn loaded_same_session_preserves_unconfirmed_local_messages_and_active_operation() {
-    let mut state = ChatConversation::default();
+    let mut state = _conv();
     state.receive(SessionEvent::Draft {
         directory: std::env::temp_dir(),
         reset: true
@@ -2601,9 +2803,9 @@ fn loaded_same_session_preserves_unconfirmed_local_messages_and_active_operation
         metadata: Vec::new(),
         result: Ok(Default::default())
     });
-    assert_eq!(state._messages.len(), 2);
+    assert_eq!(state.transcript().messages().len(), 2);
     assert_eq!(
-        state._messages[1].role,
+        state.transcript().messages()[1].role,
         nanika_protocol::ConversationMessageRole::User
     );
     assert!(matches!(
@@ -2624,6 +2826,130 @@ fn loaded_same_session_preserves_unconfirmed_local_messages_and_active_operation
         ),
         append: false
     });
-    assert_eq!(state._messages.len(), 2);
-    assert_eq!(state._messages[1].source_id.as_deref(), Some("user-msg-1"));
+    assert_eq!(state.transcript().messages().len(), 2);
+    assert_eq!(
+        state.transcript().messages()[1].source_id.as_deref(),
+        Some("user-msg-1")
+    );
+}
+
+#[test]
+fn minimal_capabilities_omit_rename_history_modes_and_model_selects() {
+    let mut state = ChatConversation::new(Provider::Claude, 7, ProviderCapabilities::minimal());
+    assert_eq!(state.title(), Provider::Claude.name());
+    assert!(state.binding().starts_with("claude-conversation-7-"));
+    let option = serde_json::from_value(serde_json::json!({
+        "id": "model", "name": "Model", "category": "model", "type": "select",
+        "currentValue": "a", "options": [{ "value": "a", "name": "A" }]
+    }))
+    .unwrap();
+    state.receive(SessionEvent::Created(
+        Box::new(
+            ProviderSessionSnapshot::new("native")
+                .model_config(option)
+                .modes(nanika_extension_chat::ProviderModes::new(
+                    "default",
+                    vec![nanika_extension_chat::ProviderMode::new(
+                        "default", "Default"
+                    )]
+                ))
+        ),
+        std::env::temp_dir(),
+        Vec::new()
+    ));
+    let View::Conversation { conversation } = state.publication() else {
+        panic!("expected conversation view");
+    };
+    let action_ids: Vec<_> = conversation
+        .actions
+        .iter()
+        .map(|action| action.id.as_str())
+        .collect();
+    assert!(!action_ids.contains(&"rename"));
+    assert!(!action_ids.contains(&"history"));
+    assert!(conversation.selects.is_empty());
+
+    assert!(
+        state
+            .event(ConversationEvent::ActionInvoked {
+                binding: state.binding().to_owned(),
+                submission_id: 1.try_into().unwrap(),
+                action_id: "history".into(),
+                invocation: nanika_protocol::ActionInvocation::Explicit
+            })
+            .is_err()
+    );
+    assert!(
+        state
+            .event(ConversationEvent::TextSubmitted {
+                binding: state.binding().to_owned(),
+                control_id: "composer".into(),
+                submission_id: 2.try_into().unwrap(),
+                text: "/rename Should reject".into()
+            })
+            .is_err()
+    );
+    assert!(
+        state
+            .event(ConversationEvent::TextSubmitted {
+                binding: state.binding().to_owned(),
+                control_id: "composer".into(),
+                submission_id: 3.try_into().unwrap(),
+                text: "/permissions".into()
+            })
+            .is_err()
+    );
+    assert!(state.child_view().is_none());
+}
+
+#[test]
+fn composer_capability_disabled_commands_fail_in_conversation_without_dropping_view_event() {
+    let mut state = ChatConversation::new(Provider::Codex, 8, ProviderCapabilities::minimal());
+    for (index, command) in ["/permissions", "/resume", "/rename Title"]
+        .into_iter()
+        .enumerate()
+    {
+        let submission = u32::try_from(index + 1).unwrap().try_into().unwrap();
+        let action = state
+            .event(ConversationEvent::TextSubmitted {
+                binding: state.binding().to_owned(),
+                control_id: "composer".into(),
+                submission_id: submission,
+                text: command.into()
+            })
+            .expect("capability-disabled composer command should surface inside conversation");
+        assert!(matches!(
+            action,
+            crate::conversation_action::ConversationAction::None
+        ));
+        assert_eq!(state.transcript().len(), 1);
+        assert_eq!(
+            state.operation().map(|operation| operation.submission_id),
+            Some(submission)
+        );
+        assert!(matches!(
+            state.operation().map(|operation| &operation.state),
+            Some(nanika_protocol::ConversationOperationState::Failed { .. })
+        ));
+    }
+    assert!(state.child_view().is_none());
+}
+
+#[test]
+fn submission_tracker_truncates_oversized_literal_failures_to_512_chars() {
+    let mut tracker = crate::submission_tracker::SubmissionTracker::new(Provider::Codex, 1);
+    let submission = 1.try_into().unwrap();
+    tracker.admit(submission).unwrap();
+    let oversized = "x".repeat(700);
+    tracker.fail_operation(oversized);
+    let Some(operation) = tracker.operation() else {
+        panic!("expected operation");
+    };
+    let nanika_protocol::ConversationOperationState::Failed {
+        message: nanika_protocol::LocalizedText::Literal(text)
+    } = &operation.state
+    else {
+        panic!("expected literal failure message");
+    };
+    assert_eq!(text.chars().count(), 512);
 }

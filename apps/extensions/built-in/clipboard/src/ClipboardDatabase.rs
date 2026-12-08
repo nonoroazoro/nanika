@@ -37,7 +37,7 @@ pub struct ClipboardDatabase {
 
 impl ClipboardDatabase {
     pub fn open(path: impl AsRef<Path>, payload_root: &Path) -> Result<Self, String> {
-        let connection = crate::migration::open(path.as_ref(), payload_root)?;
+        let connection = crate::migration::open(path.as_ref(), payload_root, SCHEMA)?;
         Ok(Self { connection })
     }
 

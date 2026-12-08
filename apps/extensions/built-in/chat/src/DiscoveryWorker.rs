@@ -1,13 +1,19 @@
-use crate::{chat_event::ChatEvent, discovery_queue::DiscoveryQueue};
+use crate::chat_event::ChatEvent;
 use nanika_extension_chat::{ChatConfig, ProviderDiscovery};
+use nanika_extension_sdk::EventSender;
 use nanika_platform::ExecutableResolver;
 use std::io;
 use std::sync::{
     Arc, Condvar, Mutex,
-    atomic::{AtomicU64, Ordering},
-    mpsc::SyncSender
+    atomic::{AtomicU64, Ordering}
 };
 use std::thread::JoinHandle;
+
+#[derive(Default)]
+struct DiscoveryQueue {
+    next: Option<(u64, ChatConfig)>,
+    closed: bool
+}
 
 /// One running scan and one replaceable pending snapshot. This owns discovery only, never turns.
 pub(crate) struct DiscoveryWorker {
@@ -20,7 +26,7 @@ pub(crate) struct DiscoveryWorker {
 impl DiscoveryWorker {
     pub(crate) fn start(
         resolver: ExecutableResolver,
-        output: SyncSender<ChatEvent>
+        output: EventSender<ChatEvent>
     ) -> io::Result<Self> {
         let queue = Arc::new((Mutex::new(DiscoveryQueue::default()), Condvar::new()));
         let current = Arc::new(AtomicU64::new(0));

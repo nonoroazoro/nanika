@@ -33,7 +33,7 @@ fn legacy_cache_upgrade_preserves_records_and_accepts_translated_updates() {
         original.launch_descriptor().unwrap()
     );
     drop(reopened);
-    let connection = open(&path).unwrap();
+    let connection = open(&path, crate::application_database::SCHEMA).unwrap();
     assert_eq!(
         connection
             .query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0))
@@ -58,7 +58,7 @@ fn unknown_cache_schema_is_rejected_without_deleting_records() {
         )
         .unwrap();
     drop(connection);
-    assert!(open(&path).is_err());
+    assert!(open(&path, crate::application_database::SCHEMA).is_err());
     let connection = Connection::open(&path).unwrap();
     assert_eq!(
         connection

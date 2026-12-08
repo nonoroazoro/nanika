@@ -646,12 +646,14 @@ fn graceful_discovery_shutdown_drains_a_full_event_queue() {
         &application_configuration(&applications)
     )
     .unwrap();
-    let (sender, events) = mpsc::sync_channel(1);
+    let (sender, events) = nanika_extension_sdk::event_channel(1);
     // Deterministically occupy the only slot before the producer starts.
     sender
-        .send(nanika_extension_application::RuntimeEvent::CatalogUpdated {
-            entry_ids: Vec::new()
-        })
+        .send(
+            nanika_extension_application::DiscoveryEvent::CatalogUpdated {
+                entry_ids: Vec::new()
+            }
+        )
         .unwrap();
     let worker = nanika_extension_application::DiscoveryWorker::spawn(
         root.join("application.db"),
@@ -667,8 +669,9 @@ fn graceful_discovery_shutdown_drains_a_full_event_queue() {
             .unwrap();
     }
     let (done, result) = mpsc::channel();
+    drop(events);
     let thread = std::thread::spawn(move || {
-        done.send(worker.shutdown(events)).unwrap();
+        done.send(worker.shutdown()).unwrap();
     });
     result
         .recv_timeout(std::time::Duration::from_secs(10))

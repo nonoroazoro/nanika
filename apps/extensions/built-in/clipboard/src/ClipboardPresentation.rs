@@ -22,16 +22,14 @@ impl ClipboardPresentation {
         collection_id: &str,
         index: usize
     ) -> Result<ClipboardViewState, String> {
-        let View::List { list } = &self.view else {
-            unreachable!()
-        };
-        let id = self
-            .matching_ids
-            .get(index)
-            .filter(|_| list.collection_id == collection_id)
-            .ok_or("The requested collection selection is no longer available.")?;
+        let id = nanika_extension_sdk::ListViewHelper::resolve_selection(
+            &self.view,
+            collection_id,
+            &self.matching_ids,
+            index
+        )?;
         let mut state = self.state.clone();
-        state.selected_item_id = Some(id.clone());
+        state.selected_item_id = Some(id.to_owned());
         Ok(state)
     }
 

@@ -176,7 +176,12 @@ fn interrupted_migration_rolls_back_schema_and_rows_and_can_retry() {
     connection
         .progress_handler(1, Some(move || observed.load(Ordering::SeqCst) >= 5))
         .unwrap();
-    let error = _migrate(&mut connection, &root.join("payloads")).unwrap_err();
+    let error = _migrate(
+        &mut connection,
+        &root.join("payloads"),
+        crate::clipboard_database::SCHEMA
+    )
+    .unwrap_err();
     assert!(error.contains("interrupted"), "{error}");
     assert_eq!(inserted.load(Ordering::SeqCst), 5);
     connection

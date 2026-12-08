@@ -10,9 +10,9 @@ fn cached_entries_publish_before_a_slow_native_icon_and_unrequested_entries_stay
             .into_iter()
             .collect::<HashMap<_, _>>()
     ));
-    let (events, receiver) = mpsc::sync_channel(8);
-    let (started, native_started) = mpsc::sync_channel(0);
-    let (finish, native_finish) = mpsc::sync_channel(0);
+    let (events, receiver) = nanika_extension_sdk::event_channel(8);
+    let (started, native_started) = nanika_extension_sdk::event_channel(0);
+    let (finish, native_finish) = nanika_extension_sdk::event_channel(0);
     let mut worker = IconWorker::_spawn(
         Arc::clone(&entries),
         events,
@@ -47,9 +47,9 @@ fn viewport_replacement_during_extraction_skips_old_pending_entries_and_keeps_it
             .into_iter()
             .collect::<HashMap<_, _>>()
     ));
-    let (events, receiver) = mpsc::sync_channel(8);
-    let (started, native_started) = mpsc::sync_channel(0);
-    let (finish, native_finish) = mpsc::sync_channel(0);
+    let (events, receiver) = nanika_extension_sdk::event_channel(8);
+    let (started, native_started) = nanika_extension_sdk::event_channel(0);
+    let (finish, native_finish) = nanika_extension_sdk::event_channel(0);
     let mut worker = IconWorker::_spawn(
         Arc::clone(&entries),
         events,
@@ -79,7 +79,7 @@ fn viewport_replacement_during_extraction_skips_old_pending_entries_and_keeps_it
 #[test]
 fn deleted_or_replaced_sources_reject_stale_results_without_overwriting_new_metadata() {
     let entries = RwLock::new(HashMap::from([("a".into(), _entry("a"))]));
-    let (events, receiver) = mpsc::sync_channel(8);
+    let (events, receiver) = nanika_extension_sdk::event_channel(8);
     let original = _entry("a");
     let prepared = _ready(&original);
     entries.write().unwrap().get_mut("a").unwrap().icon_key = "replacement".into();
@@ -107,7 +107,7 @@ fn deleted_or_replaced_sources_reject_stale_results_without_overwriting_new_meta
 #[test]
 fn discovery_wakes_a_viewport_requested_before_its_entries_exist() {
     let entries = Arc::new(RwLock::new(HashMap::new()));
-    let (events, receiver) = mpsc::sync_channel(8);
+    let (events, receiver) = nanika_extension_sdk::event_channel(8);
     let mut worker = IconWorker::_spawn(Arc::clone(&entries), events, |_| None, _ready).unwrap();
     worker.prepare_entries(1, vec!["a".into()]);
     entries.write().unwrap().insert("a".into(), _entry("a"));
@@ -127,9 +127,9 @@ fn shutdown_finishes_the_active_icon_and_does_not_start_remaining_work() {
             .into_iter()
             .collect::<HashMap<_, _>>()
     ));
-    let (events, receiver) = mpsc::sync_channel(8);
-    let (started, native_started) = mpsc::sync_channel(0);
-    let (finish, native_finish) = mpsc::sync_channel(0);
+    let (events, receiver) = nanika_extension_sdk::event_channel(8);
+    let (started, native_started) = nanika_extension_sdk::event_channel(0);
+    let (finish, native_finish) = nanika_extension_sdk::event_channel(0);
     let mut worker = IconWorker::_spawn(
         entries,
         events,
@@ -157,7 +157,7 @@ fn failed_preparation_is_not_retried_by_duplicate_viewports() {
     let entries = Arc::new(RwLock::new(HashMap::from([("a".into(), _entry("a"))])));
     let attempts = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&attempts);
-    let (events, receiver) = mpsc::sync_channel(1);
+    let (events, receiver) = nanika_extension_sdk::event_channel(1);
     let mut worker = IconWorker::_spawn(
         entries,
         events,
@@ -186,7 +186,7 @@ fn shutdown_can_drain_an_icon_publication_blocked_by_backpressure() {
             .into_iter()
             .collect::<HashMap<_, _>>()
     ));
-    let (events, receiver) = mpsc::sync_channel(1);
+    let (events, receiver) = nanika_extension_sdk::event_channel(1);
     let (started, native_started) = mpsc::channel();
     let mut worker = IconWorker::_spawn(
         entries,
@@ -236,9 +236,9 @@ fn identical_viewports_do_not_interrupt_work_but_catalog_changes_wake_it() {
 fn refresh_during_a_failed_native_attempt_retries_after_its_completion() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let entries = Arc::new(RwLock::new(HashMap::from([("a".into(), _entry("a"))])));
-    let (events, receiver) = mpsc::sync_channel(8);
-    let (started, native_started) = mpsc::sync_channel(0);
-    let (finish, native_finish) = mpsc::sync_channel(0);
+    let (events, receiver) = nanika_extension_sdk::event_channel(8);
+    let (started, native_started) = nanika_extension_sdk::event_channel(0);
+    let (finish, native_finish) = nanika_extension_sdk::event_channel(0);
     let attempts = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&attempts);
     let mut worker = IconWorker::_spawn(
@@ -303,9 +303,9 @@ fn refresh_re_admits_offscreen_failures_and_preserves_successful_and_intentional
 #[test]
 fn discovery_source_replacement_wakes_work_even_when_the_old_completion_is_rejected() {
     let entries = Arc::new(RwLock::new(HashMap::from([("a".into(), _entry("a"))])));
-    let (events, receiver) = mpsc::sync_channel(8);
-    let (started, native_started) = mpsc::sync_channel(0);
-    let (finish, native_finish) = mpsc::sync_channel(0);
+    let (events, receiver) = nanika_extension_sdk::event_channel(8);
+    let (started, native_started) = nanika_extension_sdk::event_channel(0);
+    let (finish, native_finish) = nanika_extension_sdk::event_channel(0);
     let mut worker = IconWorker::_spawn(
         Arc::clone(&entries),
         events,
@@ -343,9 +343,9 @@ fn same_generation_viewport_reordering_changes_the_next_native_entry() {
             .into_iter()
             .collect::<HashMap<_, _>>()
     ));
-    let (events, receiver) = mpsc::sync_channel(8);
-    let (started, native_started) = mpsc::sync_channel(0);
-    let (finish, native_finish) = mpsc::sync_channel(0);
+    let (events, receiver) = nanika_extension_sdk::event_channel(8);
+    let (started, native_started) = nanika_extension_sdk::event_channel(0);
+    let (finish, native_finish) = nanika_extension_sdk::event_channel(0);
     let mut worker = IconWorker::_spawn(
         entries,
         events,
@@ -389,7 +389,7 @@ fn stale_cached_completions_reject_source_path_and_resource_index_changes() {
             });
         }
         let entries = RwLock::new(HashMap::from([("a".into(), replacement.clone())]));
-        let (events, receiver) = mpsc::sync_channel(1);
+        let (events, receiver) = nanika_extension_sdk::event_channel(1);
         assert!(_publish(&entries, &events, vec![(original, prepared)]));
         assert_eq!(entries.read().unwrap()["a"], replacement);
         assert!(receiver.try_recv().is_err());
@@ -420,9 +420,9 @@ fn _ready(entry: &ApplicationEntry) -> IconSource {
     IconSource::Cache(IconReference::new(&entry.icon_key).unwrap())
 }
 
-fn _receive(events: &mpsc::Receiver<RuntimeEvent>) -> Vec<String> {
+fn _receive(events: &nanika_extension_sdk::EventReceiver<DiscoveryEvent>) -> Vec<String> {
     match events.recv_timeout(Duration::from_secs(5)).unwrap() {
-        RuntimeEvent::CatalogUpdated { entry_ids } => entry_ids,
+        DiscoveryEvent::CatalogUpdated { entry_ids } => entry_ids,
         _ => panic!("expected icon publication")
     }
 }

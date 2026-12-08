@@ -7,13 +7,16 @@ pub(crate) struct ChatTool {
 }
 
 impl ChatTool {
-    pub(crate) fn label(&self) -> nanika_protocol::LocalizedText {
-        if self.interrupted
+    pub(crate) fn is_interrupted(&self) -> bool {
+        self.interrupted
             && matches!(
                 self.status,
                 ProviderToolStatus::Pending | ProviderToolStatus::InProgress
             )
-        {
+    }
+
+    pub(crate) fn label(&self) -> nanika_protocol::LocalizedText {
+        if self.is_interrupted() {
             return nanika_protocol::message("tool-interrupted", []);
         }
         nanika_protocol::message(

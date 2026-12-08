@@ -140,6 +140,16 @@ impl ClipboardMonitor {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn spawn_without_native_watcher(worker: &ClipboardWorker) -> Self {
+        Self {
+            commands: worker.command_sender(),
+            capture_gate: Arc::new(Mutex::new(ClipboardCaptureGate::default())),
+            shutdown: None,
+            thread: None
+        }
+    }
+
     pub fn begin_internal_write(&self) {
         self.capture_gate
             .lock()

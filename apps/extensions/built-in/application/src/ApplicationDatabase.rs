@@ -31,7 +31,7 @@ pub struct ApplicationDatabase {
 impl ApplicationDatabase {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, ApplicationError> {
         Ok(Self {
-            connection: crate::migration::open(path.as_ref())?
+            connection: crate::migration::open(path.as_ref(), SCHEMA)?
         })
     }
 

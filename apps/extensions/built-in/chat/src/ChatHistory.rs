@@ -1,7 +1,23 @@
-use nanika_extension_chat::ProviderHistoryEntry;
+use std::path::PathBuf;
+
+use nanika_extension_chat::{Provider, ProviderHistoryEntry, ProviderHistoryPage};
 use nanika_protocol::{
-    Action, ListItem, ListLayout, ListSection, ListSelection, ListView, View, message
+    Action, ListItem, ListLayout, ListSection, ListSelection, ListView, View, ViewEvent, message
 };
+
+/// Action returned from handling a history child-view interaction or background reply.
+pub(crate) enum HistoryAction {
+    None,
+    Request {
+        query: String,
+        cursor: Option<String>
+    },
+    Load {
+        session: String,
+        directory: PathBuf,
+        title: String
+    }
+}
 
 /// A bounded native result prefix. Search and cursors are owned by the CLI, never a local index.
 #[derive(Default)]
@@ -24,6 +40,182 @@ pub(crate) struct ChatHistory {
 }
 
 impl ChatHistory {
+    /// Begins or queues a history page request unless one is already in flight.
+    pub(crate) fn start_request(&mut self, cursor: Option<String>) -> HistoryAction {
+        if self.loading {
+            return HistoryAction::None;
+        }
+        self.requested_query = self.query.clone();
+        self.requested_cursor = cursor.clone();
+        if self.error.take().is_some() {
+            self.collection += 1;
+        }
+        self.loading = true;
+        HistoryAction::Request {
+            query: self.query.clone(),
+            cursor
+        }
+    }
+
+    /// Processes a provider history page response and returns a follow-up request if search text
+    /// changed while the previous query was in flight.
+    pub(crate) fn apply_page(
+        &mut self,
+        result: std::io::Result<Box<ProviderHistoryPage>>,
+        history_open: bool
+    ) -> HistoryAction {
+        self.loading = false;
+        if self.requested_query != self.query {
+            return if history_open {
+                self.start_request(None)
+            } else {
+                HistoryAction::None
+            };
+        }
+        self.searching = false;
+        match result {
+            Ok(page)
+                if page.sessions.len() <= 256
+                    && (if self.requested_cursor.is_none() {
+                        0
+                    } else {
+                        self.entries.len()
+                    }) + page.sessions.len()
+                        <= 4096 =>
+            {
+                if self.requested_cursor.is_none() {
+                    self.entries.clear();
+                    self.cursors.clear();
+                    self.collection += 1;
+                    self.selected = 0;
+                    self.offset = 0;
+                }
+                if page
+                    .next_cursor
+                    .as_ref()
+                    .is_some_and(|cursor| !self.cursors.insert(cursor.clone()))
+                {
+                    self.error = Some("Native history cursor did not advance.".into());
+                } else {
+                    if page.sessions.is_empty() {
+                        self.collection += 1;
+                    }
+                    for entry in page.sessions {
+                        if !self
+                            .entries
+                            .iter()
+                            .any(|old| old.session_id == entry.session_id)
+                        {
+                            self.entries.push(entry);
+                        }
+                    }
+                    self.loaded = true;
+                    self.cursor = page.next_cursor;
+                    self.error = None;
+                    if self.query.trim().is_empty() {
+                        // One bounded in-memory inventory survives filtered result replacement.
+                        self.unfiltered = Some(self.entries.clone());
+                    }
+                }
+            }
+            Ok(_) => {
+                self.error = Some(
+                    "History display limit reached. Narrow the CLI search to continue.".into()
+                );
+            }
+            Err(error) => {
+                self.error = Some(error.to_string().chars().take(512).collect());
+            }
+        }
+        HistoryAction::None
+    }
+
+    /// Handles a host `ViewEvent` targeting the `history` list view.
+    pub(crate) fn event(
+        &mut self,
+        event: ViewEvent,
+        provider: Provider
+    ) -> Result<HistoryAction, String> {
+        let View::List { list } = self.publication(provider) else {
+            unreachable!()
+        };
+        match event {
+            ViewEvent::SearchChanged { text, .. } => {
+                nanika_protocol::validate_view_search_text(&text)?;
+                if self.query == text {
+                    return Ok(HistoryAction::None);
+                }
+                self.query = text;
+                // Cached inventory is immediately usable; its refresh stays silent even
+                // while an older filtered request is completing.
+                self.searching = !self.query.trim().is_empty() || !self.restore_inventory();
+                self.selected = 0;
+                self.offset = 0;
+                Ok(self.start_request(None))
+            }
+            ViewEvent::SelectionChanged {
+                collection_id,
+                index
+            } if collection_id == list.collection_id && index < list.total() => {
+                self.selected = index;
+                Ok(HistoryAction::None)
+            }
+            ViewEvent::ListRangeChanged {
+                collection_id,
+                offset,
+                count
+            } if collection_id == list.collection_id
+                && (offset < list.total() || (offset == 0 && list.total() == 0)) =>
+            {
+                self.offset = offset;
+                self.count = count.get() as usize;
+                if list.has_more && offset.saturating_add(count.get() as usize) >= list.total() {
+                    return Ok(self.start_request(self.cursor.clone()));
+                }
+                Ok(HistoryAction::None)
+            }
+            ViewEvent::ActionInvoked {
+                item_id: Some(item),
+                action_id,
+                invocation
+            } => {
+                if !list.item(&item).is_some_and(|item| {
+                    item.actions.iter().any(|action| {
+                        action.id == action_id && action.allows_invocation(invocation)
+                    })
+                }) {
+                    return Err("history action is unavailable".into());
+                }
+                match action_id.as_str() {
+                    "retry-history" => Ok(self.start_request(self.requested_cursor.clone())),
+                    "load" => {
+                        let index = item
+                            .strip_prefix(&format!("session-{}-", self.collection))
+                            .and_then(|value| value.parse::<usize>().ok())
+                            .ok_or("invalid native locator")?;
+                        let entry = self.entries.get(index).ok_or("native locator expired")?;
+                        let title = entry
+                            .title
+                            .clone()
+                            .unwrap_or_else(|| provider.name().into())
+                            .chars()
+                            .filter(|c| !c.is_control())
+                            .take(256)
+                            .collect();
+                        self.error = None;
+                        Ok(HistoryAction::Load {
+                            session: entry.session_id.to_string(),
+                            directory: entry.cwd.clone(),
+                            title
+                        })
+                    }
+                    _ => Err("history action is unavailable".into())
+                }
+            }
+            _ => Err("invalid history event".into())
+        }
+    }
+
     /// Restore only provider-returned inventory, never infer the full list from search results.
     pub(crate) fn restore_inventory(&mut self) -> bool {
         let Some(entries) = &self.unfiltered else {
@@ -38,7 +230,7 @@ impl ChatHistory {
         true
     }
 
-    pub(crate) fn publication(&self, provider: nanika_extension_chat::Provider) -> View {
+    pub(crate) fn publication(&self, provider: Provider) -> View {
         let mut items = Vec::new();
         let query = self.query.trim().to_lowercase();
         let fallback_title = provider.name();
