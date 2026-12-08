@@ -3,6 +3,7 @@ import { beforeEach, expect, expectTypeOf, test, vi } from "vitest";
 
 import { settingsBridge } from "../../src/bridge/settingsBridge";
 
+import type { SettingsSessionHandlers } from "../../src/bridge/SettingsSessionHandlers";
 import type { HostSettingsChange } from "../../src/generated/HostSettingsChange";
 import type { SaveSettingsRequest } from "../../src/generated/SaveSettingsRequest";
 import type { LauncherSettings } from "../../src/settings/LauncherSettings";
@@ -74,9 +75,7 @@ test("progress receipts wait for presentation while terminal results bypass prep
         }
     });
     const error = vi.fn<(error: unknown) => void>();
-    const ignore = (): void =>
-    {};
-    await settingsBridge.read(observe, ignore, ignore, error, ignore, ignore, ignore);
+    await settingsBridge.read(_handlers({ onUpdate: observe, onError: error }));
     const channel = vi.mocked(Channel).mock.instances[0];
     if (!channel)
     {
@@ -138,3 +137,92 @@ test("extension settings forward the generated request without rebuilding its fi
     await settingsBridge.save(request);
     expect(harness.invoke).toHaveBeenLastCalledWith("save_settings", { request });
 });
+
+test("synchronous channel callback failures route to onError and retries keep subscribing after initial failure", async () =>
+{
+    vi.resetModules();
+    harness.invoke.mockClear();
+    const { settingsBridge: freshBridge } = await import("../../src/bridge/settingsBridge");
+    const { Channel: MockChannel } = await import("@tauri-apps/api/core");
+
+    const onError = vi.fn<(error: unknown) => void>();
+    harness.invoke.mockRejectedValueOnce(new Error("initial read failed"));
+    await expect(freshBridge.read(_handlers({ onError }))).rejects.toThrow(
+        "initial read failed"
+    );
+    expect(harness.invoke.mock.calls[0]?.[1]).toMatchObject({ updates: expect.anything() });
+
+    harness.invoke.mockResolvedValueOnce(undefined);
+    await freshBridge.read(_handlers({
+        onUpdate: () =>
+        {
+            throw new Error("sync callback crash");
+        },
+        onError
+    }));
+    expect(harness.invoke.mock.calls[1]?.[1]).toMatchObject({ updates: expect.anything() });
+    const channel = vi.mocked(MockChannel).mock.instances.at(-1);
+    if (!channel)
+    {
+        throw new Error("Expected retried channel");
+    }
+    channel.onmessage({
+        type: "application",
+        update: { requestId: 1, extensionId: "example", key: "k", result: { status: "running", progress: null } }
+    });
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: "sync callback crash" }));
+
+    harness.invoke.mockResolvedValueOnce(undefined);
+    await freshBridge.read(_handlers({ onError }));
+    expect(harness.invoke.mock.calls[2]?.[1]).toEqual({ updates: null });
+
+    // Overlapping reads serialize initial subscription so only one carries updates.
+    vi.resetModules();
+    harness.invoke.mockClear();
+    const { settingsBridge: concurrentBridge } = await import("../../src/bridge/settingsBridge");
+    const firstRead = Promise.withResolvers<undefined>();
+    harness.invoke.mockImplementationOnce(async () => firstRead.promise);
+    harness.invoke.mockResolvedValueOnce(undefined);
+    const p1 = concurrentBridge.read(_handlers({ onError }));
+    const p2 = concurrentBridge.read(_handlers({ onError }));
+    await Promise.resolve();
+    expect(harness.invoke).toHaveBeenCalledTimes(1);
+    firstRead.resolve(undefined);
+    await Promise.all([p1, p2]);
+    expect(harness.invoke).toHaveBeenCalledTimes(2);
+    expect(harness.invoke.mock.calls[0]?.[1]).toMatchObject({ updates: expect.anything() });
+    expect(harness.invoke.mock.calls[1]?.[1]).toEqual({ updates: null });
+
+    // Failed post-subscription read must not replace the active onmessage handler.
+    const failedCallback = vi.fn();
+    harness.invoke.mockRejectedValueOnce(new Error("reload failed"));
+    await expect(concurrentBridge.read(_handlers({ onUpdate: failedCallback, onError })))
+        .rejects.toThrow("reload failed");
+    const activeChannel = (await import("@tauri-apps/api/core")).Channel;
+    const retained = vi.mocked(activeChannel).mock.instances.at(-1);
+    if (!retained)
+    {
+        throw new Error("Expected retained channel");
+    }
+    retained.onmessage({
+        type: "application",
+        update: { requestId: 2, extensionId: "example", key: "k", result: { status: "running", progress: null } }
+    });
+    expect(failedCallback).not.toHaveBeenCalled();
+});
+
+function _handlers(overrides: Partial<SettingsSessionHandlers> = {}): SettingsSessionHandlers
+{
+    const ignore = (): void =>
+    {};
+    return {
+        onUpdate: ignore,
+        onClose: ignore,
+        onWindowState: ignore,
+        onError: ignore,
+        onLifecycle: ignore,
+        onNavigate: ignore,
+        onLocalization: ignore,
+        ...overrides
+    };
+}

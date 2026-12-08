@@ -148,6 +148,57 @@ test("overflow rejects only the new request and preserves all accepted action ba
     assert.equal(count, 17);
 });
 
+test("back and priority events bypass blocked FIFO work and the normal queue cap", async () =>
+{
+    const blocked = Promise.withResolvers<undefined>();
+    const sent: string[] = [];
+    const queue = orderedViewEvents(async value =>
+    {
+        if (value.operation.kind === "back")
+        {
+            sent.push("back");
+            return { viewRevision: 3, navigationRevision: 3 };
+        }
+        const actionId = value.operation.event.kind === "actionInvoked"
+            ? value.operation.event.action_id
+            : value.operation.event.kind;
+        sent.push(actionId);
+        if (sent.length === 1)
+        {
+            await blocked.promise;
+        }
+        return actionId === "stop"
+            ? { viewRevision: 2, navigationRevision: 2 }
+            : { viewRevision: sent.length, navigationRevision: sent.length };
+    }, async () =>
+    {
+        throw new Error("Unexpected menu invocation");
+    });
+    const head = queue.event(_request({
+        kind: "actionInvoked",
+        invocation: "default",
+        item_id: "1",
+        action_id: "normal-0"
+    }));
+    const queued = Array.from({ length: 16 }, async (_, index) =>
+        queue.event(_request({
+            kind: "actionInvoked",
+            invocation: "default",
+            item_id: "1",
+            action_id: `normal-${index + 1}`
+        })));
+    const priorityStop = queue.event(
+        _request({ kind: "actionInvoked", invocation: "explicit", item_id: null, action_id: "stop" }),
+        { priority: true }
+    );
+    const back = queue.event({ sessionId: 1, routeId: 1, revision: 1, operation: { kind: "back" } });
+    assert.deepEqual(await priorityStop, { viewRevision: 2, navigationRevision: 2 });
+    assert.deepEqual(await back, { viewRevision: 3, navigationRevision: 3 });
+    assert.deepEqual(sent.slice(0, 3), ["normal-0", "stop", "back"]);
+    blocked.resolve(undefined);
+    await Promise.all([head, ...queued]);
+});
+
 function _request(event: ViewInteraction): ViewInteractionRequest
 {
     return { sessionId: 1, routeId: 1, revision: 1, operation: { kind: "event", event } };

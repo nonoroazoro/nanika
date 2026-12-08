@@ -35,7 +35,7 @@ else
 
 if (import.meta.env.DEV && !isSettings)
 {
-    void import("./development").then(({ mountPerformanceMonitor }) =>
+    void import("./development/mount").then(({ mountPerformanceMonitor }) =>
     {
         mountPerformanceMonitor();
     });

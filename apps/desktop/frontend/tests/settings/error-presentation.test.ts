@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import { hostResources } from "../../src/generated/host-resources";
 import { ResourceSet } from "../../src/localization/ResourceSet";
-import { settingsErrorText, settingsFailure } from "../../src/settings/error-presentation";
+import { configurationFailure, settingsErrorText, settingsFailure } from "../../src/settings/error-presentation";
 
 import type { ConfigurationSaveError } from "../../src/generated/ConfigurationSaveError";
 
@@ -154,4 +154,61 @@ test("configuration failures retain transaction facts and localized causes indep
             });
         }
     }
+});
+
+test("tagged SettingsOperationError unwraps configuration and operation causes without losing fidelity", () =>
+{
+    expect(settingsFailure({
+        category: "configuration",
+        error: { code: "saveFailed", detail: "disk full" }
+    })).toEqual({ code: "saveFailed", detail: "disk full" });
+    expect(settingsFailure({
+        category: "operation",
+        error: { kind: "host", code: "actionUnavailable", detail: "missing" }
+    })).toEqual({ kind: "host", code: "actionUnavailable", detail: "missing" });
+    expect(settingsFailure({
+        category: "configuration",
+        error: { code: "toString", detail: "x" }
+    })).toMatchObject({
+        code: "unconfirmed",
+        cause: { kind: "host", code: "extensionProtocol" }
+    });
+    expect(settingsFailure({
+        category: "unknown",
+        error: { kind: "host", code: "actionUnavailable" }
+    })).toEqual({
+        kind: "host",
+        code: "extensionProtocol",
+        detail: "Invalid structured error presentation."
+    });
+    expect(settingsFailure({
+        category: "operation",
+        error: { code: "saveFailed", detail: "wrong variant" }
+    })).toEqual({
+        kind: "host",
+        code: "extensionProtocol",
+        detail: "Invalid structured error presentation."
+    });
+    expect(configurationFailure({
+        category: "operation",
+        error: { kind: "host", code: "actionUnavailable", detail: "missing" }
+    })).toEqual({
+        code: "unconfirmed",
+        cause: { kind: "host", code: "actionUnavailable", detail: "missing" }
+    });
+    expect(configurationFailure(new Error("Disconnected"))).toEqual({
+        code: "unconfirmed",
+        cause: { kind: "host", code: "configurationUnconfirmed", detail: "Disconnected" }
+    });
+    expect(configurationFailure("transport lost")).toEqual({
+        code: "unconfirmed",
+        cause: { kind: "host", code: "configurationUnconfirmed", detail: "transport lost" }
+    });
+    expect(configurationFailure({
+        category: "configuration",
+        error: { category: "configuration", error: { code: "unavailable" } }
+    })).toEqual({
+        code: "unconfirmed",
+        cause: { kind: "host", code: "extensionProtocol", detail: "Invalid structured error presentation." }
+    });
 });

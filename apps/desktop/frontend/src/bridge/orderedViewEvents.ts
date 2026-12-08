@@ -5,6 +5,7 @@ import type { ViewInteractionRequest } from "../types/ViewInteractionRequest.ts"
 
 // A selection is replaceable only before dispatch and before a following action.
 // The action keeps its captured item id and never overtakes earlier input.
+// Stop/Back/Cancel priority requests bypass the normal FIFO queue.
 export function orderedViewEvents(
     send: (request: ViewInteractionRequest) => Promise<ViewEventReceipt>,
     sendMenu: (request: ContextMenuRequest, actionId: string, confirmed: boolean) => Promise<ViewEventReceipt | null>
@@ -21,7 +22,17 @@ export function orderedViewEvents(
     let running = false;
 
     return {
-        event: async (request: ViewInteractionRequest) => _enqueue(request, async () => send(request)),
+        event: async (
+            request: ViewInteractionRequest,
+            options?: { priority?: boolean; }
+        ): Promise<ViewEventReceipt | null> =>
+        {
+            if (options?.priority === true || request.operation.kind === "back")
+            {
+                return await send(request);
+            }
+            return _enqueue(request, async () => send(request));
+        },
         // A menu is an action barrier. Its frozen snapshot is never coalesced or rebased.
         menu: async (request: ContextMenuRequest, actionId: string, confirmed: boolean) =>
             _enqueue(null, async () => sendMenu(request, actionId, confirmed))

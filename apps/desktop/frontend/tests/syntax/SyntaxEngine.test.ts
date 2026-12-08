@@ -315,7 +315,7 @@ describe("SyntaxEngine", () =>
     it("detects and highlights a copied Rust struct and implementation without imports", async () =>
     {
         const text = await readFile(
-            new URL("../../../../../engine/runtime/src/ExtensionRuntimeInvocation.rs", import.meta.url),
+            new URL("../../../../../engine/runtime/src/OperationError.rs", import.meta.url),
             "utf8"
         );
         for (const theme of ["light", "dark"] as const)

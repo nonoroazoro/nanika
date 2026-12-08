@@ -224,7 +224,7 @@ describe("syntax detection regression corpus", () =>
         ["apps/desktop/frontend/tests/syntax/fixtures/objective-c.m", "objective-c"],
         ["apps/desktop/frontend/src/components/extensions/TextPreview.svelte", "svelte"],
         ["apps/extensions/built-in/clipboard/src/ClipboardConfig.rs", "rust"],
-        ["engine/runtime/src/ExtensionRuntimeInvocation.rs", "rust"]
+        ["engine/runtime/src/OperationError.rs", "rust"]
     ])("detects copied repository file %s as %s", async (path, language) =>
     {
         const text = await readFile(new URL(`../../../../../${path}`, import.meta.url), "utf8");

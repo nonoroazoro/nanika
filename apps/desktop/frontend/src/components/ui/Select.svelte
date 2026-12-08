@@ -5,7 +5,6 @@ import { popupMotion } from "./popup-motion";
 import ChevronDownIcon from "../icons/ChevronDownIcon.svelte";
 import CheckIcon from "../icons/CheckIcon.svelte";
 import { Select } from "bits-ui";
-import { SvelteMap } from "svelte/reactivity";
 import ScrollArea from "./ScrollArea.svelte";
 import { onMount } from "svelte";
 import { uiActivity } from "../../ui/activity";
@@ -23,7 +22,8 @@ const { value, label, options, disabled = false, pending = false, alignLabel = f
 } = $props();
 const groups = $derived.by(() =>
 {
-    const grouped = new SvelteMap<string | undefined, typeof options>();
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    const grouped = new Map<string | undefined, typeof options>();
     for (const option of options)
     {
         const entries = grouped.get(option.group) ?? [];
@@ -77,6 +77,25 @@ onMount(() =>
 );
 </script>
 
+{#snippet optionList()}
+    {#each groups as group, index (index)}
+        <Select.Group class="select-group">
+            {#if group.label}<Select.GroupHeading class="select-group-heading">{group.label}</Select.GroupHeading>{/if}
+            {#each group.entries as option (option.value)}
+                <Select.Item
+                    class="popup-item"
+                    value={option.value}
+                    label={option.label}
+                    disabled={option.disabled || pending}
+                >
+                    <span>{option.label}</span>
+                    {#if option.value === value}<CheckIcon size={14} strokeWidth={1.8} />{/if}
+                </Select.Item>
+            {/each}
+        </Select.Group>
+    {/each}
+{/snippet}
+
 <Select.Root type="single" {value} {disabled} items={options} onValueChange={onChange} bind:open loop>
     <!-- Pending writes disable choices, preserving the focused trigger during a locale update. -->
     <!-- Focus stays on the trigger while Bits highlights options via aria-activedescendant. -->
@@ -109,29 +128,19 @@ onMount(() =>
             >
                 <Select.Viewport>
                     {#snippet child({ props })}
-                        <ScrollArea
-                            viewportProps={props}
-                            style="max-height: min(calc(var(--bits-select-content-available-height) - 2 * var(--popup-padding) - 2px), calc(100vh - 16px - 2 * var(--popup-padding) - 2px)); flex: none;"
-                        >
-                            {#each groups as group, index (index)}
-                                <Select.Group class="select-group">
-                                    {#if group.label}<Select.GroupHeading class="select-group-heading">{
-                                            group.label
-                                        }</Select.GroupHeading>{/if}
-                                    {#each group.entries as option (option.value)}
-                                        <Select.Item
-                                            class="popup-item"
-                                            value={option.value}
-                                            label={option.label}
-                                            disabled={option.disabled || pending}
-                                        >
-                                            <span>{option.label}</span>
-                                            {#if option.value === value}<CheckIcon size={14} strokeWidth={1.8} />{/if}
-                                        </Select.Item>
-                                    {/each}
-                                </Select.Group>
-                            {/each}
-                        </ScrollArea>
+                        {#if options.length > 6}
+                            <ScrollArea
+                                class="select-options-scroll"
+                                viewportProps={props}
+                                style="max-height: min(calc(var(--bits-select-content-available-height) - 2px), calc(100vh - 16px - 2px)); flex: none;"
+                            >
+                                {@render optionList()}
+                            </ScrollArea>
+                        {:else}
+                            <div {...props} class={["select-options-body", props.class]}>
+                                {@render optionList()}
+                            </div>
+                        {/if}
                     {/snippet}
                 </Select.Viewport>
             </Select.Content>
@@ -144,8 +153,12 @@ onMount(() =>
 :global(.select-trigger) { display: flex; justify-content: space-between; gap: var(--space-4); width: 160px; max-width: 100%; font-weight: 400; }
 .selected-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :global(.select-trigger svg) { color: var(--text-secondary); flex-shrink: 0; }
-:global(.select-options) { font-size: var(--font-control); line-height: var(--control-line-height); }
+:global(.select-options) { padding: 0; --scrollbar-size: 10px; font-size: var(--font-control); line-height: var(--control-line-height); }
+:global(.select-options-body) { padding: var(--popup-padding); max-height: min(calc(var(--bits-select-content-available-height) - 2px), calc(100vh - 16px - 2px)); overflow-y: auto; }
+:global(.select-options-scroll) { padding-inline-end: calc(var(--scrollbar-size) + 3px); }
+:global(.select-options-scroll > .scroll-viewport > .scroll-content) { padding: var(--popup-padding) 0 var(--popup-padding) var(--popup-padding); }
+:global(.select-options-scroll > .scroll-track) { padding: var(--popup-padding) 0; }
 :global(.select-options svg) { color: var(--accent); flex-shrink: 0; }
-:global(.select-group + .select-group) { margin-top: .5rem; padding-top: .5rem; border-top: 1px solid var(--border-subtle); }
-:global(.select-group-heading) { margin: .15rem 0 .3rem; padding: .25rem .65rem; color: var(--text-primary); font-size: .75rem; font-weight: 650; letter-spacing: .04em; }
+:global(.select-group + .select-group) { margin-top: .375rem; padding-top: .375rem; border-top: 1px solid var(--border-subtle); }
+:global(.select-group-heading) { margin: 0; padding: .375rem var(--space-3) .25rem; color: var(--text-primary); font-size: .75rem; font-weight: 650; letter-spacing: .04em; }
 </style>

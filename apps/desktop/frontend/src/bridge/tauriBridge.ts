@@ -1,23 +1,26 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel } from "@tauri-apps/api/core";
 
-import type { NanikaBridge } from "./index";
+import { invokeCommand } from "./invokeCommand";
+
+import type { NanikaBridge } from "./NanikaBridge";
 import type { ComposerDropEvent } from "../generated/ComposerDropEvent";
+import type { ConversationPromptPart } from "../generated/ConversationPromptPart";
 import type { RootSearchSnapshot as SearchUpdate } from "../generated/RootSearchSnapshot";
-import type { SourceChunk } from "../generated/SourceChunk";
 import type { RootSearchSnapshot } from "../types/RootSearchSnapshot";
 
 let _rangeSequence = 0;
 const _composerDropListeners = new Set<(event: ComposerDropEvent) => void>();
 
 export const tauriBridge: NanikaBridge = {
-    readResources: async request => invoke("read_localization_resources", { request }),
-    readStartupDiagnostic: async sessionId => invoke("read_startup_diagnostic", { sessionId }),
-    readConfigurationMenu: async request => invoke("read_configuration_menu", { request }),
-    invokeConfigurationMenu: async (request, operation) => invoke("invoke_configuration_menu", { request, operation }),
-    readSource: async request => invoke("read_text", { request }),
+    readResources: async request => invokeCommand("read_localization_resources", { request }),
+    readStartupDiagnostic: async sessionId => invokeCommand("read_startup_diagnostic", { sessionId }),
+    readConfigurationMenu: async request => invokeCommand("read_configuration_menu", { request }),
+    invokeConfigurationMenu: async (request, operation) =>
+        invokeCommand("invoke_configuration_menu", { request, operation }),
+    readSource: async request => invokeCommand("read_text", { request }),
     readText: async request =>
     {
-        const result = await invoke<SourceChunk>("read_text", {
+        const result = await invokeCommand("read_text", {
             request: { ...request, read: { kind: "text", read: request.read } }
         });
         if (result.kind !== "text")
@@ -26,10 +29,10 @@ export const tauriBridge: NanikaBridge = {
         }
         return result.chunk;
     },
-    readKeyboardLayout: async () => invoke("read_keyboard_layout"),
-    readContextMenu: async request => invoke("read_context_menu", { request }),
+    readKeyboardLayout: async () => invokeCommand("read_keyboard_layout"),
+    readContextMenu: async request => invokeCommand("read_context_menu", { request }),
     invokeContextMenu: async (request, actionId, confirmed) =>
-        invoke("invoke_context_menu", { request, actionId, confirmed }),
+        invokeCommand("invoke_context_menu", { request, actionId, confirmed }),
     openSession: async (listener, onError) =>
     {
         _rangeSequence = 0;
@@ -60,7 +63,7 @@ export const tauriBridge: NanikaBridge = {
                 previous = snapshot;
                 void Promise.resolve(listener(snapshot)).then(async () =>
                 {
-                    await invoke("acknowledge_search", {
+                    await invokeCommand("acknowledge_search", {
                         sessionId: snapshot.sessionId,
                         revision: snapshot.revision
                     });
@@ -78,14 +81,20 @@ export const tauriBridge: NanikaBridge = {
                 dropListener(event);
             }
         });
-        return invoke("open_session", { updates, composerDrops });
+        return invokeCommand("open_session", { updates, composerDrops });
     },
-    closeSession: async sessionId => invoke("close_session", { sessionId }),
-    readResults: async request => invoke("read_results", { request: { ...request, rangeId: ++_rangeSequence } }),
-    publishQuery: async request => invoke("publish_query", { request }),
-    invokeCandidate: async request => invoke("invoke_candidate", { request }),
-    viewEvent: async request => invoke("view_event", { request }),
-    pickComposerFiles: async request => invoke("pick_composer_files", { request }),
+    closeSession: async sessionId => invokeCommand("close_session", { sessionId }),
+    readResults: async request => invokeCommand("read_results", { request: { ...request, rangeId: ++_rangeSequence } }),
+    publishQuery: async request => invokeCommand("publish_query", { request }),
+    invokeCandidate: async request => invokeCommand("invoke_candidate", { request }),
+    viewEvent: async request => invokeCommand("view_event", { request }),
+    pickComposerFiles: async request =>
+    {
+        const parts = await invokeCommand("pick_composer_files", { request });
+        return parts.filter(
+            (part): part is Extract<ConversationPromptPart, { kind: "file"; }> => part.kind === "file"
+        );
+    },
     subscribeComposerDrops: listener =>
     {
         _composerDropListeners.add(listener);
@@ -94,6 +103,6 @@ export const tauriBridge: NanikaBridge = {
             _composerDropListeners.delete(listener);
         };
     },
-    dismissLauncher: async () => invoke("dismiss_launcher"),
-    openSettings: async extensionId => invoke("open_settings", { extensionId: extensionId ?? null })
+    dismissLauncher: async () => invokeCommand("dismiss_launcher"),
+    openSettings: async extensionId => invokeCommand("open_settings", { extensionId: extensionId ?? null })
 };

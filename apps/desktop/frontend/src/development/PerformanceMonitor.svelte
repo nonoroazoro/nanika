@@ -2,8 +2,9 @@
 import { isCompositionKey } from "../ui/keyboard";
 import { onMount } from "svelte";
 
-import { summarizeFrames } from "./index";
-import type { FrameStatistics, SearchObservation } from "./index";
+import { summarizeFrames } from "./statistics";
+import type { FrameStatistics } from "./FrameStatistics";
+import type { SearchObservation } from "./SearchObservation";
 
 let enabled = $state(false);
 let visible = $state(false);

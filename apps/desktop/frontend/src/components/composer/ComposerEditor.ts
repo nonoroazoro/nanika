@@ -145,6 +145,7 @@ export class ComposerEditor
 
     focus(): void
     {
+        this.element.focus({ preventScroll: true });
         this._editor.focus();
     }
 

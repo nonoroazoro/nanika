@@ -1,14 +1,19 @@
 <script lang="ts">
 import { onDestroy } from "svelte";
-import { tauriBridge } from "../../bridge";
 import { lifecycleFailure } from "../../localization/lifecycle-errors";
 import { operationErrorText, operationFailure } from "../../localization/operation-errors";
 import { localization } from "../../localization/state.svelte";
 import Button from "../ui/Button.svelte";
 
+import type { LifecycleFailure } from "../../generated/LifecycleFailure";
 import type { OperationError } from "../../generated/OperationError";
 
-const { error, startup, sessionId }: { error: OperationError; startup: boolean; sessionId: number | null; } = $props();
+const { error, startup, sessionId, onReadStartupDiagnostic }: {
+    error: OperationError;
+    startup: boolean;
+    sessionId: number | null;
+    onReadStartupDiagnostic: (sessionId: number) => Promise<LifecycleFailure>;
+} = $props();
 let diagnostic = $state<string | null>(null);
 let diagnosticError = $state<OperationError | null>(null);
 let expanded = $state(false);
@@ -40,7 +45,7 @@ async function _toggleDiagnostic(): Promise<void>
     diagnosticError = null;
     try
     {
-        const retained = lifecycleFailure(await tauriBridge.readStartupDiagnostic(owner));
+        const retained = lifecycleFailure(await onReadStartupDiagnostic(owner));
         if (!disposed && sessionId === owner)
         {
             diagnostic = retained.diagnostic ?? "";

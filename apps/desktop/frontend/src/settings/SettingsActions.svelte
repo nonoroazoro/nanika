@@ -6,7 +6,6 @@ import type { ExtensionPresentation } from "../localization/ExtensionPresentatio
 import { localization } from "../localization/state.svelte";
 import { onDestroy } from "svelte";
 import { confirmAction } from "../ui/confirmation";
-import { SvelteMap } from "svelte/reactivity";
 import Button from "../components/ui/Button.svelte";
 import type { SettingsAction } from "../generated/SettingsAction";
 import { settingsAnchor } from "./anchor";
@@ -29,7 +28,8 @@ const variants = { primary: "primary", secondary: "outline", destructive: "dange
 let invoking = false;
 const groups = $derived.by(() =>
 {
-    const result = new SvelteMap<string, { title: LocalizedText | null; entries: SettingsAction[]; }>();
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    const result = new Map<string, { title: LocalizedText | null; entries: SettingsAction[]; }>();
     for (const item of actions)
     {
         const group = item.action.group;

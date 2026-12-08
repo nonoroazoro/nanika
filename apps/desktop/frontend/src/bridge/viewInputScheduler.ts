@@ -13,7 +13,6 @@ export function viewInputScheduler()
         revision: 0,
         routeIds: [],
         current: null,
-        busy: false,
         error: null
     };
     let pending = 0;
@@ -28,14 +27,11 @@ export function viewInputScheduler()
     return {
         get busy(): boolean
         {
-            // A receipt can arrive before the Channel clears the operation's old busy snapshot.
-            // Only fresh authority may introduce host-owned blocking after our requests finish.
-            return blocking > 0 || navigation.revision < blockingRevision
-                || (pending === 0 && navigation.revision >= requiredRevision && navigation.busy);
+            return blocking > 0 || navigation.revision < blockingRevision;
         },
         get canLoadMore(): boolean
         {
-            return pending === 0 && !navigation.busy && navigation.revision >= requiredRevision
+            return pending === 0 && navigation.revision >= requiredRevision
                 && query === null && draft === null && !resumeRequested;
         },
         get queryText(): string
@@ -110,7 +106,7 @@ export function viewInputScheduler()
         takeNext(): ViewInteraction | null
         {
             const current = navigation.current;
-            if (pending > 0 || navigation.busy || navigation.revision < requiredRevision || !current)
+            if (pending > 0 || navigation.revision < requiredRevision || !current)
             {
                 return null;
             }
@@ -136,7 +132,7 @@ export function viewInputScheduler()
 
     function _settleDraft(): void
     {
-        if (query === null && pending === 0 && !navigation.busy && navigation.revision >= requiredRevision)
+        if (query === null && pending === 0 && navigation.revision >= requiredRevision)
         {
             draft = null;
         }

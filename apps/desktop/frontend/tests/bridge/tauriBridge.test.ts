@@ -217,7 +217,7 @@ test("the bridge supplies range IDs and resets their sequence when opening a ses
 function _update(): SearchUpdate
 {
     return {
-        navigation: { revision: 1, routeIds: [], current: null, busy: false, error: null },
+        navigation: { revision: 1, routeIds: [], current: null, error: null },
         sessionId: 1,
         localization: { preference: "system", locale: "en", revision: 1 },
         requestId: 1,
@@ -269,6 +269,7 @@ test("composer file picker carries route and binding authority and drops flow th
     dropChannel.onmessage(drop);
     expect(received).toHaveLength(1);
     const request = { sessionId: 7, routeId: 3, binding: "session-binding" };
+    harness.invoke.mockResolvedValueOnce([]);
     await tauriBridge.pickComposerFiles(request);
     expect(harness.invoke).toHaveBeenLastCalledWith("pick_composer_files", { request });
 });

@@ -15,7 +15,7 @@ import { onMount, tick } from "svelte";
 import { RootSearchState } from "../../logic/RootSearchState.svelte";
 import type { SearchResult } from "../../generated/SearchResult";
 import type { TargetPlatform } from "../../generated/TargetPlatform";
-import { clampIndex } from "../../logic";
+import { clampIndex } from "../../logic/clampIndex";
 import StatusBar from "../ui/StatusBar.svelte";
 import ScanProgress from "../ui/ScanProgress.svelte";
 import ResultRow from "./ResultRow.svelte";

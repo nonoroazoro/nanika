@@ -14,14 +14,17 @@ import type { StartupSettings } from "./StartupSettings.svelte";
 import { operationErrorText } from "../localization/operation-errors";
 import Button from "../components/ui/Button.svelte";
 
+import type { SettingsHostBridge } from "../bridge/SettingsHostBridge";
 import type { GeneralSettingsSection } from "../generated/GeneralSettingsSection";
 import { settingsAnchor } from "./anchor";
 
-const { settings, startup, sections, onStartupRetry }: {
+const { settings, startup, sections, onStartupRetry, onRecordShortcut, onListenShortcut }: {
     settings: SettingsState<LauncherSettings>;
     sections: GeneralSettingsSection[];
     startup: StartupSettings;
     onStartupRetry: () => void;
+    onRecordShortcut: SettingsHostBridge["recordShortcut"];
+    onListenShortcut: SettingsHostBridge["listenShortcut"];
 } = $props();
 const startupStatusMessage = $derived.by(() =>
 {
@@ -100,6 +103,8 @@ const startupStatusMessage = $derived.by(() =>
                                             value={settings.values.launcherShortcut}
                                             registeredValue={settings.saved.launcherShortcut}
                                             onChange={value => settings.change("launcherShortcut", value)}
+                                            {onRecordShortcut}
+                                            {onListenShortcut}
                                         />
                                     {:else if field.key === "hideOnBlur"}
                                         <Switch

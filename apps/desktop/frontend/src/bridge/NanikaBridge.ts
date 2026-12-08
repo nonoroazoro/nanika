@@ -49,7 +49,7 @@ export interface NanikaBridge
     readStartupDiagnostic(sessionId: number): Promise<LifecycleFailure>;
     readResults(request: ReadResultsRequest): Promise<void>;
     publishQuery(request: PublishQueryRequest): Promise<void>;
-    invokeCandidate(request: InvokeCandidateRequest): Promise<void>;
+    invokeCandidate(request: InvokeCandidateRequest): Promise<number>;
     viewEvent(request: ViewInteractionRequest): Promise<ViewEventReceipt>;
     pickComposerFiles(
         request: PickComposerFilesRequest

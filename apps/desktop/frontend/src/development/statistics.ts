@@ -1,4 +1,4 @@
-import type { FrameStatistics } from "./index";
+import type { FrameStatistics } from "./FrameStatistics";
 
 export function summarizeFrames(intervals: readonly number[]): FrameStatistics | null
 {

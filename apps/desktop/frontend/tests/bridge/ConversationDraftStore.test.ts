@@ -61,3 +61,34 @@ test("only controls still published for a live conversation retain their text", 
     expect(store.controls(1, conversationView).has("rename")).toBe(false);
     expect(store.controls(1, withRename).get("rename")?.text).toBe("");
 });
+
+test("switching bindings on one route preserves drafts in a bounded LRU and retires with route", () =>
+{
+    const store = new ConversationDraftStore();
+    const draftA = store.controls(1, { ...conversationView, binding: "binding-a" }).get("composer");
+    assert.ok(draftA);
+    draftA.edit("Unsent in session A");
+
+    const draftB = store.controls(1, { ...conversationView, binding: "binding-b" }).get("composer");
+    assert.ok(draftB);
+    draftB.edit("Unsent in session B");
+
+    expect(store.controls(1, { ...conversationView, binding: "binding-a" }).get("composer")).toBe(draftA);
+    expect(draftA.text).toBe("Unsent in session A");
+    expect(store.controls(1, { ...conversationView, binding: "binding-b" }).get("composer")).toBe(draftB);
+    expect(draftB.text).toBe("Unsent in session B");
+
+    // Touching bindings up to the LRU bound keeps recent bindings and evicts the oldest unused one.
+    for (let index = 0; index < 15; index++)
+    {
+        store.controls(1, { ...conversationView, binding: `binding-extra-${index}` });
+    }
+    const evictedA = store.controls(1, { ...conversationView, binding: "binding-a" }).get("composer");
+    expect(evictedA).not.toBe(draftA);
+    expect(evictedA?.text).toBe("");
+
+    store.retain([]);
+    const clearedB = store.controls(1, { ...conversationView, binding: "binding-b" }).get("composer");
+    expect(clearedB).not.toBe(draftB);
+    expect(clearedB?.text).toBe("");
+});

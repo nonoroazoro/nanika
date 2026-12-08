@@ -53,7 +53,8 @@ else if (surface === "settings")
         publishLifecycleFailure,
         finishLifecycleFailure,
         failNextSettingsWrite,
-        setStartupReadFailure
+        setStartupReadFailure,
+        settingsBridge
     } = await import(
         "./fixtures/settingsBridge"
     );
@@ -66,7 +67,7 @@ else if (surface === "settings")
         failNextSettingsWrite,
         setStartupReadFailure
     });
-    mount(Settings, { target });
+    mount(Settings, { target, props: { bridge: settingsBridge } });
 }
 else if (surface === "launcher")
 {
@@ -84,7 +85,8 @@ else if (surface === "launcher")
         publishActivityPhase,
         publishSubmissionReply,
         publishContinuousTranscript,
-        publishConversationStatus
+        publishConversationStatus,
+        tauriBridge
     } = await import(
         "./fixtures/tauriBridge"
     );
@@ -103,7 +105,7 @@ else if (surface === "launcher")
         publishContinuousTranscript,
         publishConversationStatus
     });
-    mount(App, { target });
+    mount(App, { target, props: { bridge: tauriBridge } });
 }
 else
 {

@@ -9,18 +9,18 @@ import type { TextPresentation } from "../localization/TextPresentation";
 
 export interface ContextMenuPresentation
 {
-    presentation?: TextPresentation;
-    locale?: SupportedLocale;
-    settingsExtensionId?: string;
+    actions: Action[];
+    anchor?: HTMLElement;
     configurationMenu?: { request: ConfigurationMenuRequest; snapshot: ConfigurationMenu; };
-    sections?: ContextMenuSection[];
-    localizedSections?: Record<SupportedLocale, ContextMenuSection[]>;
     extensionIconUrl?: string;
-    request: ContextMenuRequest | null;
     heading?: string;
     headingPresentation?: ExtensionPresentation;
-    shortcuts?: Record<string, string[]>;
-    actions: Action[];
+    locale?: SupportedLocale;
     position: [number, number] | null;
-    anchor?: HTMLElement;
+    presentation?: TextPresentation;
+    request: ContextMenuRequest | null;
+    resolveSections?: (locale: SupportedLocale) => ContextMenuSection[];
+    sections?: ContextMenuSection[];
+    settingsExtensionId?: string;
+    shortcuts?: Record<string, string[]>;
 }

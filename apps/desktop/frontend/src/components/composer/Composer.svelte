@@ -18,6 +18,7 @@ let {
     parts,
     placeholder,
     sendLabel,
+    sendEnabled = true,
     stopLabel = "",
     canStop = false,
     maxChars,
@@ -37,6 +38,7 @@ let {
     parts: ComposerPart[];
     placeholder: string;
     sendLabel: string;
+    sendEnabled?: boolean;
     stopLabel?: string;
     canStop?: boolean;
     maxChars: number;
@@ -70,7 +72,7 @@ const characterCount = $derived(
     parts.reduce((count, part) => count + Array.from(part.kind === "text" ? part.text : part.name).length, 0)
 );
 const oversized = $derived(characterCount > maxChars);
-const canSend = $derived(!oversized && parts.some(part => part.kind === "file" || part.text.trim()));
+const canSend = $derived(sendEnabled && !oversized && parts.some(part => part.kind === "file" || part.text.trim()));
 const showStop = $derived(canStop && Boolean(onStop));
 onMount(() =>
 {
@@ -144,7 +146,10 @@ onMount(() =>
         mounted = false;
         compose?.(false);
         instance.destroy();
-        editor = undefined;
+        if (editor === instance)
+        {
+            editor = undefined;
+        }
     };
 });
 $effect(() =>
@@ -287,7 +292,7 @@ async function _insertFiles(read: typeof onPickFiles): Promise<void>
 .composer-row:focus-within { border-color: color-mix(in srgb, var(--text-secondary) 65%, var(--control-border)); box-shadow: 0 2px 8px rgb(0 0 0 / 3%), 0 0 0 3px color-mix(in srgb, var(--text-primary) 10%, transparent); }
 :global(:root[data-ui-active="false"]) .composer-row:focus-within { border-color: var(--control-border); box-shadow: 0 2px 8px rgb(0 0 0 / 3%); }
 .composer-row :global(.composer-scroll) { max-height: min(9rem, 28vh); min-height: 2.5rem; }
-.composer-input-wrap { position: relative; }
+.composer-input-wrap { position: relative; margin-inline-start: .5rem; }
 .composer-input { min-height: 2.5rem; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-row); line-height: 1.7; color: var(--text-primary); caret-color: var(--accent); user-select: text; -webkit-user-select: text; }
 .composer-input :global(p) { margin: 0; }
 .composer-input :global(.composer-attachment) { animation: attachment-enter var(--motion-enter) var(--motion-ease); display: inline-flex; align-items: center; max-width: min(18rem, 100%); vertical-align: baseline; padding: 0 .3rem; line-height: 1.35; border-radius: 5px; background: var(--surface-hovered); color: var(--text-secondary); box-decoration-break: clone; -webkit-box-decoration-break: clone; white-space: nowrap; font-size: .9em; }

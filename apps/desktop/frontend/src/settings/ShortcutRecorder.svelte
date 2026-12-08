@@ -7,10 +7,11 @@ import { operationErrorText, operationFailure } from "../localization/operation-
 import { styleMotion } from "../components/motion/style";
 import { isCompositionKey } from "../ui/keyboard";
 import Button from "../components/ui/Button.svelte";
-import { onDestroy } from "svelte";
-import { settingsBridge } from "../bridge/settingsBridge";
+import { onDestroy, untrack } from "svelte";
 import ShortcutKeys from "../components/ui/ShortcutKeys.svelte";
 import { shortcutFromKey, shortcutKeys, shortcutModifiers } from "./shortcut";
+
+import type { SettingsHostBridge } from "../bridge/SettingsHostBridge";
 
 const helpMotion = styleMotion({
     properties: ["opacity", "transform"],
@@ -18,10 +19,12 @@ const helpMotion = styleMotion({
     duration: "--motion-enter"
 });
 
-const { value, registeredValue, onChange }: {
+const { value, registeredValue, onChange, onRecordShortcut, onListenShortcut }: {
     value: string;
     registeredValue: string;
     onChange: (value: string) => void;
+    onRecordShortcut: SettingsHostBridge["recordShortcut"];
+    onListenShortcut: SettingsHostBridge["listenShortcut"];
 } = $props();
 let recording = $state(false);
 let preview = $state<string[]>([]);
@@ -42,7 +45,7 @@ let active = true;
 let pending = Promise.resolve();
 let session = 0;
 let confirmationTimer: ReturnType<typeof setTimeout> | undefined;
-const stopListening = settingsBridge.listenShortcut(() =>
+const stopListening = untrack(() => onListenShortcut)(() =>
 {
     if (recording)
     {
@@ -64,7 +67,7 @@ function setRecording(enabled: boolean): void
     error = null;
     pending = pending.then(async () =>
     {
-        const accepted = await settingsBridge.recordShortcut(enabled && active && recording);
+        const accepted = await onRecordShortcut(enabled && active && recording);
         if (active && request === session)
         {
             recording = accepted;

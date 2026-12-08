@@ -131,15 +131,12 @@ test("oversized input cannot be submitted and editing it resumes normal dispatch
     assert.deepEqual(input.takeNext(), { kind: "searchChanged", minimum_items: 30, text: "valid" });
 });
 
-test("unsolicited host work blocks input until its completed Channel state", () =>
+test("modeless navigation updates never set scheduler busy without local blocking operations", () =>
 {
     const input = viewInputScheduler();
-    input.update(_navigation(1, "", 1, true));
-    assert.equal(input.busy, true);
-    input.query("later", 30);
-    assert.equal(input.takeNext(), null);
-    input.update(_navigation(2));
+    input.update(_navigation(1, "", 1));
     assert.equal(input.busy, false);
+    input.query("later", 30);
     assert.deepEqual(input.takeNext(), { kind: "searchChanged", minimum_items: 30, text: "later" });
 });
 
@@ -150,7 +147,7 @@ for (const first of ["rpc", "channel"])
         const input = viewInputScheduler();
         input.update(_navigation(1));
         const selection = input.begin({ kind: "selectionChanged", collection_id: "collection", index: 1 });
-        input.update(_navigation(2, "", 1, true));
+        input.update(_navigation(2, "", 1));
         // A selection's own busy publication must not disable rapid activation.
         assert.equal(input.busy, false);
         const action = input.begin({ kind: "actionInvoked", invocation: "default", item_id: "two", action_id: "copy" });
@@ -319,12 +316,11 @@ test("queued search and resume take priority over prefetch", () =>
     assert.equal(input.canLoadMore, false);
 });
 
-function _navigation(revision: number, text = "", routeId = 1, busy = false): NavigationSnapshot
+function _navigation(revision: number, text = "", routeId = 1): NavigationSnapshot
 {
     return {
         revision,
         routeIds: [routeId],
-        busy,
         error: null,
         current: {
             extensionName: "Test",
@@ -377,7 +373,7 @@ for (const query of ["", "image"])
             const input = viewInputScheduler();
             input.update(_navigation(1, query));
             const selection = input.begin({ kind: "selectionChanged", collection_id: "collection", index: 1 });
-            input.update(_navigation(2, query, 1, true));
+            input.update(_navigation(2, query, 1));
             assert.equal(input.busy, false);
             const channel = () =>
             {
@@ -393,9 +389,8 @@ for (const query of ["", "image"])
             (first === "channel" ? rpc : channel)();
             assert.equal(input.busy, false);
             assert.equal(input.canLoadMore, true);
-            // A newer host-owned operation still owns admission.
-            input.update(_navigation(4, query, 1, true));
-            assert.equal(input.busy, true);
+            input.update(_navigation(4, query, 1));
+            assert.equal(input.busy, false);
         });
     }
 }
@@ -412,7 +407,7 @@ for (
         const input = viewInputScheduler();
         input.update(_navigation(1, "image"));
         const blocking = input.begin(event);
-        input.update(_navigation(2, "image", 1, true));
+        input.update(_navigation(2, "image", 1));
         input.complete(blocking, { viewRevision: 2, navigationRevision: 3 });
         assert.equal(input.busy, false);
         assert.equal(input.canLoadMore, false);

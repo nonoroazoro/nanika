@@ -2,14 +2,41 @@ import type { Attachment } from "svelte/attachments";
 
 import { Motion } from "../motion/Motion";
 
+interface DisplacementMotionOptions
+{
+    enterTransform: string;
+    enterDuration: string;
+    exitDuration: string;
+    fadeEnterDuration?: string;
+    enterEase?: string;
+    exitEase?: string;
+    fadeEase?: string;
+}
+
 /**
  * Menus share a scale/fade entrance: 100ms to a 0.3% overshoot, then 50ms to rest.
- * Select popovers retain their displacement feedback. Bits owns presence and focus.
+ * Popovers and floating directories parameterize displacement while Bits owns presence and focus.
  */
-export const menuMotion = _popupMotion(true);
-export const popupMotion = _popupMotion(false);
+export const menuMotion = _popupMotion("menu");
+export const popupMotion = _popupMotion({
+    enterTransform: "translateY(4px) scale(0.97)",
+    enterDuration: "--motion-popup-enter",
+    exitDuration: "--motion-exit",
+    fadeEnterDuration: "--motion-enter",
+    enterEase: "--motion-ease",
+    exitEase: "--motion-ease",
+    fadeEase: "--motion-ease"
+});
+export const directoryMotion = _popupMotion({
+    enterTransform: "translateX(6px) scale(0.98)",
+    enterDuration: "--motion-enter",
+    exitDuration: "--motion-exit",
+    enterEase: "--motion-ease",
+    exitEase: "--motion-ease",
+    fadeEase: "--motion-ease"
+});
 
-function _popupMotion(menu: boolean): Attachment<HTMLElement>
+function _popupMotion(options: "menu" | DisplacementMotionOptions): Attachment<HTMLElement>
 {
     return element =>
     {
@@ -25,7 +52,7 @@ function _popupMotion(menu: boolean): Attachment<HTMLElement>
             let alpha = fade.running ? fade.read(["opacity"]) : restFade;
             if (initial)
             {
-                from = { transform: menu ? "scale(0.94)" : "translateY(4px)" };
+                from = { transform: options === "menu" ? "scale(0.94)" : options.enterTransform };
                 alpha = { opacity: "0" };
             }
             const destination = shape.destination(["transform"]);
@@ -34,7 +61,7 @@ function _popupMotion(menu: boolean): Attachment<HTMLElement>
             // style is the new destination, not the last visible frame.
             restShape = destination;
             restFade = opacity;
-            if (menu)
+            if (options === "menu")
             {
                 const ease = style.getPropertyValue(open ? "--motion-menu-expand-ease" : "--motion-menu-exit-ease")
                     .trim();
@@ -65,12 +92,19 @@ function _popupMotion(menu: boolean): Attachment<HTMLElement>
             }
             else
             {
-                fade.between(alpha, opacity, open ? "--motion-enter" : "--motion-exit");
+                const fadeEase = _readEase(style, options.fadeEase);
+                const shapeEase = _readEase(style, open ? options.enterEase : options.exitEase);
+                fade.between(
+                    alpha,
+                    opacity,
+                    open ? (options.fadeEnterDuration ?? options.enterDuration) : options.exitDuration,
+                    fadeEase
+                );
                 shape.between(
                     from,
                     destination,
-                    open ? "--motion-popup-enter" : "--motion-exit",
-                    open ? style.getPropertyValue("--motion-popup-ease").trim() : undefined
+                    open ? options.enterDuration : options.exitDuration,
+                    shapeEase
                 );
             }
         };
@@ -95,4 +129,9 @@ function _popupMotion(menu: boolean): Attachment<HTMLElement>
             shape.destroy();
         };
     };
+}
+
+function _readEase(style: CSSStyleDeclaration, token?: string): string | undefined
+{
+    return (token ? style.getPropertyValue(token).trim() : "") || undefined;
 }

@@ -25,6 +25,53 @@ const messages = {
  */
 export function settingsFailure(error: unknown): SettingsError
 {
+    return _settingsFailure(error, "invocationUnconfirmed");
+}
+
+/**
+ * A transport rejection cannot prove whether an accepted configuration change committed.
+ * @param error Command rejection or missing terminal result
+ */
+export function configurationFailure(error: unknown): ConfigurationSaveError
+{
+    return _configurationFailure(error, true);
+}
+
+function _configurationFailure(error: unknown, allowEnvelope: boolean): ConfigurationSaveError
+{
+    const failure = _settingsFailure(error, "configurationUnconfirmed", allowEnvelope);
+    if (!("kind" in failure) && "code" in failure && Object.hasOwn(messages, failure.code))
+    {
+        return failure as ConfigurationSaveError;
+    }
+    const cause = "kind" in failure && failure.kind !== "HostSettingsFailure"
+        ? failure
+        : operationFailure(error, "configurationUnconfirmed");
+    return { code: "unconfirmed", cause };
+}
+
+function _settingsFailure(
+    error: unknown,
+    fallback: "configurationUnconfirmed" | "invocationUnconfirmed",
+    allowEnvelope = true
+): SettingsError
+{
+    if (error && typeof error === "object" && "category" in error && "error" in error)
+    {
+        if (!allowEnvelope)
+        {
+            return { kind: "host", code: "extensionProtocol", detail: "Invalid structured error presentation." };
+        }
+        if (error.category === "configuration")
+        {
+            return _configurationFailure(error.error, false);
+        }
+        if (error.category === "operation")
+        {
+            return operationFailure(error.error, fallback);
+        }
+        return { kind: "host", code: "extensionProtocol", detail: "Invalid structured error presentation." };
+    }
     if (error && typeof error === "object" && "kind" in error)
     {
         if (error.kind === "HostSettingsFailure")
@@ -68,21 +115,7 @@ export function settingsFailure(error: unknown): SettingsError
             return { code: error.code, detail: error.detail } as ConfigurationSaveError;
         }
     }
-    return operationFailure(error, "invocationUnconfirmed");
-}
-
-/**
- * A transport rejection cannot prove whether an accepted configuration change committed.
- * @param error Command rejection or missing terminal result
- */
-export function configurationFailure(error: unknown): ConfigurationSaveError
-{
-    const failure = settingsFailure(error);
-    if ("code" in failure && Object.hasOwn(messages, failure.code))
-    {
-        return failure as ConfigurationSaveError;
-    }
-    return { code: "unconfirmed", cause: operationFailure(error, "configurationUnconfirmed") };
+    return operationFailure(error, fallback);
 }
 
 /**

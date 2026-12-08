@@ -1,23 +1,24 @@
 <script lang="ts">
-import { motionAvailability } from "../motion/policy";
-import { CriticalSpring } from "../motion/CriticalSpring";
-import { navigationRail } from "./navigation-rail";
-import VirtualList from "../virtual/VirtualList.svelte";
-import { VirtualCollection } from "../virtual/VirtualCollection";
 import { Popover } from "bits-ui";
-import { createAttachmentKey } from "svelte/attachments";
 import { onDestroy, tick, untrack } from "svelte";
+import { createAttachmentKey } from "svelte/attachments";
 import { localization } from "../../localization/state.svelte";
-import { isCompositionKey } from "../../ui/keyboard";
 import { uiActivity } from "../../ui/activity";
-import Button from "../ui/Button.svelte";
-import SelectionHighlight from "../motion/SelectionHighlight.svelte";
-import { Motion } from "../motion/Motion";
-import EmptyState from "../ui/EmptyState.svelte";
+import { isCompositionKey } from "../../ui/keyboard";
 import SearchIcon from "../icons/SearchIcon.svelte";
-import ScrollArea from "../ui/ScrollArea.svelte";
-import type { Attachment } from "svelte/attachments";
+import { CriticalSpring } from "../motion/CriticalSpring";
+import { Motion } from "../motion/Motion";
+import { motionAvailability } from "../motion/policy";
+import SelectionHighlight from "../motion/SelectionHighlight.svelte";
 import { buttonMotion } from "../motion/style";
+import Button from "../ui/Button.svelte";
+import EmptyState from "../ui/EmptyState.svelte";
+import { directoryMotion } from "../ui/popup-motion";
+import ScrollArea from "../ui/ScrollArea.svelte";
+import { VirtualCollection } from "../virtual/VirtualCollection";
+import VirtualList from "../virtual/VirtualList.svelte";
+import { navigationRail } from "./navigation-rail";
+
 import type { ConversationAnchor } from "./ConversationAnchor";
 
 const { anchors, current, onJump }: {
@@ -27,63 +28,6 @@ const { anchors, current, onJump }: {
 } = $props();
 const motionKey = createAttachmentKey();
 const directoryId = $props.id();
-const directoryMotion: Attachment<HTMLElement> = element =>
-{
-    const fade = new Motion(element);
-    const shape = new Motion(element);
-    let open = element.dataset.state === "open";
-    let restShape = shape.read(["transform"]);
-    let restFade = fade.read(["opacity"]);
-    const transition = (initial: boolean): void =>
-    {
-        const ease = getComputedStyle(element).getPropertyValue("--motion-ease").trim();
-        const token = open ? "--motion-enter" : "--motion-exit";
-        let fromShape = restShape;
-        if (initial)
-        {
-            fromShape = { transform: "translateX(6px) scale(0.98)" };
-        }
-        else if (shape.running)
-        {
-            fromShape = shape.read(["transform"]);
-        }
-        let fromFade = restFade;
-        if (initial)
-        {
-            fromFade = { opacity: "0" };
-        }
-        else if (fade.running)
-        {
-            fromFade = fade.read(["opacity"]);
-        }
-        const nextShape = shape.destination(["transform"]);
-        const nextFade = fade.destination(["opacity"]);
-        restShape = nextShape;
-        restFade = nextFade;
-        fade.between(fromFade, nextFade, token, ease);
-        shape.between(fromShape, nextShape, token, ease);
-    };
-    if (open)
-    {
-        transition(true);
-    }
-    const observer = new MutationObserver(() =>
-    {
-        const next = element.dataset.state === "open";
-        if (open !== next)
-        {
-            open = next;
-            transition(false);
-        }
-    });
-    observer.observe(element, { attributes: true, attributeFilter: ["data-state"] });
-    return () =>
-    {
-        observer.disconnect();
-        fade.destroy();
-        shape.destroy();
-    };
-};
 let keyboardTarget = $state<string | null>(null);
 let openingTarget = $state<string | null>(null);
 let open = $state(false);
@@ -202,40 +146,51 @@ $effect(() =>
 });
 
 // CSS owns natural height. Animate only the change between rendered and natural geometry.
+const matchesSignature = $derived(matches.map(anchor => anchor.id).join("\n"));
+let heightMotion: Motion | null = null;
+let heightRevision = 0;
+
 $effect(() =>
 {
     const element = content;
+    heightRevision++;
     if (!element)
     {
+        heightMotion = null;
         return;
     }
     const motion = new Motion(element);
-    let initialized = false;
-    let revision = 0;
-    $effect.pre(() =>
-    {
-        matches.map(anchor => anchor.text).join("\n");
-        if (!initialized)
-        {
-            initialized = true;
-            return;
-        }
-        const ticket = ++revision;
-        const before = motion.read(["height"]);
-        void tick().then(() =>
-        {
-            if (content === element && ticket === revision)
-            {
-                const destination = motion.destination(["height"]);
-                motion.between(before, destination, "--motion-selection");
-            }
-        });
-    });
+    heightMotion = motion;
     return () =>
     {
-        revision++;
+        heightRevision++;
+        if (heightMotion === motion)
+        {
+            heightMotion = null;
+        }
         motion.destroy();
     };
+});
+
+$effect.pre(() =>
+{
+    const element = content;
+    void matchesSignature;
+    const motion = heightMotion;
+    if (!element || !motion)
+    {
+        return;
+    }
+    const ticket = ++heightRevision;
+    const before = motion.read(["height"]);
+    void tick().then(() =>
+    {
+        if (content === element && ticket === heightRevision && heightMotion === motion)
+        {
+            const destination = motion.destination(["height"]);
+            motion.between(before, destination, "--motion-enter");
+        }
+    });
 });
 
 // Selection always uses the real question ID, never an index in sampled context.
