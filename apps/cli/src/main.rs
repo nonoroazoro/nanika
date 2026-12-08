@@ -9,7 +9,8 @@ use std::{ffi::OsStr, fs, io::Write, path::Path};
 use command::Command;
 use nanika_config::ConfigStore;
 use nanika_extension_package::{
-    install_package, remove_extension, set_extension_enabled, update_package
+    PackageRepairOutcome, install_package, remove_extension, repair_package_transaction,
+    set_extension_enabled, update_package
 };
 use nanika_platform::{InstanceRole, open_regular_file};
 
@@ -83,6 +84,21 @@ fn run() -> Result<String, String> {
         Command::Remove(extension_id) => {
             remove_extension(&extension_id, &paths, &store).map_err(|error| error.to_string())?;
             Ok(format!("removed {extension_id}"))
+        }
+        Command::Repair => {
+            let outcome =
+                repair_package_transaction(&paths, &store).map_err(|error| error.to_string())?;
+            Ok(match outcome {
+                PackageRepairOutcome::NothingToRepair => {
+                    "no incomplete package transaction found".to_owned()
+                }
+                PackageRepairOutcome::RolledBack => {
+                    "rolled back incomplete package transaction".to_owned()
+                }
+                PackageRepairOutcome::CompletedCommitted => {
+                    "completed committed package transaction cleanup".to_owned()
+                }
+            })
         }
         Command::Diagnostics(_) => unreachable!("diagnostics returns before the mutation gate")
     }

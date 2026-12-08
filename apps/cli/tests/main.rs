@@ -62,3 +62,21 @@ fn temporary_root(name: &str) -> std::path::PathBuf {
             .as_nanos()
     ))
 }
+
+#[test]
+fn command_parse_handles_repair_without_and_with_extra_arguments() {
+    assert_eq!(
+        super::Command::parse(["repair".to_owned()]),
+        Ok(super::Command::Repair)
+    );
+    let extra_arg = super::Command::parse(["repair".to_owned(), "extra".to_owned()]).unwrap_err();
+    assert!(
+        extra_arg.contains("| repair"),
+        "unexpected usage: {extra_arg}"
+    );
+    let missing_value = super::Command::parse(["install".to_owned()]).unwrap_err();
+    assert!(
+        missing_value.contains("| repair"),
+        "unexpected usage: {missing_value}"
+    );
+}
