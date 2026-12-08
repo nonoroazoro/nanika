@@ -4,53 +4,13 @@ import { copyFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { assertScenarioPlatform, parseE2eScenario } from "./e2e/scenarios.ts";
 import { buildExtensions } from "../build/build-extensions.ts";
 import { withBuildTarget } from "../build/with-build-target.ts";
 
-const scenario = process.argv[2] ?? "application";
-if (
-    ![
-        "application",
-        "markdown",
-        "activation",
-        "ime",
-        "shortcuts",
-        "codex",
-        "codex-send",
-        "codex-onboarding",
-        "codex-quit",
-        "codex-editing",
-        "codex-motion",
-        "codex-hidden-motion",
-        "codex-focus",
-        "codex-reconnect",
-        "codex-replace",
-        "codex-signin"
-    ]
-        .includes(scenario)
-)
-{
-    throw new Error(
-        "Usage: just verify-e2e <application|activation|ime|shortcuts|codex|codex-send|codex-onboarding|codex-quit|codex-editing|codex-motion|codex-hidden-motion|codex-focus|codex-reconnect|codex-replace|codex-signin>"
-    );
-}
+const scenario = parseE2eScenario(process.argv[2]);
+assertScenarioPlatform(scenario);
 const root = fileURLToPath(new URL("../..", import.meta.url));
-if (
-    [
-        "codex-quit",
-        "codex-editing",
-        "codex-motion",
-        "codex-hidden-motion",
-        "codex-focus",
-        "codex-reconnect",
-        "codex-replace",
-        "codex-signin"
-    ].includes(scenario)
-    && process.platform !== "darwin"
-)
-{
-    throw new Error("This scenario currently verifies macOS native behavior; Windows acceptance remains open");
-}
 await withBuildTarget(root, "verification", async (target, run) =>
 {
     await run(["bun", "run", "build:frontend"]);

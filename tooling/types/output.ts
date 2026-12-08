@@ -7,8 +7,17 @@ import { dirname, join } from "node:path";
  * @param source Fresh, caller-owned generation directory
  * @param destination Directory reserved exclusively for generated files
  * @param update Whether to publish instead of checking
+ * @param options Optional commit lifecycle callbacks
  */
-export async function publishTypes(source: string, destination: string, update: boolean): Promise<void>
+export async function publishTypes(
+    source: string,
+    destination: string,
+    update: boolean,
+    options?: {
+        beforePublish?: () => Promise<void> | void;
+        onCommitted?: () => void;
+    }
+): Promise<void>
 {
     const expected = await _files(source);
     if (expected.length === 0)
@@ -27,13 +36,21 @@ export async function publishTypes(source: string, destination: string, update: 
             differences.push(path);
         }
     }
+    if (!update)
+    {
+        if (differences.length > 0)
+        {
+            throw new Error(
+                `Generated types are stale: ${differences.sort().join(", ")}. Run bun run types:update.`
+            );
+        }
+        return;
+    }
+    // Validate trees before invoking any caller pre-publish mutations (such as isolation allowlists).
+    await options?.beforePublish?.();
     if (differences.length === 0)
     {
         return;
-    }
-    if (!update)
-    {
-        throw new Error(`Generated types are stale: ${differences.sort().join(", ")}. Run bun run types:update.`);
     }
     await mkdir(dirname(destination), { recursive: true });
     // Retain the old tree until the replacement is installed, including on rename failure.
@@ -55,6 +72,9 @@ export async function publishTypes(source: string, destination: string, update: 
         }
         throw error;
     }
+    // Destination now holds the new tree; notify outside the rename rollback block so a late
+    // callback failure never restores stale files over committed output.
+    options?.onCommitted?.();
     if (exists)
     {
         await rm(backup, { recursive: true });

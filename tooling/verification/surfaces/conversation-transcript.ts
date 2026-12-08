@@ -82,7 +82,9 @@ export async function verifyContinuousTranscript(browser: BrowserCommand, output
         await browser("click", ".question-rail");
         await browser("wait", ".question-filter");
         await browser("wait", "400");
-        await browser("eval", `(() => {
+        await browser(
+            "eval",
+            `(() => {
             const row = document.querySelector('.question-entry[aria-current="location"]');
             const viewport = document.querySelector('.question-list .scroll-viewport').getBoundingClientRect();
             const input = document.querySelector('.question-filter').getBoundingClientRect();
@@ -90,7 +92,8 @@ export async function verifyContinuousTranscript(browser: BrowserCommand, output
             if (!bounds || bounds.top < input.bottom || bounds.bottom > viewport.bottom + 1)
                 throw Error('Opening outline did not fully reveal the current question');
             return true;
-        })()`);
+        })()`
+        );
         await browser("press", "Escape");
         await browser("wait", "200");
         await browser("wait", "--fn", "document.querySelectorAll('.message-body .markdown-body').length > 0");

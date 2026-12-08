@@ -96,8 +96,12 @@ export async function verifyConversation(browser: BrowserCommand, output: string
         "eval",
         `(() => {
         const bar = document.querySelector('.conversation-status-bar');
+        const entries = [...bar.querySelectorAll('.conversation-summary > div')];
+        if (!entries.length || entries.some(entry => !entry.querySelector('.select-trigger'))) {
+            throw new Error('Conversation summary must contain only selectors');
+        }
         if (bar.querySelector('.conversation-summary').getBoundingClientRect().height > 30) throw new Error('Conversation summary takes more than one line');
-        if (bar.textContent.includes('/Users/') || bar.textContent.includes('example@example.com')) throw new Error('Full metadata leaked into the compact summary');
+        if (bar.textContent.includes('~/') || bar.textContent.includes('/Users/') || bar.textContent.includes('example@example.com')) throw new Error('Full metadata leaked into the compact summary');
         if (document.querySelector('.conversation-details')) throw new Error('Details are expanded on entry');
         return true;
     })()`
@@ -283,7 +287,8 @@ export async function verifyConversation(browser: BrowserCommand, output: string
     await browser("set", "media", "dark", "reduced-motion");
     await browser(
         "eval",
-        `(() => {
+        `(async () => {
+        await new Promise(resolve => requestAnimationFrame(resolve));
         const panel = document.querySelector('.conversation-details');
         const bounds = panel.getBoundingClientRect();
         if (bounds.left < 0 || bounds.right > innerWidth || bounds.top < 0 || bounds.bottom > innerHeight) throw new Error('Narrow details exceed the window');

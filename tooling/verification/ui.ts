@@ -4,9 +4,10 @@ import { existsSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve, sep } from "node:path";
-import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
+import { openSurface, verifyNoVerificationErrors } from "./browser-assertions.ts";
+import { createCooperativeShutdown } from "./cooperative-shutdown.ts";
 import { buildVerificationFrontend } from "./frontend.ts";
 import { verifyChatProviders } from "./surfaces/chat-providers.ts";
 import { verifyComposer } from "./surfaces/composer.ts";
@@ -187,8 +188,8 @@ async function _runSurface(selected: string, browser: BrowserCommand, baseUrl: s
     const started = performance.now();
     await browser("set", "media", "light", "no-preference");
     const renderSurface = selected === "markdown-performance" ? "markdown" : selected;
-    await browser(
-        "open",
+    await openSurface(
+        browser,
         `${baseUrl}?surface=${
             selected.startsWith("conversation") || selected === "providers" || selected === "composer"
                 ? "launcher"
@@ -202,7 +203,7 @@ async function _runSurface(selected: string, browser: BrowserCommand, baseUrl: s
         await browser("wait", "--fn", "window.syntaxReady === true");
         await browser("eval", "window.prepareSyntaxInteraction().then(() => true)");
     }
-    for (const theme of ["light", "dark"])
+    for (const theme of ["light", "dark"] as const)
     {
         await browser("set", "media", theme);
         await browser("snapshot", "-i");
@@ -214,10 +215,7 @@ async function _runSurface(selected: string, browser: BrowserCommand, baseUrl: s
         throw new Error(`Unknown verification surface: ${selected}`);
     }
     await verify(browser, output);
-    await browser(
-        "eval",
-        "(() => { if (window.verificationErrors?.length) throw new Error(window.verificationErrors.join('\\n')); return true; })()"
-    );
+    await verifyNoVerificationErrors(browser, "\n");
     await browser("errors");
     await browser(
         "eval",
@@ -227,7 +225,7 @@ async function _runSurface(selected: string, browser: BrowserCommand, baseUrl: s
     {
         for (const state of ["empty", "loading", "failure"])
         {
-            await browser("open", `${baseUrl}?surface=${selected}&state=${state}`);
+            await openSurface(browser, `${baseUrl}?surface=${selected}&state=${state}`);
             if (state === "failure")
             {
                 await browser("wait", "[role=alert]");
@@ -249,10 +247,7 @@ async function _runSurface(selected: string, browser: BrowserCommand, baseUrl: s
                 await browser("wait", "--text", "No results");
             }
             await browser("screenshot", join(output, `${selected}-${state}.png`));
-            await browser(
-                "eval",
-                "(() => { if (window.verificationErrors.length) throw new Error(window.verificationErrors.join('; ')); return true; })()"
-            );
+            await verifyNoVerificationErrors(browser, "; ");
         }
     }
     console.log(`[ui] ${selected} passed in ${((performance.now() - started) / 1000).toFixed(1)}s`);
@@ -260,22 +255,7 @@ async function _runSurface(selected: string, browser: BrowserCommand, baseUrl: s
 
 async function _verify(requestedSurfaces: string[], dist: string): Promise<void>
 {
-    let cancelled = false;
-    const interrupt = () =>
-    {
-        cancelled = true;
-    };
-    const control = createInterface({ input: process.stdin });
-    control.on("line", value =>
-    {
-        if (value === "shutdown")
-        {
-            interrupt();
-        }
-    });
-    control.on("close", interrupt);
-    process.on("SIGINT", interrupt);
-    process.on("SIGTERM", interrupt);
+    const shutdown = createCooperativeShutdown("UI verification cancelled");
     const session = `nanika-ui-${process.pid}-${Date.now()}`;
     const output = join(root, "target/verification/ui", session);
     await mkdir(output, { recursive: true });
@@ -320,7 +300,7 @@ async function _verify(requestedSurfaces: string[], dist: string): Promise<void>
     // The session owns the daemon across CLI invocations, not each individual command.
     const browser = async (...args: string[]): Promise<void> =>
     {
-        if (cancelled)
+        if (shutdown.signal.aborted)
         {
             throw new Error("UI verification cancelled");
         }
@@ -384,10 +364,7 @@ async function _verify(requestedSurfaces: string[], dist: string): Promise<void>
         finally
         {
             await server.stop(true);
-            process.removeListener("SIGINT", interrupt);
-            process.removeListener("SIGTERM", interrupt);
-            control.removeAllListeners();
-            control.close();
+            shutdown.dispose();
         }
     }
     if (failures.length)

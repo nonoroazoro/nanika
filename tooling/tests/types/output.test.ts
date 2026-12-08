@@ -72,6 +72,34 @@ test.runIf(process.platform === "darwin")("generated directory symlinks cannot o
     }
 });
 
+test("onCommitted exception does not restore backup over already-committed destination", async () =>
+{
+    const root = await _fixture();
+    const source = join(root, "fresh");
+    const destination = join(root, "generated");
+    try
+    {
+        await Bun.write(join(destination, "Action.ts"), "export type Action = 'old';\n");
+        await Bun.write(join(source, "Action.ts"), "export type Action = 'new';\n");
+
+        await expect(
+            publishTypes(source, destination, true, {
+                onCommitted: () =>
+                {
+                    throw new Error("post-commit listener failure");
+                }
+            })
+        ).rejects.toThrow("post-commit listener failure");
+
+        expect(await Bun.file(join(destination, "Action.ts")).text()).toBe("export type Action = 'new';\n");
+        expect(await Bun.file(join(`${source}-previous`, "Action.ts")).text()).toBe("export type Action = 'old';\n");
+    }
+    finally
+    {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
 async function _fixture(): Promise<string>
 {
     const target = resolve(import.meta.dirname, "../../../target/test-work");

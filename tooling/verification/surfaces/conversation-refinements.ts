@@ -38,17 +38,18 @@ export async function verifyConversationRefinements(browser: BrowserCommand, out
                 throw new Error('Transcript must end above the composer bottom corners');
             if (clearance + radius < footer.height)
                 throw new Error('Last message has insufficient composer clearance');
-            const selectors = ['.messages', '.composer-row'];
-            const boxes = selectors.map(selector => document.querySelector(selector).getBoundingClientRect());
-            for (const box of boxes.slice(1)) {
-                if (Math.abs(box.left - boxes[0].left) > 1 || Math.abs(box.right - boxes[0].right) > 1)
-                    throw new Error('Conversation outer edges are misaligned: ' + JSON.stringify(boxes));
-            }
+            const messages = document.querySelector('.messages').getBoundingClientRect();
+            const composerBox = document.querySelector('.composer-row').getBoundingClientRect();
+            if (
+                Math.abs((messages.left - composerBox.left) - 6) > 1
+                || Math.abs((composerBox.right - messages.right) - 6) > 1
+            )
+                throw new Error('Conversation outer edges are misaligned: ' + JSON.stringify([messages, composerBox]));
             const message = document.querySelector('article[data-role="assistant"]');
-            if (message && Math.abs(message.getBoundingClientRect().left - boxes[0].left) > 1)
+            if (message && Math.abs(message.getBoundingClientRect().left - messages.left) > 1)
                 throw new Error('Assistant text is inset from the shared edge');
             const input = document.querySelector('[data-composer]').getBoundingClientRect();
-            if (input.left <= boxes[1].left || input.right >= boxes[1].right)
+            if (input.left <= composerBox.left || input.right >= composerBox.right)
                 throw new Error('Composer lost its inner padding');
             return true;
         })()`
@@ -102,9 +103,22 @@ export async function verifyConversationRefinements(browser: BrowserCommand, out
     await browser(
         "eval",
         `(() => {
-        const triggerLabel = document.querySelector('.select-trigger .selected-label').getBoundingClientRect();
+        const trigger = document.querySelector('.select-trigger');
+        const triggerStyle = getComputedStyle(trigger);
+        const paddingLeft = Number.parseFloat(triggerStyle.paddingLeft);
+        const paddingRight = Number.parseFloat(triggerStyle.paddingRight);
+        if (Math.abs(paddingLeft - paddingRight) > 0.5 || paddingLeft < 6) {
+            throw new Error('Model selector trigger padding is asymmetric: ' + paddingLeft + ' / ' + paddingRight);
+        }
+        const triggerLabel = trigger.querySelector('.selected-label').getBoundingClientRect();
         const optionLabel = document.querySelector('.select-options .popup-item > span').getBoundingClientRect();
         if (Math.abs(triggerLabel.left - optionLabel.left) > 1) throw new Error('Model menu text does not align with the selected model');
+        const heading = document.querySelector('.select-group-heading');
+        const headingStyle = getComputedStyle(heading);
+        const headingStart = heading.getBoundingClientRect().left + Number.parseFloat(headingStyle.paddingLeft);
+        if (Math.abs(headingStart - optionLabel.left) > 1) {
+            throw new Error('Model group heading does not align with option labels');
+        }
         const groups = [...document.querySelectorAll('.select-group')];
         const labels = groups.map(group => group.querySelector('.select-group-heading')?.textContent.trim());
         if (JSON.stringify(labels) !== JSON.stringify(['GPT-6', 'GPT-5'])) throw new Error('Model version groups are incorrect');

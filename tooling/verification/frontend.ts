@@ -30,14 +30,6 @@ export async function buildVerificationFrontend(root: string, output: string, di
                     {
                         find: "decode-named-character-reference",
                         replacement: createRequire(import.meta.url).resolve("decode-named-character-reference")
-                    },
-                    {
-                        find: /^.*\/tauriBridge$/,
-                        replacement: join(root, "apps/desktop/frontend/verification/fixtures/tauriBridge.ts")
-                    },
-                    {
-                        find: /^.*\/settingsBridge$/,
-                        replacement: join(root, "apps/desktop/frontend/verification/fixtures/settingsBridge.ts")
                     }
                 ]
             },
