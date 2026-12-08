@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { Element } from "hast";
-import { compactTableColumns, isTableCell, tableCellSpan } from "../../markdown/table-columns";
+import type { TableColumnLayout } from "../../markdown/TableColumnLayout";
+import { analyzeTableColumns, isTableCell, tableCellSpan } from "../../markdown/table-columns";
 import MarkdownNodes from "./MarkdownNodes.svelte";
 
 const { node, viewport, streaming, scope, source = () => "" }: {
@@ -11,13 +12,15 @@ const { node, viewport, streaming, scope, source = () => "" }: {
     scope: string;
 } = $props();
 
-const compact = $derived(compactTableColumns(node));
+const columns = $derived(analyzeTableColumns(node));
+const weighted = $derived(columns.some(column => column.weightPercent !== undefined));
 
 function _sections(table: Element): Element[]
 {
     return table.children.filter((child): child is Element =>
         child.type === "element"
-        && (child.tagName === "thead" || child.tagName === "tbody" || child.tagName === "tfoot" || child.tagName === "tr")
+        && (child.tagName === "thead" || child.tagName === "tbody" || child.tagName === "tfoot"
+            || child.tagName === "tr")
     );
 }
 
@@ -26,9 +29,9 @@ function _rows(section: Element): Element[]
     return section.children.filter((child): child is Element => child.type === "element" && child.tagName === "tr");
 }
 
-function _cells(row: Element): Array<{ cell: Element; span: number; compact: boolean; }>
+function _cells(row: Element): Array<{ cell: Element; span: number; layout: TableColumnLayout | undefined; }>
 {
-    const result: Array<{ cell: Element; span: number; compact: boolean; }> = [];
+    const result: Array<{ cell: Element; span: number; layout: TableColumnLayout | undefined; }> = [];
     let column = 0;
     for (const child of row.children)
     {
@@ -40,7 +43,7 @@ function _cells(row: Element): Array<{ cell: Element; span: number; compact: boo
         result.push({
             cell: child,
             span,
-            compact: span === 1 && Boolean(compact[column])
+            layout: span === 1 ? columns[column] : undefined
         });
         column += span;
     }
@@ -49,16 +52,26 @@ function _cells(row: Element): Array<{ cell: Element; span: number; compact: boo
 </script>
 
 {#snippet renderRow(row: Element)}
-    <tr>{#each _cells(row) as { cell, span, compact: isCompact }, cellIndex (cellIndex)}<svelte:element
+    <tr>
+        {#each _cells(row) as { cell, span, layout }, cellIndex (cellIndex)}<svelte:element
                 this={cell.tagName}
                 {...(span > 1 ? { colspan: span } : {})}
-                data-compact={isCompact ? "" : undefined}
+                data-compact={layout?.compact ? "" : undefined}
+                style:min-width={layout?.minWidthEm !== undefined ? `${layout.minWidthEm}em` : undefined}
                 style:text-align={String(cell.properties.align ?? "start")}
-            ><MarkdownNodes nodes={cell.children} {source} {viewport} {streaming} {scope} /></svelte:element>{/each}</tr>
+            ><MarkdownNodes nodes={cell.children} {source} {viewport} {streaming} {scope} /></svelte:element>{/each}
+    </tr>
 {/snippet}
 
 <div class="table-scroll">
-    <table>
+    <table data-weighted={weighted ? "" : undefined}>
+        {#if weighted}
+            <colgroup>
+                {#each columns as column, columnIndex (columnIndex)}
+                    <col style:width={column.weightPercent !== undefined ? `${column.weightPercent}%` : undefined} />
+                {/each}
+            </colgroup>
+        {/if}
         {#each _sections(node) as section, sectionIndex (sectionIndex)}
             {#if section.tagName === "tr"}
                 {@render renderRow(section)}

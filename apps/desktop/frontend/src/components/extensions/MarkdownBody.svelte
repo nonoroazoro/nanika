@@ -189,6 +189,7 @@ async function _catchUp(current: TextDocumentModel): Promise<void>
 .markdown-body :global(.table-scroll) { max-width: 100%; overflow-x: auto; margin-block: .9em; }
 /* Preserve word widths in intrinsic column sizing; wide tables scroll in their wrapper. */
 .markdown-body :global(table) { border-collapse: collapse; min-width: 50%; overflow-wrap: normal; word-break: normal; font-size: .94em; }
+.markdown-body :global(table[data-weighted]) { width: 100%; }
 .markdown-body :global(th), .markdown-body :global(td) { padding: .45em .8em; border-bottom: 1px solid var(--border-subtle); text-align: start; }
 .markdown-body :global(td) { vertical-align: top; }
 .markdown-body :global(th[data-compact]), .markdown-body :global(td[data-compact]) { white-space: nowrap; }

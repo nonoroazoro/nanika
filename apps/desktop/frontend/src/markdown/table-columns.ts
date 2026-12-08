@@ -2,17 +2,22 @@ import type { Element, ElementContent } from "hast";
 
 import { markdownPlainText } from "./plain-text";
 
+import type { TableColumnLayout } from "./TableColumnLayout";
+
 // Columns whose widest cell fits within ~14 narrow characters (or 7 CJK glyphs)
 // are short labels/indices/statuses that should stay on one line instead of
 // letting CSS table auto-layout squeeze them beneath adjacent prose columns.
 const COMPACT_COLUMN_UNITS = 14;
+const MAX_WEIGHT_UNITS = 160;
+const MIN_WRAPPING_WIDTH_EM = 8.5;
+const MAX_MIN_WIDTH_EM = 12;
 
 /**
- * Identify columns whose content is short enough to keep on a single line
- * without forcing adjacent prose columns to steal their natural width.
+ * Compute per-column wrapping, minimum width, and sublinear proportional weights
+ * so short CJK prose columns are not crushed beside much longer prose columns.
  * @param table Parsed HAST table element
  */
-export function compactTableColumns(table: Element): boolean[]
+export function analyzeTableColumns(table: Element): TableColumnLayout[]
 {
     const widths: number[] = [];
     for (const row of _tableRows(table))
@@ -39,9 +44,63 @@ export function compactTableColumns(table: Element): boolean[]
     }
     if (widths.length <= 1)
     {
-        return widths.map(() => false);
+        return widths.map(() => ({ compact: false }));
     }
-    return widths.map(width => width > 0 && width <= COMPACT_COLUMN_UNITS);
+
+    const compactFlags = widths.map(width => width > 0 && width <= COMPACT_COLUMN_UNITS);
+    const compactCount = compactFlags.filter(Boolean).length;
+    const nonCompactCount = widths.length - compactCount;
+
+    let reservedCompact = 0;
+    for (let index = 0; index < widths.length; index++)
+    {
+        if (compactFlags[index])
+        {
+            reservedCompact += Math.min(18, Math.max(6, Math.round((widths[index] ?? 0) * 1.1)));
+        }
+    }
+    const targetShare = compactCount === 0 ? 100 : Math.max(50, 100 - reservedCompact);
+
+    const scores = widths.map((width, index) =>
+    {
+        if (compactFlags[index])
+        {
+            return 0;
+        }
+        const bounded = Number.isFinite(width)
+            ? Math.min(Math.max(width, COMPACT_COLUMN_UNITS + 1), MAX_WEIGHT_UNITS)
+            : MAX_WEIGHT_UNITS;
+        return Math.sqrt(bounded);
+    });
+    const totalScore = scores.reduce((sum, score) => sum + score, 0);
+
+    return widths.map((width, index) =>
+    {
+        if (compactFlags[index])
+        {
+            return { compact: true };
+        }
+        const minWidthEm = _wrappingMinWidthEm(width);
+        const score = scores[index] ?? 0;
+        const weightPercent = nonCompactCount >= 2 && totalScore > 0
+            ? Math.round((score / totalScore) * targetShare * 10) / 10
+            : undefined;
+        return {
+            compact: false,
+            ...(minWidthEm !== undefined ? { minWidthEm } : {}),
+            ...(weightPercent !== undefined ? { weightPercent } : {})
+        };
+    });
+}
+
+/**
+ * Identify columns whose content is short enough to keep on a single line
+ * without forcing adjacent prose columns to steal their natural width.
+ * @param table Parsed HAST table element
+ */
+export function compactTableColumns(table: Element): boolean[]
+{
+    return analyzeTableColumns(table).map(column => column.compact);
 }
 
 /**
@@ -144,4 +203,18 @@ function _isWideCodePoint(code: number): boolean
         || (code >= 0xFFE0 && code <= 0xFFE6)
         || (code >= 0x1F300 && code <= 0x1FAFF)
         || (code >= 0x20000 && code <= 0x3FFFD);
+}
+
+function _wrappingMinWidthEm(width: number): number | undefined
+{
+    if (width === 0)
+    {
+        return undefined;
+    }
+    if (!Number.isFinite(width))
+    {
+        return MAX_MIN_WIDTH_EM;
+    }
+    return Math.round(Math.min(MAX_MIN_WIDTH_EM, Math.max(MIN_WRAPPING_WIDTH_EM, ((width * 0.5) + 1.6) * 0.7)) * 10)
+        / 10;
 }

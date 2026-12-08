@@ -138,6 +138,30 @@ export async function verifyMarkdown(browser: BrowserCommand, output: string): P
         await browser("screenshot", join(output, `markdown-table-${width}.png`));
     }
 
+    await browser(
+        "eval",
+        `window.setMarkdown(${
+            JSON.stringify(
+                "| 优先级 | 接下来做什么 | 为什么适合你 |\n|---|---|---|\n| **1. 主刷穿越，做备用六连胸** | 留能穿、能配色的六连，进腐败之地赌 +2 插槽中持续时间宝石等级。保留身上这件，候选胸先在 PoB 里换上检查防御。 | 你的胸甲同时插了 21 级腐化潮和 21 级收割·屠戮，两颗都吃这条 +2。但旧胸还给了 +2% 最大火抗、三抗、7% 攻击格挡，一件底子太差的 +2 胸可能只适合打王换装。 |\n| **2. 副手练赋予，目标 4 级** | 胸里现在是 3 级，副手已有一颗 1 级。把副手那颗练到 3 级再瓦，有多余副本就替换副手重复练的雷霆之捷。 | 这是最干净的伤害升级：同一孔位让两个主技能各升一级，不动抗性、保留或格挡。你主技能本身已经是 21 级，胸甲和赋予才是下一档宝石等级的来源。 |"
+            )
+        }); true`
+    );
+    await browser("wait", "--text", "为什么适合你");
+    await browser("set", "viewport", "720", "640");
+    await browser(
+        "eval",
+        `(() => {
+        const scroll = document.querySelector('.table-scroll');
+        const table = scroll.querySelector('table');
+        const firstCell = table.querySelector('tbody tr td:first-child').getBoundingClientRect();
+        if (firstCell.width < 120) throw new Error('CJK priority column was crushed: ' + firstCell.width);
+        if (table.scrollWidth > scroll.clientWidth + 1) throw new Error('Weighted 3-column table overflowed wrapper at 720px: ' + table.scrollWidth + ' > ' + scroll.clientWidth);
+        if (document.documentElement.scrollWidth > innerWidth) throw new Error('CJK table overflows page');
+        return true;
+    })()`
+    );
+    await browser("screenshot", join(output, "markdown-cjk-table-720.png"));
+
     await browser("eval", "window.testMarkdownFailure(true); true");
     await browser("wait", "--text", "FAILED_RAW_TEXT");
     await browser(
