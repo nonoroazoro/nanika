@@ -6,6 +6,5 @@ pub(crate) enum ClipboardServiceCommand {
     Write {
         prepared: crate::PreparedClipboardWrite,
         response: SyncSender<Result<HostServiceResponse, String>>
-    },
-    Shutdown
+    }
 }

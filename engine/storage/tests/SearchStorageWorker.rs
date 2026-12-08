@@ -326,3 +326,47 @@ fn commit_receipt_precedes_projection_backpressure_and_shutdown_drains_accepted_
     drop(reader);
     cleanup(&database);
 }
+
+#[test]
+fn full_storage_queue_returns_full_without_blocking_or_losing_admitted_writes() {
+    let database = std::env::temp_dir().join(format!(
+        "nanika-storage-full-queue-{}.db",
+        std::process::id()
+    ));
+    cleanup(&database);
+    let (worker, _) = SearchStorageWorker::spawn(&database).unwrap();
+    // Hold an exclusive SQLite lock from outside so the worker blocks on its first write.
+    let blocker = rusqlite::Connection::open(&database).unwrap();
+    blocker.execute_batch("BEGIN EXCLUSIVE").unwrap();
+
+    let first = worker
+        .record_history("first", "First", 1)
+        .expect("first write should enqueue");
+    // Give the worker a moment to pick up `first` and block on SQLite lock, then fill capacity (64).
+    std::thread::sleep(Duration::from_millis(20));
+    let mut accepted = 0_usize;
+    let mut hit_full = false;
+    for index in 0..80 {
+        match worker.record_history(format!("k{index}"), format!("Q{index}"), 2 + index as u64) {
+            Ok(_) => accepted += 1,
+            Err(StorageQueueError::Full) => {
+                hit_full = true;
+                break;
+            }
+            Err(other) => panic!("unexpected storage queue error: {other}")
+        }
+    }
+    assert!(
+        hit_full,
+        "queue must fail fast with StorageQueueError::Full"
+    );
+    assert!(accepted > 0);
+    blocker.execute_batch("ROLLBACK").unwrap();
+    drop(blocker);
+    first.wait().unwrap();
+    worker.shutdown();
+    let reader = HostDatabase::open(&database).unwrap();
+    assert_eq!(reader.load_input_history().unwrap().len(), 1 + accepted);
+    drop(reader);
+    cleanup(&database);
+}

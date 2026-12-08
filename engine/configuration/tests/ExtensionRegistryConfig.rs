@@ -67,32 +67,37 @@ fn temporary_root(name: &str) -> std::path::PathBuf {
 }
 
 #[test]
-fn invalid_enablement_does_not_discard_valid_options_or_block_settings_saves() {
+fn invalid_enablement_allows_explicit_save_while_syntax_errors_preserve_the_file() {
     let root = temporary_root("invalid-options");
     let store = ConfigStore::open(root.join("machine")).unwrap();
-    for text in [
-        r#"{"formatVersion":1,"extensions":{"com.example.valid":false,"com.example.invalid":"wrong"}}"#,
-        "{ malformed"
-    ] {
-        std::fs::write(store.extensions_file(), text).unwrap();
-        let mut transaction = ExtensionRegistryTransaction::begin(&store).unwrap();
-        assert_eq!(
-            transaction.is_enabled("com.example.valid"),
-            text == "{ malformed"
-        );
-        assert!(transaction.is_enabled("com.example.invalid"));
-        assert_eq!(
-            std::fs::read_to_string(store.extensions_file()).unwrap(),
-            text
-        );
-        transaction.set_enabled("com.example.invalid", false);
-        transaction.save().unwrap();
-        assert!(
-            !ExtensionRegistryConfig::load(&store)
-                .unwrap()
-                .is_enabled("com.example.invalid")
-        );
-        drop(transaction);
-    }
+    let invalid_values = r#"{"formatVersion":1,"extensions":{"com.example.valid":false,"com.example.invalid":"wrong"}}"#;
+    std::fs::write(store.extensions_file(), invalid_values).unwrap();
+    let mut transaction = ExtensionRegistryTransaction::begin(&store).unwrap();
+    assert!(!transaction.is_enabled("com.example.valid"));
+    assert!(transaction.is_enabled("com.example.invalid"));
+    assert_eq!(
+        std::fs::read_to_string(store.extensions_file()).unwrap(),
+        invalid_values
+    );
+    transaction.set_enabled("com.example.invalid", false);
+    transaction.save().unwrap();
+    assert!(
+        !ExtensionRegistryConfig::load(&store)
+            .unwrap()
+            .is_enabled("com.example.invalid")
+    );
+    drop(transaction);
+
+    let malformed = "{ malformed";
+    std::fs::write(store.extensions_file(), malformed).unwrap();
+    let mut transaction = ExtensionRegistryTransaction::begin(&store).unwrap();
+    assert!(transaction.is_enabled("com.example.valid"));
+    transaction.set_enabled("com.example.valid", false);
+    assert!(transaction.save().is_err());
+    assert_eq!(
+        std::fs::read_to_string(store.extensions_file()).unwrap(),
+        malformed
+    );
+    drop(transaction);
     std::fs::remove_dir_all(root).unwrap();
 }

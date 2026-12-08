@@ -21,6 +21,7 @@ members = [
     "engine/localization",
     "engine/extension-management",
     "engine/extension-protocol",
+    "engine/extension-sdk",
     "engine/platform",
     "engine/runtime",
     "engine/search",

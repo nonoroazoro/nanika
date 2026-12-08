@@ -19,9 +19,6 @@ impl FileIconCache {
     }
 
     pub fn get(&mut self, path: &Path) -> std::io::Result<IconReference> {
-        if let Some(reference) = self.cached(path)? {
-            return Ok(reference);
-        }
         let reference = self.reference(path)?;
         if variants_exist(&self.root, &reference) {
             return Ok(reference);
@@ -30,7 +27,7 @@ impl FileIconCache {
         let large = crate::normalize_icon_rgba(&pixels, 512, 512, 512)
             .ok_or_else(|| std::io::Error::other("system file icon is empty"))?;
         let png = encode_png(&large, 512)?;
-        let small = crate::file_icon::cached_list_pixels(path, &pixels)?;
+        let small = crate::file_icon::cached_list_pixels(path)?;
         let small_png = encode_png(&small, 128)?;
         let directory = self.root.join(reference.key());
         fs::create_dir_all(&directory)?;

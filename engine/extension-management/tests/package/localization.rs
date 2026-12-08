@@ -364,11 +364,11 @@ fn configuration_messages_are_admitted_with_bilingual_search_data_and_original_v
         "section = 外观\ntoggle = { $missing }\ndescription = Description".to_owned(),
         format!(
             "section = 外观\ntoggle = {}\ndescription = Description",
-            "界".repeat(43)
+            "界".repeat(129)
         ),
         format!(
             "section = 外观\ntoggle = Color\ndescription = {}",
-            "界".repeat(171)
+            "界".repeat(513)
         ),
         format!(
             "section = 外观\ntoggle = {{ $platform ->\n [macos] Color\n *[windows] {}\n}}\ndescription = Description",

@@ -120,7 +120,7 @@ fn windows_application_is_explicitly_unsupported() {
             path: "C:\\Example.lnk".to_owned()
         })
         .unwrap_err();
-    assert!(error.contains("unsupported"));
+    assert!(error.to_string().contains("unsupported"));
 }
 
 #[test]
@@ -238,7 +238,7 @@ fn registered_activation_reports_native_rejection_without_an_error_dialog() {
         )
         .unwrap_err();
     assert!(
-        !error.contains("invalid packaged application"),
+        !error.to_string().contains("invalid packaged application"),
         "the native activation manager must reject this well-formed, unregistered identity: {error}"
     );
 }

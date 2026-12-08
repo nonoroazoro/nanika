@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::mpsc;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering}
@@ -36,6 +37,7 @@ fn queue_is_bounded_and_shutdown_drains_admitted_work_even_after_disconnect() {
         service
             .submit(SystemAction::Lock)
             .unwrap_err()
+            .to_string()
             .contains("not accepted")
     );
     release.send(()).unwrap();

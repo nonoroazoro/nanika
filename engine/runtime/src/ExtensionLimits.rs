@@ -8,7 +8,7 @@ pub struct ExtensionLimits {
 impl Default for ExtensionLimits {
     fn default() -> Self {
         Self {
-            frame_queue_capacity: 1,
+            frame_queue_capacity: 64,
             stderr_tail_bytes: 64 * 1024
         }
     }

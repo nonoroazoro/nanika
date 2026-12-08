@@ -10,6 +10,8 @@ pub enum SupportedLocale {
 }
 
 impl SupportedLocale {
+    pub const ALL: [Self; 2] = [Self::English, Self::SimplifiedChinese];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::English => "en",

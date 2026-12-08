@@ -39,7 +39,9 @@ fn host_preferences_work_without_any_extension_and_survive_reopen() {
 #[test]
 fn host_saves_preserve_comments_and_do_not_touch_extension_configuration() {
     let (root, store) = store("isolation");
-    let extension = store.extension_configuration_file("test.extension");
+    let extension = store
+        .extension_configuration_file("test.extension")
+        .unwrap();
     store
         .save(
             &extension,
@@ -87,37 +89,39 @@ fn invalid_preferences_cannot_replace_a_saved_file() {
 }
 
 #[test]
-fn invalid_options_use_defaults_and_only_an_explicit_save_repairs_the_file() {
+fn invalid_options_use_defaults_while_syntax_errors_block_overwrite() {
     let (root, store) = store("defaults");
-    for text in [
-        r#"{"formatVersion":1,"launcherShortcut":"\n","theme":"dark","hideOnBlur":"wrong","language":"es"}"#,
-        "{ malformed"
-    ] {
-        std::fs::write(store.config_file(), text).unwrap();
-        let mut preferences = LauncherPreferences::load(&store, "Ctrl+Space").unwrap();
-        assert_eq!(preferences.launcher_shortcut, "Ctrl+Space");
-        assert!(preferences.hide_on_blur);
-        assert_eq!(
-            preferences.language,
-            nanika_localization::LanguagePreference::System
-        );
-        assert_eq!(
-            preferences.theme,
-            if text == "{ malformed" {
-                ThemePreference::System
-            } else {
-                ThemePreference::Dark
-            }
-        );
-        assert_eq!(std::fs::read_to_string(store.config_file()).unwrap(), text);
-        preferences.hide_on_blur = false;
-        preferences.save(&store).unwrap();
-        let saved = store
-            .load::<LauncherPreferences>(store.config_file())
-            .unwrap();
-        assert!(!saved.hide_on_blur);
-        assert_eq!(saved.launcher_shortcut, "Ctrl+Space");
-    }
+    let invalid_values = r#"{"formatVersion":1,"launcherShortcut":"\n","theme":"dark","hideOnBlur":"wrong","language":"es"}"#;
+    std::fs::write(store.config_file(), invalid_values).unwrap();
+    let mut preferences = LauncherPreferences::load(&store, "Ctrl+Space").unwrap();
+    assert_eq!(preferences.launcher_shortcut, "Ctrl+Space");
+    assert!(preferences.hide_on_blur);
+    assert_eq!(
+        preferences.language,
+        nanika_localization::LanguagePreference::System
+    );
+    assert_eq!(preferences.theme, ThemePreference::Dark);
+    assert_eq!(
+        std::fs::read_to_string(store.config_file()).unwrap(),
+        invalid_values
+    );
+    preferences.hide_on_blur = false;
+    preferences.save(&store).unwrap();
+    let saved = store
+        .load::<LauncherPreferences>(store.config_file())
+        .unwrap();
+    assert!(!saved.hide_on_blur);
+    assert_eq!(saved.launcher_shortcut, "Ctrl+Space");
+
+    let malformed = "{ malformed";
+    std::fs::write(store.config_file(), malformed).unwrap();
+    let preferences = LauncherPreferences::load(&store, "Ctrl+Space").unwrap();
+    assert_eq!(preferences.theme, ThemePreference::System);
+    assert!(preferences.save(&store).is_err());
+    assert_eq!(
+        std::fs::read_to_string(store.config_file()).unwrap(),
+        malformed
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 

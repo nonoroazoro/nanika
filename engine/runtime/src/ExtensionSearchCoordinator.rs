@@ -282,7 +282,8 @@ impl ExtensionSearchCoordinator {
         instance_id: u64,
         generation: u64,
         view_id: String,
-        read: nanika_protocol::SourceRead
+        read: nanika_protocol::SourceRead,
+        wake: Option<Arc<dyn Fn() + Send + Sync>>
     ) -> Result<Receiver<Result<nanika_protocol::SourceChunk, crate::OperationError>>, OperationError>
     {
         let worker = self
@@ -299,7 +300,7 @@ impl ExtensionSearchCoordinator {
             generation,
             view_id,
             read,
-            completion
+            completion: crate::TextReadSender::new(completion, wake)
         })?;
         Ok(receiver)
     }

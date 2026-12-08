@@ -66,7 +66,7 @@ impl ResourceSet {
         if !sources.contains_key(&default_locale) {
             return Err("Default locale has no declared resources.".into());
         }
-        if require_complete && sources.len() != 2 {
+        if require_complete && sources.len() != SupportedLocale::ALL.len() {
             return Err(
                 "Host and built-in packages require English and Simplified Chinese resources."
                     .into()

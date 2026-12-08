@@ -2,7 +2,6 @@
 
 #![forbid(unsafe_code)]
 
-mod extension_id;
 #[path = "ExtensionKind.rs"]
 mod extension_kind;
 #[path = "HostDatabase.rs"]
@@ -29,9 +28,9 @@ mod stored_usage;
 #[path = "../tests/support/time.rs"]
 mod time;
 
-pub use extension_id::*;
 pub use extension_kind::*;
 pub use host_database::*;
+pub use nanika_foundation::is_valid_extension_id;
 pub use nanika_paths::*;
 pub(crate) use search_storage_command::*;
 pub use search_storage_failure::*;

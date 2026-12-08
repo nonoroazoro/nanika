@@ -9,6 +9,5 @@ pub(crate) enum StartupCommand {
     SetEnabled {
         enabled: bool,
         response: SyncSender<Result<StartupStatus, PlatformError>>
-    },
-    Shutdown
+    }
 }

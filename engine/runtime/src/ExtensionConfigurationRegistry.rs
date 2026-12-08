@@ -10,9 +10,78 @@ use nanika_protocol::ExtensionConfiguration;
 use serde_json::Value;
 
 use crate::{
-    ConfigurationOperation, ConfigurationSaveOutcome, OperationError, OperationErrorCode as Code,
+    ConfigurationApplication, ConfigurationSaveError, ConfigurationSaveOutcome,
+    ExtensionOperationReservation, OperationError, OperationErrorCode as Code,
     RuntimeExtensionConfiguration
 };
+
+/// Owns the reservation across persistence, application, and final reconciliation.
+pub(crate) struct ConfigurationOperation {
+    pub(crate) _reservation: ExtensionOperationReservation,
+    pub(crate) registry: Arc<ExtensionConfigurationRegistry>,
+    pub(crate) extension_id: String,
+    pub(crate) key: String,
+    pub(crate) value: Value,
+    pub(crate) persistence: ConfigurationPersistence,
+    pub(crate) configuration: ExtensionConfiguration
+}
+
+impl ConfigurationOperation {
+    pub(crate) fn run(
+        self,
+        apply: impl FnOnce(
+            ExtensionConfiguration,
+            bool
+        ) -> Result<ConfigurationApplication, OperationError>
+    ) -> ConfigurationSaveOutcome {
+        let error = self._run(apply).err();
+        self.registry.outcome(&self.extension_id, error)
+    }
+
+    fn _run(
+        &self,
+        apply: impl FnOnce(
+            ExtensionConfiguration,
+            bool
+        ) -> Result<ConfigurationApplication, OperationError>
+    ) -> Result<(), ConfigurationSaveError> {
+        let apply_first = self.persistence == ConfigurationPersistence::AfterApply;
+        if !apply_first {
+            self.registry
+                .persist(&self.extension_id, &self.key, self.value.clone())
+                .map_err(|detail| ConfigurationSaveError::SaveFailed { detail })?;
+        }
+        let applied = apply(self.configuration.clone(), apply_first);
+        match applied {
+            Ok(ConfigurationApplication::Applied) => {
+                self.registry
+                    .set_effective(&self.extension_id, Some(self.configuration.clone()));
+                if apply_first {
+                    // Persistence failure cannot roll back the confirmed effective state.
+                    self.registry
+                        .persist(&self.extension_id, &self.key, self.value.clone())
+                        .map_err(|detail| ConfigurationSaveError::AppliedButNotSaved { detail })?;
+                }
+                Ok(())
+            }
+            Ok(ConfigurationApplication::Deferred) if !apply_first => Ok(()),
+            Ok(ConfigurationApplication::Deferred) => Err(ConfigurationSaveError::Unavailable),
+            Err(cause) => {
+                // A rejected request or disconnected process cannot prove its actual state.
+                self.registry.set_effective(&self.extension_id, None);
+                if apply_first {
+                    Err(ConfigurationSaveError::UnconfirmedNotSaved {
+                        cause: Box::new(cause)
+                    })
+                } else {
+                    Err(ConfigurationSaveError::SavedButNotApplied {
+                        cause: Box::new(cause)
+                    })
+                }
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 struct RegisteredConfiguration {
@@ -111,7 +180,10 @@ impl ExtensionConfigurationRegistry {
         // The caller owns the per-extension reservation through persistence and publication.
         effective.insert(key.to_owned(), value);
         contribution.validate_values(&effective)?;
-        let path = self.store.extension_configuration_file(extension_id);
+        let path = self
+            .store
+            .extension_configuration_file(extension_id)
+            .map_err(|error| error.to_string())?;
         let stored = self.store.load::<ExtensionConfigurationFile>(&path).ok();
         if stored.as_ref().is_some_and(|stored| {
             stored.validate_format().is_ok()
@@ -234,6 +306,23 @@ impl ExtensionConfigurationRegistry {
         self._revision.load(Ordering::Acquire)
     }
 
+    pub(crate) fn property_schema(
+        &self,
+        extension_id: &str,
+        key: &str
+    ) -> Option<(u64, nanika_extension_package::ConfigurationSchema)> {
+        let registered = self
+            .registered
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let current = registered.get(extension_id)?;
+        let visible = current
+            .contribution
+            .for_platform(nanika_platform::target_platform());
+        let property = visible.properties.get(key)?;
+        Some((current.revision, property.schema.clone()))
+    }
+
     pub(crate) fn snapshots(&self) -> Vec<RuntimeExtensionConfiguration> {
         let registered = self
             .registered
@@ -272,7 +361,13 @@ impl ExtensionConfigurationRegistry {
         extension_id: &str,
         contribution: &ConfigurationContribution
     ) -> BTreeMap<String, Value> {
-        let path = self.store.extension_configuration_file(extension_id);
+        let path = match self.store.extension_configuration_file(extension_id) {
+            Ok(path) => path,
+            Err(error) => {
+                tracing::warn!(%extension_id, %error, "configuration path is invalid; using defaults");
+                return contribution.defaults();
+            }
+        };
         let mut values = contribution.defaults();
         let options = match self.store.options(&path) {
             Ok(options) => options,

@@ -8,11 +8,11 @@ use nanika_search::SearchHandle;
 
 use crate::{
     DiagnosticCode, ExtensionConfigurationUpdate, ExtensionInterruption, ExtensionInvocation,
-    ExtensionInvocationOutcome, ExtensionNotifier, ExtensionRefresh, ExtensionRuntime,
-    ExtensionRuntimeInvocation, ExtensionSearchQuery, ExtensionSearchState,
-    ExtensionSearchWorkerContext, ExtensionViewRequest, ExtensionViewRequestKind, ExtensionWork,
-    HostDiagnostic, LifecycleFailure, OperationError, OperationErrorCode as Code,
-    RuntimeViewCompletion, SupervisorError
+    ExtensionInvocationOutcome, ExtensionNotifier, ExtensionRefresh, ExtensionSearchQuery,
+    ExtensionSearchState, ExtensionSearchWorkerContext, ExtensionViewRequest,
+    ExtensionViewRequestKind, ExtensionWork, HostDiagnostic, InvocationRequest, LifecycleFailure,
+    OperationError, OperationErrorCode as Code, ProtocolSession, RuntimeViewCompletion,
+    SupervisorError
 };
 
 /// Fixed worker that keeps extension protocol I/O off the UI thread.
@@ -256,7 +256,9 @@ impl ExtensionSearchWorker {
                                     let _ = invocation.response.send(Err(error.error.clone()));
                                 }
                                 ExtensionWork::ViewEvent(request) => { let _ = request.completion.send(Err(error.error.clone())); }
-                                ExtensionWork::TextRead(request) => { let _ = request.completion.send(Err(error.error.clone())); }
+                                ExtensionWork::TextRead(request) => {
+                                    request.completion.send(Err(error.error.clone()));
+                                }
                                 ExtensionWork::Refresh(refresh) => {
                                     let _ = refresh.completion.send(Err(error.error.clone()));
                                     worker_state.0.lock().unwrap_or_else(|error| error.into_inner()).refresh_pending = false;
@@ -376,12 +378,15 @@ impl ExtensionSearchWorker {
                             result.map(|_| true)
                         }
                         ExtensionWork::TextRead(request) => {
+                            let completion = request.completion;
                             runtime.start_text_read(
                                 format!("text-read-{worker_extension_id}-{}", request.request_id),
                                 request.generation,
                                 request.view_id,
                                 request.read,
-                                Box::new(move |result| { let _ = request.completion.send(result.map_err(crate::OperationError::from)); }),
+                                Box::new(move |result| {
+                                    completion.send(result.map_err(crate::OperationError::from));
+                                })
                             );
                             Ok(false)
                         }
@@ -525,7 +530,7 @@ impl ExtensionSearchWorker {
 
     pub(crate) fn refresh(&self, refresh: ExtensionRefresh) -> Result<(), OperationError> {
         let (lock, ready) = &*self.state;
-        let mut state = wait_for_capacity(lock, ready)?;
+        let mut state = _admit_work(lock)?;
         state.refreshes.push_back(refresh);
         ready.notify_one();
         Ok(())
@@ -537,7 +542,7 @@ impl ExtensionSearchWorker {
 
     pub(crate) fn invoke(&self, invocation: ExtensionInvocation) -> Result<(), OperationError> {
         let (lock, ready) = &*self.state;
-        let mut state = wait_for_capacity(lock, ready)?;
+        let mut state = _admit_work(lock)?;
         state.invocations.push_back(invocation);
         ready.notify_one();
         Ok(())
@@ -545,7 +550,7 @@ impl ExtensionSearchWorker {
 
     pub(crate) fn view_event(&self, request: ExtensionViewRequest) -> Result<(), OperationError> {
         let (lock, ready) = &*self.state;
-        let mut state = wait_for_capacity(lock, ready)?;
+        let mut state = _admit_work(lock)?;
         state.view_events.push_back(request);
         ready.notify_one();
         Ok(())
@@ -564,7 +569,7 @@ impl ExtensionSearchWorker {
         ready.notify_one();
         drop(state);
         if let Some(previous) = previous {
-            let _ = previous.completion.send(Err(crate::OperationError::new(
+            previous.completion.send(Err(crate::OperationError::new(
                 crate::OperationErrorCode::Cancelled
             )));
         }
@@ -598,7 +603,7 @@ impl ExtensionSearchWorker {
         >
     ) -> Result<(), OperationError> {
         let (lock, ready) = &*self.state;
-        let mut state = wait_for_capacity(lock, ready)?;
+        let mut state = _admit_work(lock)?;
         state
             .configurations
             .push_back(ExtensionConfigurationUpdate {
@@ -649,11 +654,12 @@ impl ExtensionSearchWorker {
     }
 
     pub(crate) fn join(&self) {
-        let mut thread = self
+        let thread = self
             .thread
             .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        if let Some(thread) = thread.take()
+            .unwrap_or_else(|error| error.into_inner())
+            .take();
+        if let Some(thread) = thread
             && thread.join().is_err()
         {
             tracing::error!(
@@ -678,7 +684,7 @@ impl ExtensionSearchWorker {
             )
         };
         if let Some(read) = text_read {
-            let _ = read.completion.send(Err(crate::OperationError::new(
+            read.completion.send(Err(crate::OperationError::new(
                 crate::OperationErrorCode::ExtensionUnavailable
             )));
         }
@@ -796,7 +802,7 @@ pub(crate) fn next_work(
 }
 
 fn run_view_event(
-    runtime: &mut ExtensionRuntime,
+    runtime: &mut ProtocolSession,
     extension_id: &str,
     request: ExtensionViewRequest,
     state: &Arc<(Mutex<ExtensionSearchState>, Condvar)>
@@ -844,7 +850,7 @@ fn run_view_event(
 }
 
 fn run_configuration_update(
-    runtime: &mut ExtensionRuntime,
+    runtime: &mut ProtocolSession,
     update: ExtensionConfigurationUpdate,
     extension_id: &str,
     state: &Arc<(Mutex<ExtensionSearchState>, Condvar)>,
@@ -889,7 +895,7 @@ fn run_configuration_update(
 }
 
 fn run_refresh(
-    runtime: &mut ExtensionRuntime,
+    runtime: &mut ProtocolSession,
     extension_id: &str,
     refresh: ExtensionRefresh,
     state: &Arc<(Mutex<ExtensionSearchState>, Condvar)>,
@@ -933,7 +939,7 @@ fn run_refresh(
 }
 
 fn run_query(
-    runtime: &mut ExtensionRuntime,
+    runtime: &mut ProtocolSession,
     query: ExtensionSearchQuery,
     search: &nanika_search::SearchContributor,
     state: &Arc<(Mutex<ExtensionSearchState>, Condvar)>,
@@ -1056,7 +1062,7 @@ pub(crate) fn contribution_candidates(
 }
 
 fn run_invocation(
-    runtime: &mut ExtensionRuntime,
+    runtime: &mut ProtocolSession,
     extension_id: &str,
     invocation: &ExtensionInvocation,
     state: &Arc<(Mutex<ExtensionSearchState>, Condvar)>
@@ -1073,7 +1079,7 @@ fn run_invocation(
     }
     runtime.ensure_running()?;
     let result = runtime.invoke_interruptible(
-        ExtensionRuntimeInvocation::new(
+        InvocationRequest::new(
             format!("invoke-{extension_id}-{}", invocation.invocation_id),
             invocation.generation,
             invocation.entry_id.clone(),
@@ -1139,49 +1145,44 @@ fn notify(notifier: &ExtensionNotifier) {
     }
 }
 
-// Bound admission without expiring or dropping accepted work.
-// Release the lock while waiting so cancellation and shutdown can proceed.
+// Bound admission without blocking callers; non-coalescable saturation fails immediately.
 const PENDING_WORK_CAPACITY: usize = 16;
 
-fn wait_for_capacity<'a>(
-    lock: &'a Mutex<ExtensionSearchState>,
-    changed: &Condvar
+fn _admit_work<'a>(
+    lock: &'a Mutex<ExtensionSearchState>
 ) -> Result<MutexGuard<'a, ExtensionSearchState>, OperationError> {
-    let mut state = lock.lock().unwrap_or_else(|error| error.into_inner());
-    loop {
-        if state.lifecycle == crate::RuntimeExtensionState::Failed {
-            return Err(state.lifecycle_error.as_ref().map_or_else(
-                || OperationError::new(Code::ExtensionUnavailable),
-                |failure| failure.error.clone()
-            ));
-        }
-        if state.closed || state.shutdown.load(Ordering::Acquire) {
-            return Err(OperationError::new(Code::ExtensionUnavailable));
-        }
-        if state.invocations.len()
-            + state.view_events.len()
-            + state.configurations.len()
-            + state.refreshes.len()
-            < PENDING_WORK_CAPACITY
-        {
-            return Ok(state);
-        }
-        state = changed
-            .wait(state)
-            .unwrap_or_else(|error| error.into_inner());
+    let state = lock.lock().unwrap_or_else(|error| error.into_inner());
+    if state.lifecycle == crate::RuntimeExtensionState::Failed {
+        return Err(state.lifecycle_error.as_ref().map_or_else(
+            || OperationError::new(Code::ExtensionUnavailable),
+            |failure| failure.error.clone()
+        ));
     }
+    if state.closed || state.shutdown.load(Ordering::Acquire) {
+        return Err(OperationError::new(Code::ExtensionUnavailable));
+    }
+    if state.invocations.len()
+        + state.view_events.len()
+        + state.configurations.len()
+        + state.refreshes.len()
+        >= PENDING_WORK_CAPACITY
+    {
+        return Err(OperationError::with_detail(
+            Code::OperationPending,
+            "Extension request queue is full."
+        ));
+    }
+    Ok(state)
 }
 
 fn activate_runtime<'a, F>(
-    runtime: &'a mut Option<ExtensionRuntime>,
+    runtime: &'a mut Option<ProtocolSession>,
     factory: &mut Option<F>,
     configuration: &nanika_protocol::ExtensionConfiguration,
     failure: &mut Option<LifecycleFailure>
-) -> Result<&'a mut ExtensionRuntime, LifecycleFailure>
+) -> Result<&'a mut ProtocolSession, LifecycleFailure>
 where
-    F: FnOnce(
-        nanika_protocol::ExtensionConfiguration
-    ) -> Result<ExtensionRuntime, LifecycleFailure>
+    F: FnOnce(nanika_protocol::ExtensionConfiguration) -> Result<ProtocolSession, LifecycleFailure>
 {
     if runtime.is_none() {
         if let Some(error) = failure {

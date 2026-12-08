@@ -1,5 +1,5 @@
 use std::fs::OpenOptions;
-use std::io::{ErrorKind, Read, Write};
+use std::io::{ErrorKind, PipeReader, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixDatagram;
 use std::path::Path;
@@ -11,7 +11,6 @@ use crate::{InstanceRole, PlatformError, PlatformEvent, SingleInstance};
 const LOCK_FILE: &str = "nanika.instance.lock";
 const SOCKET_FILE: &str = "nanika.instance.sock";
 const ACTIVATE_REQUEST: u8 = b'a';
-const STOP_REQUEST: u8 = b's';
 
 pub fn acquire(_identity: &str, app_data_root: &Path) -> Result<InstanceRole, PlatformError> {
     std::fs::create_dir_all(app_data_root)?;
@@ -33,18 +32,23 @@ pub fn acquire(_identity: &str, app_data_root: &Path) -> Result<InstanceRole, Pl
     lock_file.write_all(&std::process::id().to_le_bytes())?;
 
     let activation_path = app_data_root.join(SOCKET_FILE);
-    if activation_path.exists() {
-        std::fs::remove_file(&activation_path)?;
+    match std::fs::remove_file(&activation_path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(PlatformError::Io(error))
     }
     let socket = UnixDatagram::bind(&activation_path)?;
+    socket.set_nonblocking(true)?;
+    let (stop_read, stop_write) = std::io::pipe()?;
     let (events, event_receiver) = mpsc::channel();
     let event_thread = std::thread::Builder::new()
         .name("nanika-instance-events".to_owned())
-        .spawn(move || run_event_loop(socket, events))?;
+        .spawn(move || _run_event_loop(socket, stop_read, events))?;
 
     Ok(InstanceRole::Primary(SingleInstance {
         events: Some(event_receiver),
         event_thread: Some(event_thread),
+        stop_pipe: Some(stop_write),
         lock_file,
         activation_path
     }))
@@ -92,23 +96,74 @@ pub fn signal_activate(
     }
 }
 
-fn run_event_loop(socket: UnixDatagram, events: mpsc::Sender<PlatformEvent>) {
+fn _run_event_loop(
+    socket: UnixDatagram,
+    stop_read: PipeReader,
+    events: mpsc::Sender<PlatformEvent>
+) {
+    let mut fds = [
+        libc::pollfd {
+            fd: socket.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0
+        },
+        libc::pollfd {
+            fd: stop_read.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0
+        }
+    ];
     loop {
-        let mut request = [0; 6];
-        match socket.recv(&mut request) {
-            Ok(1) if request[0] == STOP_REQUEST => break,
-            Ok(5) => {}
-            Ok(_) => continue,
-            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-            Err(_) => break
-        };
-        let target = u32::from_le_bytes(request[1..5].try_into().expect("four-byte PID"));
-        if request[0] == ACTIVATE_REQUEST
-            && (target == 0 || target == std::process::id())
-            && events.send(PlatformEvent::Open).is_err()
-        {
-            eprintln!("single-instance event receiver closed during activation");
+        if !_poll_activation_event(&mut fds) {
+            break;
+        }
+        if fds[0].revents & libc::POLLIN != 0 && !_try_dispatch_activation(&socket, &events) {
             break;
         }
     }
+}
+
+fn _poll_activation_event(fds: &mut [libc::pollfd; 2]) -> bool {
+    loop {
+        fds[0].revents = 0;
+        fds[1].revents = 0;
+        let ready = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) };
+        if ready < 0 {
+            if std::io::Error::last_os_error().kind() == ErrorKind::Interrupted {
+                continue;
+            }
+            return false;
+        }
+        if fds[1].revents != 0 {
+            return false;
+        }
+        if fds[0].revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+            return false;
+        }
+        return true;
+    }
+}
+
+fn _try_dispatch_activation(socket: &UnixDatagram, events: &mpsc::Sender<PlatformEvent>) -> bool {
+    const MAX_DATAGRAMS_PER_POLL: usize = 16;
+    for _ in 0..MAX_DATAGRAMS_PER_POLL {
+        let mut request = [0; 6];
+        match socket.recv(&mut request) {
+            Ok(5) => {
+                let target = u32::from_le_bytes(request[1..5].try_into().expect("four-byte PID"));
+                if request[0] == ACTIVATE_REQUEST
+                    && (target == 0 || target == std::process::id())
+                    && events.send(PlatformEvent::Open).is_err()
+                {
+                    tracing::error!("single-instance event receiver closed during activation");
+                    return false;
+                }
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error) if error.kind() == ErrorKind::WouldBlock => return true,
+            Err(_) => return false
+        }
+    }
+    true
 }

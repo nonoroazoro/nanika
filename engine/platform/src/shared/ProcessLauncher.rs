@@ -1,39 +1,30 @@
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::JoinHandle;
 
 use nanika_protocol::{HostServiceResponse, LaunchDescriptor};
 
-use crate::LauncherCommand;
+use crate::adapter::process_launcher::{Notifier, run as run_owner};
+use crate::{LauncherCommand, PlatformError};
 
 /// Single owner for processes requested through the host service boundary.
 pub struct ProcessLauncher {
     commands: Option<SyncSender<LauncherCommand>>,
     thread: Option<JoinHandle<()>>,
-    #[cfg(target_os = "macos")]
-    notifier: i32
+    notifier: Arc<Notifier>
 }
 
 impl ProcessLauncher {
-    pub fn spawn() -> std::io::Result<Self> {
+    pub fn spawn() -> Result<Self, PlatformError> {
         let (commands, receiver) = mpsc::sync_channel(16);
-        #[cfg(target_os = "macos")]
-        let notifier = crate::adapter::process_launcher::create_queue()?;
-        #[cfg(target_os = "macos")]
-        let owner_notifier = notifier;
-        #[cfg(windows)]
-        let owner_notifier = ();
+        let notifier = Notifier::create()?;
+        let owner_notifier = Arc::clone(&notifier);
         let thread = std::thread::Builder::new()
             .name("nanika-process-launcher".to_owned())
-            .spawn(move || run_owner(receiver, owner_notifier));
-        #[cfg(target_os = "macos")]
-        let thread =
-            thread.inspect_err(|_| crate::adapter::process_launcher::close_queue(notifier))?;
-        #[cfg(windows)]
-        let thread = thread?;
+            .spawn(move || run_owner(receiver, owner_notifier))?;
         Ok(Self {
             commands: Some(commands),
             thread: Some(thread),
-            #[cfg(target_os = "macos")]
             notifier
         })
     }
@@ -41,53 +32,54 @@ impl ProcessLauncher {
     pub fn submit(
         &self,
         descriptor: LaunchDescriptor
-    ) -> Result<Receiver<Result<HostServiceResponse, String>>, String> {
+    ) -> Result<Receiver<Result<HostServiceResponse, String>>, PlatformError> {
         let (response, result) = mpsc::sync_channel(1);
         self.commands
             .as_ref()
-            .ok_or("process launcher is closed")?
+            .ok_or(PlatformError::EventChannelClosed("process launcher"))?
             .send(LauncherCommand::Launch {
                 descriptor,
                 response
             })
-            .map_err(|_| "process launcher is closed".to_owned())?;
-        if let Err(error) = self.wake() {
+            .map_err(|_| PlatformError::EventChannelClosed("process launcher"))?;
+        if let Err(error) = self.notifier.wake() {
             tracing::error!(%error, "could not wake launcher after admission; retain the accepted receipt");
         }
         Ok(result)
     }
 
-    pub fn launch(&self, descriptor: LaunchDescriptor) -> Result<(), String> {
+    pub fn launch(&self, descriptor: LaunchDescriptor) -> Result<(), PlatformError> {
         self.submit(descriptor)?
             .recv()
-            .map_err(|_| "process launcher closed without replying".to_owned())??;
+            .map_err(|_| PlatformError::EventChannelClosed("process launcher"))?
+            .map_err(PlatformError::Message)?;
         Ok(())
     }
 
     pub fn reveal(
         &self,
         path: String
-    ) -> Result<Receiver<Result<HostServiceResponse, String>>, String> {
+    ) -> Result<Receiver<Result<HostServiceResponse, String>>, PlatformError> {
         let target = std::path::Path::new(&path);
         if !target.is_absolute() || path.len() > 32768 || path.contains('\0') {
-            return Err("invalid reveal path".to_owned());
+            return Err(PlatformError::Message("invalid reveal path".to_owned()));
         }
         let (response, result) = mpsc::sync_channel(1);
         self.commands
             .as_ref()
-            .ok_or("process launcher is closed")?
+            .ok_or(PlatformError::EventChannelClosed("process launcher"))?
             .send(LauncherCommand::Reveal { path, response })
-            .map_err(|_| "process launcher is closed".to_owned())?;
-        if let Err(error) = self.wake() {
+            .map_err(|_| PlatformError::EventChannelClosed("process launcher"))?;
+        if let Err(error) = self.notifier.wake() {
             tracing::error!(%error, "could not wake launcher after admission; retain the accepted receipt");
         }
         Ok(result)
     }
 
-    fn stop(&mut self) {
+    fn _stop(&mut self) {
         // Closing admission wakes/drains the owner without abandoning queued effects.
         self.commands.take();
-        if let Err(error) = self.wake() {
+        if let Err(error) = self.notifier.wake() {
             tracing::error!(%error, "failed to wake process launcher for shutdown");
         }
         if let Some(thread) = self.thread.take()
@@ -96,30 +88,10 @@ impl ProcessLauncher {
             tracing::error!("process launcher thread panicked during shutdown");
         }
     }
-
-    #[cfg(target_os = "macos")]
-    fn wake(&self) -> Result<(), String> {
-        crate::adapter::process_launcher::wake(self.notifier).map_err(|error| error.to_string())
-    }
-
-    #[cfg(windows)]
-    fn wake(&self) -> Result<(), String> {
-        Ok(())
-    }
 }
 
 impl Drop for ProcessLauncher {
     fn drop(&mut self) {
-        self.stop();
+        self._stop();
     }
-}
-
-#[cfg(target_os = "macos")]
-fn run_owner(receiver: Receiver<LauncherCommand>, notifier: i32) {
-    crate::adapter::process_launcher::run(receiver, notifier);
-}
-
-#[cfg(windows)]
-fn run_owner(receiver: Receiver<LauncherCommand>, _notifier: ()) {
-    crate::adapter::process_launcher::run(receiver, ());
 }

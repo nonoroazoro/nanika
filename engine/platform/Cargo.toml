@@ -37,7 +37,7 @@ rustix.workspace = true
 libc.workspace = true
 objc2-service-management = { workspace = true, features = ["std", "objc2", "objc2-foundation", "SMAppService"] }
 objc2 = { workspace = true, features = ["std"] }
-objc2-app-kit = { workspace = true, features = ["std", "NSEvent", "NSAccessibility", "NSScreen", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSPasteboard", "NSPasteboardItem", "NSWorkspace", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-app-kit = { workspace = true, features = ["std", "NSAlert", "NSApplication", "NSEvent", "NSAccessibility", "NSScreen", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSPasteboard", "NSPasteboardItem", "NSWorkspace", "objc2-core-foundation", "objc2-core-graphics"] }
 objc2-core-foundation = { workspace = true, features = ["std", "CFDictionary", "CFNumber", "CFString", "CFURL"] }
 objc2-foundation = { workspace = true, features = ["std", "NSObject", "NSString", "NSArray", "NSURL", "NSData", "NSLocale", "NSNotification", "NSOperation", "block2"] }
 objc2-core-graphics = { workspace = true, features = ["std", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation", "CGBitmapContext", "CGColorSpace", "CGContext", "CGImage"] }

@@ -93,3 +93,23 @@ fn spelling_matches_preserve_exact_prefix_and_infix_positions() {
         None
     );
 }
+
+#[test]
+fn han_readings_dictionary_stays_within_ambiguous_phrase_policy() {
+    let mut ambiguous_keys = std::collections::BTreeMap::<&str, usize>::new();
+    for (word, _) in crate::han_readings::READINGS {
+        *ambiguous_keys.entry(*word).or_insert(0) += 1;
+    }
+    let multi_reading_keys: Vec<_> = ambiguous_keys
+        .into_iter()
+        .filter(|(_, count)| *count > 1)
+        .collect();
+    assert!(
+        multi_reading_keys.len() <= 2,
+        "unexpectedly many ambiguous keys in HanReadings: {multi_reading_keys:?}"
+    );
+    assert!(
+        multi_reading_keys.iter().all(|(_, count)| *count == 2),
+        "expected binary choices per ambiguous key: {multi_reading_keys:?}"
+    );
+}

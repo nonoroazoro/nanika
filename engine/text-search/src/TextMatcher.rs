@@ -22,12 +22,11 @@ impl TextMatcher {
             .iter()
             .filter_map(|value| _lexical_match_value(query, value, &mut self._matcher))
             .max();
-        let best = if lexical.is_some_and(|(tier, _)| tier >= 1) {
+        if lexical.is_some_and(|matched| matched.tier >= 1) {
             lexical
         } else {
             lexical.max(_match_cross_field(&query._terms, values))
-        };
-        best.map(|(tier, score)| TextMatch { tier, score })
+        }
     }
 }
 
@@ -37,35 +36,35 @@ impl Default for TextMatcher {
     }
 }
 
-fn _match_cross_field(terms: &[String], values: &[TextValue]) -> Option<(u8, u32)> {
+fn _match_cross_field(terms: &[String], values: &[TextValue]) -> Option<TextMatch> {
     (!terms.is_empty()
         && terms
             .iter()
             .all(|term| values.iter().any(|value| value.normalized().contains(term))))
-    .then_some((1, u32::MAX - 3))
+    .then_some(TextMatch::CROSS_FIELD)
 }
 
 fn _lexical_match_value(
     query: &TextQuery,
     value: &TextValue,
     matcher: &mut Matcher
-) -> Option<(u8, u32)> {
+) -> Option<TextMatch> {
     let text = value.normalized();
     let normalized_query = query.normalized();
     if text == normalized_query {
-        return Some((3, u32::MAX));
+        return Some(TextMatch::EXACT);
     }
     if text.starts_with(normalized_query) {
-        return Some((2, u32::MAX - 1));
+        return Some(TextMatch::PREFIX);
     }
     if text
         .split_whitespace()
         .any(|token| token.starts_with(normalized_query))
     {
-        return Some((1, u32::MAX - 2));
+        return Some(TextMatch::WORD_OR_INFIX);
     }
     let score = matcher
         .fuzzy_match(value.characters(), query._value.characters())
         .map(u32::from)?;
-    (score >= query._fuzzy_cutoff).then_some((0, score))
+    (score >= query._fuzzy_cutoff).then_some(TextMatch { tier: 0, score })
 }

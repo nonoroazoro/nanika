@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{OnceLock, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use nanika_platform::{ClipboardService, ProcessLauncher, SystemActionService};
 use nanika_protocol::{ClipboardContent, HostServiceRequest};
@@ -10,7 +10,7 @@ use crate::{DiagnosticCode, HostDiagnostic, HostServiceHandler};
 
 pub struct HostServiceRouter {
     system: OnceLock<Result<SystemActionService, String>>,
-    launcher: Result<ProcessLauncher, String>,
+    launcher: Result<Arc<ProcessLauncher>, String>,
     clipboard: Result<ClipboardService, String>,
     extension_data_root: Result<PathBuf, String>,
     permissions: RwLock<HashMap<String, HashSet<String>>>
@@ -24,6 +24,7 @@ impl HostServiceRouter {
             .and_then(|()| extension_data_root.canonicalize())
             .map_err(|error| format!("extension payload service is unavailable: {error}"));
         let launcher = ProcessLauncher::spawn()
+            .map(Arc::new)
             .map_err(|error| format!("process launch service is unavailable: {error}"));
         let clipboard = ClipboardService::spawn()
             .map_err(|error| format!("clipboard service is unavailable: {error}"));
@@ -53,7 +54,7 @@ impl HostServiceRouter {
     }
 
     fn launcher(&self) -> Result<&ProcessLauncher, String> {
-        self.launcher.as_ref().map_err(Clone::clone)
+        self.launcher.as_deref().map_err(Clone::clone)
     }
 
     fn clipboard(&self) -> Result<&ClipboardService, String> {
@@ -121,27 +122,33 @@ impl HostServiceHandler for HostServiceRouter {
                 let service = self
                     .system
                     .get_or_init(|| {
-                        SystemActionService::spawn()
+                        let launcher =
+                            self.launcher.as_ref().map(Arc::clone).map_err(|error| {
+                                format!("System service is unavailable: {error}")
+                            })?;
+                        SystemActionService::spawn(launcher)
                             .map_err(|error| format!("System service is unavailable: {error}"))
                     })
                     .as_ref()
                     .map_err(Clone::clone)?;
                 Ok(crate::PreparedHostService::new(move || {
-                    service.submit(action)
+                    service.submit(action).map_err(|error| error.to_string())
                 }))
             }
             HostServiceRequest::RevealPath { path } => {
                 self.require_permission(extension_id, "files.reveal")?;
                 let service = self.launcher()?;
                 Ok(crate::PreparedHostService::new(move || {
-                    service.reveal(path)
+                    service.reveal(path).map_err(|error| error.to_string())
                 }))
             }
             HostServiceRequest::Launch { descriptor } => {
                 self.require_permission(extension_id, "process.launch")?;
                 let service = self.launcher()?;
                 Ok(crate::PreparedHostService::new(move || {
-                    service.submit(descriptor)
+                    service
+                        .submit(descriptor)
+                        .map_err(|error| error.to_string())
                 }))
             }
             HostServiceRequest::WriteClipboard { content } => {
@@ -153,11 +160,13 @@ impl HostServiceHandler for HostServiceRouter {
                     ClipboardContent::Text { .. } | ClipboardContent::Files { .. } => None
                 };
                 let service = self.clipboard()?;
-                let prepared = service.prepare(content, payload_root.as_deref(), &mut || {
-                    interruption() != crate::ExtensionInterruption::None
-                })?;
+                let prepared = service
+                    .prepare(content, payload_root.as_deref(), &mut || {
+                        interruption() != crate::ExtensionInterruption::None
+                    })
+                    .map_err(|error| error.to_string())?;
                 Ok(crate::PreparedHostService::new(move || {
-                    service.submit(prepared)
+                    service.submit(prepared).map_err(|error| error.to_string())
                 }))
             }
         }

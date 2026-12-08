@@ -12,6 +12,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 static OBSERVERS: Mutex<BTreeMap<u32, SyncSender<()>>> = Mutex::new(BTreeMap::new());
 
 /// Install on the desktop event thread to observe broadcasts received by its top-level windows.
+/// Kept `Send` so Tauri-managed shell state can own it; callers must drop it while the process is alive.
 pub struct LanguageChangeObserver {
     _hook: isize,
     _thread_id: u32

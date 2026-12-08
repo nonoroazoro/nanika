@@ -219,3 +219,22 @@ fn extensions_can_bind_editing_keys_and_distinguish_physical_keys() {
     physical.shortcut.as_mut().unwrap().key = ShortcutKey::Physical("I".into());
     assert!(validate_actions(&[physical]).is_err());
 }
+
+#[test]
+fn explicit_action_role_roundtrips_and_rejects_unknown_roles() {
+    let ordinary = Action::primary("send", "Send");
+    let ordinary_json = serde_json::to_value(&ordinary).unwrap();
+    assert!(ordinary_json.get("role").is_none());
+
+    let mut stop = Action::primary("stop", "Stop");
+    stop.role = Some(nanika_protocol::ActionRole::Stop);
+    let mut stop_json = serde_json::to_value(&stop).unwrap();
+    assert_eq!(stop_json["role"], "stop");
+    assert_eq!(
+        serde_json::from_value::<Action>(stop_json.clone()).unwrap(),
+        stop
+    );
+
+    stop_json["role"] = serde_json::json!("unknown");
+    assert!(serde_json::from_value::<Action>(stop_json).is_err());
+}

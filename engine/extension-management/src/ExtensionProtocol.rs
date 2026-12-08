@@ -1,13 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::extension_protocol_wire::ExtensionProtocolWire;
-
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(
-    tag = "protocol",
-    rename_all = "camelCase",
-    try_from = "ExtensionProtocolWire"
-)]
+#[serde(tag = "protocol", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ExtensionProtocol {
     Nanika {
         #[serde(rename = "protocolVersion")]
@@ -24,18 +18,6 @@ impl ExtensionProtocol {
             Self::Nanika { protocol_version } => Err(format!(
                 "unsupported Nanika extension protocol version: {protocol_version}"
             ))
-        }
-    }
-}
-
-impl TryFrom<ExtensionProtocolWire> for ExtensionProtocol {
-    type Error = String;
-
-    fn try_from(wire: ExtensionProtocolWire) -> Result<Self, Self::Error> {
-        match wire.protocol.as_str() {
-            "nanika" => Ok(Self::Nanika { protocol_version: wire.protocol_version }),
-            "acp" => Err("ACP extension manifests are obsolete; migrate the extension to the Nanika protocol. ACP agent connections belong to the Chat extension.".to_owned()),
-            _ => Err(format!("unsupported extension protocol: {}", wire.protocol))
         }
     }
 }

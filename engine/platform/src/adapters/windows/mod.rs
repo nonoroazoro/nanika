@@ -3,8 +3,6 @@ pub use keyboard_layout::keyboard_layout_labels;
 mod fatal_error;
 mod filesystem;
 pub(crate) mod hotkey_timing;
-#[path = "HotkeyTimingObserver.rs"]
-mod hotkey_timing_observer;
 mod instance;
 pub(crate) mod process_launch;
 pub(crate) mod process_launcher;
@@ -18,7 +16,6 @@ pub(crate) mod system_action;
 
 pub use fatal_error::report as report_fatal_error;
 pub use filesystem::{atomic_replace, companion_executable, make_executable, open_regular_file};
-pub use hotkey_timing_observer::HotkeyTimingObserver;
 pub use instance::{acquire as acquire_instance, signal_activate};
 pub use process_tree::{ProcessTree, configure_process_command};
 pub use single_instance::SingleInstance;

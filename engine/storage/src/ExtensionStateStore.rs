@@ -105,39 +105,22 @@ impl ExtensionStateStore {
 
     // Pre-1.0 documents have an implicit format v1. Preserve their revision and payload.
     fn _open(path: &Path) -> Result<Connection, ExtensionStateError> {
-        match nanika_database::open(path, SCHEMA) {
-            Ok(connection) => Ok(connection),
-            Err(rusqlite::Error::SqliteFailure(error, _))
-                if error.extended_code == rusqlite::ffi::SQLITE_SCHEMA =>
-            {
-                let legacy = include_str!("extension-state-unversioned.sql");
-                let mut connection = nanika_database::open(path, legacy)?;
-                connection.execute_batch("PRAGMA synchronous=FULL; PRAGMA fullfsync=ON;")?;
-                let transaction =
-                    connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                let expected = Connection::open_in_memory()?;
-                expected.execute_batch(legacy)?;
-                let schema = |db: &Connection| -> rusqlite::Result<Vec<String>> {
-                    db.prepare("SELECT json_array(type,name,tbl_name,sql) FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name")?
-                        .query_map([], |row| row.get(0))?.collect()
-                };
-                if transaction.query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0))?
-                    != 1
-                    || schema(&transaction)? != schema(&expected)?
-                {
-                    return Err(ExtensionStateError::InvalidDocument);
-                }
-                transaction.execute_batch(
-                    "ALTER TABLE extension_state RENAME TO legacy_extension_state;"
-                )?;
-                transaction.execute_batch(SCHEMA)?;
-                transaction.execute_batch("INSERT INTO extension_state (singleton,extension_id,revision,value,schema_version) SELECT singleton,extension_id,revision,value,1 FROM legacy_extension_state; DROP TABLE legacy_extension_state;")?;
-                transaction.commit()?;
-                drop(connection);
-                Ok(nanika_database::open(path, SCHEMA)?)
+        let connection = nanika_database::open_with_upgrade(path, SCHEMA, |transaction, _| {
+            let legacy = include_str!("extension-state-unversioned.sql");
+            if !nanika_database::matches_schema(transaction, legacy)? {
+                return Ok(false);
             }
-            Err(error) => Err(error.into())
-        }
+            transaction
+                .execute_batch("ALTER TABLE extension_state RENAME TO legacy_extension_state;")?;
+            transaction.execute_batch(SCHEMA)?;
+            transaction.execute_batch(
+                "INSERT INTO extension_state (singleton,extension_id,revision,value,schema_version)
+                 SELECT singleton,extension_id,revision,value,1 FROM legacy_extension_state;
+                 DROP TABLE legacy_extension_state;"
+            )?;
+            Ok(true)
+        })?;
+        Ok(connection)
     }
 
     fn _read(

@@ -1397,7 +1397,7 @@ fn installed_extensions_share_disablement_configuration_and_reenable_contracts()
 fn malformed_configuration_keeps_extensions_running_and_is_saved_only_after_editing() {
     let fixture = Fixture::new();
     let store = nanika_config::ConfigStore::open(fixture.paths.app_data_root()).unwrap();
-    let path = store.extension_configuration_file(HEALTHY);
+    let path = store.extension_configuration_file(HEALTHY).unwrap();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, "{ malformed").unwrap();
     let runtime = fixture.start();
@@ -1432,10 +1432,54 @@ fn malformed_configuration_keeps_extensions_running_and_is_saved_only_after_edit
         .unwrap()
         .wait()
         .unwrap();
+    assert!(
+        matches!(
+            outcome.error,
+            Some(nanika_host::ConfigurationSaveError::SaveFailed { detail: _ })
+        ),
+        "{:?}",
+        outcome.error
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ malformed");
+    runtime.shutdown();
+
+    let recovery_fixture = Fixture::new();
+    let recovery_store =
+        nanika_config::ConfigStore::open(recovery_fixture.paths.app_data_root()).unwrap();
+    let recovery_path = recovery_store
+        .extension_configuration_file(HEALTHY)
+        .unwrap();
+    std::fs::create_dir_all(recovery_path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &recovery_path,
+        r#"{"formatVersion":1,"values":{"fixture.enabled":"wrong"}}"#
+    )
+    .unwrap();
+    let runtime = recovery_fixture.start();
+    assert_eq!(
+        runtime
+            .extension_configurations()
+            .iter()
+            .find(|item| item.extension_id == HEALTHY)
+            .unwrap()
+            .values["fixture.enabled"],
+        true
+    );
+    let outcome = runtime
+        .save_configuration(
+            HEALTHY,
+            "repair-invalid-option",
+            "fixture.enabled".into(),
+            false.into(),
+            std::sync::Arc::new(|_| {})
+        )
+        .unwrap()
+        .wait()
+        .unwrap();
     assert!(outcome.error.is_none(), "{:?}", outcome.error);
     assert_eq!(
-        store
-            .load::<nanika_config::ExtensionConfigurationFile>(&path)
+        recovery_store
+            .load::<nanika_config::ExtensionConfigurationFile>(&recovery_path)
             .unwrap()
             .values["fixture.enabled"],
         false
@@ -1788,6 +1832,7 @@ fn lifecycle_and_configuration_share_admission_until_after_apply_persistence_fin
             nanika_config::ConfigStore::open(fixture.paths.app_data_root())
                 .unwrap()
                 .extension_configuration_file(HEALTHY)
+                .unwrap()
         )
         .unwrap()
     )

@@ -678,6 +678,8 @@ fn reviewed_metadata_and_order_revoke_authority_while_score_only_changes_do_not(
     ));
     let mut changed_shortcut = changed_arguments.clone();
     changed_shortcut.shortcut = Some(Box::new(nanika_protocol::ActionShortcut::primary("Enter")));
+    let mut changed_role = action.clone();
+    changed_role.role = Some(nanika_protocol::ActionRole::Stop);
     for changed in [
         candidate("b", "Needle renamed", action.clone()),
         candidate("b", "Needle renamed", action.clone()).with_subtitle(Some(
@@ -687,12 +689,30 @@ fn reviewed_metadata_and_order_revoke_authority_while_score_only_changes_do_not(
         candidate("b", "Needle renamed", confirmed),
         candidate("b", "Needle renamed", changed_consequences),
         candidate("b", "Needle renamed", changed_arguments),
-        candidate("b", "Needle renamed", changed_shortcut)
+        candidate("b", "Needle renamed", changed_shortcut),
+        candidate("b", "Needle renamed", changed_role)
     ] {
         let reviewed = handle.latest_snapshot().unwrap();
         source.commit_catalog(false, vec![changed], vec![]).unwrap();
         received.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(!handle.is_current(reviewed.authority()));
     }
+    owner.shutdown();
+}
+
+#[test]
+fn persisted_usage_updates_before_first_query_do_not_publish_zero_generation() {
+    let owner = SearchOwner::spawn(UsageMap::new()).unwrap();
+    let handle = owner.handle();
+    let key = nanika_search::UsageKey::new("test.extension", "entry", "open", "tool");
+    handle.apply_persisted_execution(key, 42).unwrap();
+    handle.reset_persisted_usage().unwrap();
+    // Barrier ensures all prior commands have been processed by the owner thread.
+    let source = handle.register_extension("test.extension", 1).unwrap();
+    assert!(handle.latest_snapshot().is_none());
+    assert_eq!(
+        source.commit_catalog(false, vec![], vec![]),
+        Err(SearchQueueError::CatalogUnavailable)
+    );
     owner.shutdown();
 }

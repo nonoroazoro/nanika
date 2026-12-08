@@ -42,13 +42,13 @@ fn concurrent_transactions_preserve_other_extensions_and_rollback_is_isolated() 
 }
 
 #[test]
-fn rollback_restores_original_bytes_including_invalid_configuration() {
+fn rollback_restores_original_bytes_and_save_rejects_malformed_configuration() {
     let root = _temporary_root("original-bytes");
     let store = ConfigStore::open(root.join("machine")).unwrap();
     for original in [
         br#"{ "formatVersion": 1, "extensions": { "com.example.extension": false } }"#.as_slice(),
-        b"{ malformed",
-        &[0xff, 0xfe]
+        br#"{ "formatVersion": 1, "extensions": { "com.example.extension": "invalid" } }"#
+            .as_slice()
     ] {
         std::fs::write(store.extensions_file(), original).unwrap();
         let mut transaction = ExtensionRegistryTransaction::begin(&store).unwrap();
@@ -56,6 +56,13 @@ fn rollback_restores_original_bytes_including_invalid_configuration() {
         transaction.save().unwrap();
         transaction.rollback().unwrap();
         assert_eq!(std::fs::read(store.extensions_file()).unwrap(), original);
+    }
+    for malformed in [b"{ malformed".as_slice(), &[0xff, 0xfe]] {
+        std::fs::write(store.extensions_file(), malformed).unwrap();
+        let mut transaction = ExtensionRegistryTransaction::begin(&store).unwrap();
+        transaction.set_enabled("com.example.extension", true);
+        assert!(transaction.save().is_err());
+        assert_eq!(std::fs::read(store.extensions_file()).unwrap(), malformed);
     }
     std::fs::remove_file(store.extensions_file()).unwrap();
     let mut transaction = ExtensionRegistryTransaction::begin(&store).unwrap();

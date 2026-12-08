@@ -35,11 +35,7 @@ pub fn shell_file_icon_pixels(path: &std::path::Path, size: u32) -> std::io::Res
 }
 
 /// List artwork is independent of content previews on both supported platforms.
-pub(crate) fn cached_list_pixels(
-    path: &std::path::Path,
-    preview: &[u8]
-) -> std::io::Result<Vec<u8>> {
-    let _ = preview;
+pub(crate) fn cached_list_pixels(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
     crate::adapter::file_icon::list_pixels(path, 128)
 }
 

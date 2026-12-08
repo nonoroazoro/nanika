@@ -60,6 +60,7 @@ fn persistence_order_and_application_failure_preserve_the_right_facts() {
                     assert_eq!(
                         store
                             .extension_configuration_file("test.extension")
+                            .unwrap()
                             .exists(),
                         policy == "beforeApply"
                     );
@@ -78,7 +79,11 @@ fn persistence_order_and_application_failure_preserve_the_right_facts() {
             }
             if success || policy == "beforeApply" {
                 let persisted: ExtensionConfigurationFile = store
-                    .load(store.extension_configuration_file("test.extension"))
+                    .load(
+                        store
+                            .extension_configuration_file("test.extension")
+                            .unwrap()
+                    )
                     .unwrap();
                 assert_eq!(persisted.values["enabled"], true);
                 assert_eq!(persisted.values["macos"], true);
@@ -87,6 +92,7 @@ fn persistence_order_and_application_failure_preserve_the_right_facts() {
                 assert!(
                     !store
                         .extension_configuration_file("test.extension")
+                        .unwrap()
                         .exists()
                 );
             }
@@ -98,7 +104,9 @@ fn persistence_order_and_application_failure_preserve_the_right_facts() {
 #[test]
 fn application_success_then_storage_failure_does_not_invent_rollback() {
     let (registry, store, root) = fixture("partial", "afterApply");
-    let path = store.extension_configuration_file("test.extension");
+    let path = store
+        .extension_configuration_file("test.extension")
+        .unwrap();
     let outcome = registry
         .prepare("test.extension", "enabled".into(), true.into())
         .unwrap()
@@ -124,7 +132,12 @@ fn application_success_then_storage_failure_does_not_invent_rollback() {
 #[test]
 fn persistence_failure_before_application_never_starts_the_task() {
     let (registry, store, root) = fixture("disk-failure", "beforeApply");
-    std::fs::create_dir_all(store.extension_configuration_file("test.extension")).unwrap();
+    std::fs::create_dir_all(
+        store
+            .extension_configuration_file("test.extension")
+            .unwrap()
+    )
+    .unwrap();
     let outcome = registry
         .prepare("test.extension", "enabled".into(), true.into())
         .unwrap()
@@ -169,6 +182,7 @@ fn admission_is_bounded_and_property_validation_preserves_hidden_values() {
         assert!(
             !store
                 .extension_configuration_file("test.extension")
+                .unwrap()
                 .exists()
         );
     }
@@ -184,7 +198,11 @@ fn admission_is_bounded_and_property_validation_preserves_hidden_values() {
     assert!(outcome.effective.is_none());
     assert!(outcome.error.is_none());
     let stored: ExtensionConfigurationFile = store
-        .load(store.extension_configuration_file("test.extension"))
+        .load(
+            store
+                .extension_configuration_file("test.extension")
+                .unwrap()
+        )
         .unwrap();
     assert_eq!(stored.values[hidden], true);
     assert_eq!(stored.values["enabled"], true);
@@ -222,6 +240,7 @@ fn apply_first_cannot_save_a_deferred_operation() {
     assert!(
         !store
             .extension_configuration_file("test.extension")
+            .unwrap()
             .exists()
     );
     std::fs::remove_dir_all(root).unwrap();
@@ -285,7 +304,7 @@ fn integer_limits_preserve_values_across_reload() {
             "age":{"type":"integerLimit","title":"Age","default":{"unlimited":false,"value":7},"persistence":"beforeApply"}
         }
     })).unwrap();
-    let path = store.extension_configuration_file("test.limits");
+    let path = store.extension_configuration_file("test.limits").unwrap();
     store
         .save(
             &path,
@@ -366,7 +385,7 @@ fn invalid_integer_limits_use_defaults_without_modifying_the_file() {
             "count":{"type":"integerLimit","title":"Count","default":{"unlimited":false,"value":50},"minimum":1,"persistence":"beforeApply"}
         }
     })).unwrap();
-    let path = store.extension_configuration_file("test.limits");
+    let path = store.extension_configuration_file("test.limits").unwrap();
     for invalid in [
         serde_json::json!(200),
         serde_json::Value::Null,
@@ -398,15 +417,16 @@ fn invalid_integer_limits_use_defaults_without_modifying_the_file() {
 }
 
 #[test]
-fn configuration_recovery_preserves_valid_options_and_saves_only_on_edit() {
+fn configuration_recovery_preserves_valid_options_and_rejects_malformed_overwrites() {
     let (initial, store, root) = fixture("option-defaults", "beforeApply");
     let contribution = initial.snapshots()[0].contribution.clone();
-    let path = store.extension_configuration_file("test.extension");
+    let path = store
+        .extension_configuration_file("test.extension")
+        .unwrap();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     for text in [
         r#"{"formatVersion":1,"values":{"enabled":"wrong","other":false}}"#,
-        r#"{"formatVersion":1,"values":{"enabled":"wrong","other":false,"unknown":true}}"#,
-        "{ malformed"
+        r#"{"formatVersion":1,"values":{"enabled":"wrong","other":false,"unknown":true}}"#
     ] {
         std::fs::write(&path, text).unwrap();
         let registry = Arc::new(ExtensionConfigurationRegistry::new(store.clone()));
@@ -414,7 +434,7 @@ fn configuration_recovery_preserves_valid_options_and_saves_only_on_edit() {
             .register("test.extension", Some(&contribution))
             .unwrap();
         assert_eq!(values.values()["enabled"], false);
-        assert_eq!(values.values()["other"], text == "{ malformed");
+        assert_eq!(values.values()["other"], false);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
         let outcome = registry
             .prepare("test.extension", "enabled".into(), true.into())
@@ -424,7 +444,24 @@ fn configuration_recovery_preserves_valid_options_and_saves_only_on_edit() {
         let saved = store.load::<ExtensionConfigurationFile>(&path).unwrap();
         contribution.validate_values(&saved.values).unwrap();
         assert_eq!(saved.values["enabled"], true);
-        assert_eq!(saved.values["other"], text == "{ malformed");
+        assert_eq!(saved.values["other"], false);
     }
+    let malformed = "{ malformed";
+    std::fs::write(&path, malformed).unwrap();
+    let registry = Arc::new(ExtensionConfigurationRegistry::new(store.clone()));
+    let values = registry
+        .register("test.extension", Some(&contribution))
+        .unwrap();
+    assert_eq!(values.values()["enabled"], false);
+    assert_eq!(values.values()["other"], true);
+    let outcome = registry
+        .prepare("test.extension", "enabled".into(), true.into())
+        .unwrap()
+        .run(|_, _| Ok(ConfigurationApplication::Applied));
+    assert!(matches!(
+        outcome.error,
+        Some(crate::ConfigurationSaveError::SaveFailed { .. })
+    ));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), malformed);
     std::fs::remove_dir_all(root).unwrap();
 }

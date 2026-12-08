@@ -2893,6 +2893,7 @@ dependencies = [
  "criterion",
  "libc",
  "nanika-database",
+ "nanika-extension-sdk",
  "nanika-localization",
  "nanika-platform",
  "nanika-protocol",
@@ -2916,6 +2917,7 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "fend-core",
+ "nanika-extension-sdk",
  "nanika-protocol",
  "sha2 0.11.1",
 ]
@@ -2932,6 +2934,7 @@ dependencies = [
  "futures-lite",
  "image",
  "nanika-extension-package",
+ "nanika-extension-sdk",
  "nanika-host",
  "nanika-platform",
  "nanika-protocol",
@@ -2947,6 +2950,7 @@ dependencies = [
  "clipboard-rs",
  "criterion",
  "nanika-database",
+ "nanika-extension-sdk",
  "nanika-localization",
  "nanika-platform",
  "nanika-protocol",
@@ -2962,6 +2966,7 @@ dependencies = [
  "criterion",
  "nanika-config",
  "nanika-extension-package",
+ "nanika-extension-sdk",
  "nanika-host",
  "nanika-localization",
  "nanika-platform",
@@ -2989,6 +2994,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "thiserror 2.0.21",
+ "tracing",
  "ts-rs",
  "uuid",
  "zip",
@@ -2998,6 +3004,7 @@ dependencies = [
 name = "nanika-extension-script"
 version = "0.1.0"
 dependencies = [
+ "nanika-extension-sdk",
  "nanika-protocol",
  "serde_json",
  "sha2 0.11.1",
@@ -3005,10 +3012,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nanika-extension-sdk"
+version = "0.1.0"
+dependencies = [
+ "nanika-protocol",
+ "serde_json",
+]
+
+[[package]]
 name = "nanika-extension-system"
 version = "0.1.0"
 dependencies = [
  "nanika-extension-package",
+ "nanika-extension-sdk",
  "nanika-protocol",
  "serde_json",
 ]
@@ -3061,6 +3077,7 @@ name = "nanika-localization-example"
 version = "0.1.0"
 dependencies = [
  "nanika-extension-package",
+ "nanika-extension-sdk",
  "nanika-host",
  "nanika-localization",
  "nanika-protocol",

@@ -31,12 +31,7 @@ pub(crate) fn rank<'a>(
             if let Some(matched) =
                 nanika_text_search::find_romanized_match(candidate.readings(), &mixed_query)
             {
-                let (tier, score) = match matched {
-                    nanika_text_search::RomanizedMatch::Exact => (3, u32::MAX),
-                    nanika_text_search::RomanizedMatch::Prefix(_) => (2, u32::MAX - 1),
-                    nanika_text_search::RomanizedMatch::Infix(_) => (1, u32::MAX - 2)
-                };
-                lexical = lexical.max(Some(TextMatch { tier, score }));
+                lexical = lexical.max(Some(matched.to_text_match()));
             }
             let TextMatch {
                 tier: lexical_tier,

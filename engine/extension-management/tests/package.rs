@@ -3,8 +3,8 @@ use std::io::Write;
 use nanika_config::{ConfigStore, ExtensionRegistryConfig};
 use nanika_extension_package::{
     CommandContribution, ExtensionContributions, ExtensionProtocol, ViewContribution,
-    install_package, remove_extension, resolve_installed_extensions, set_extension_enabled,
-    update_package, validate_extension_contributions
+    install_package, parse_extension_manifest, remove_extension, resolve_installed_extensions,
+    set_extension_enabled, update_package, validate_extension_contributions
 };
 use nanika_storage::{ExtensionKind, HostDatabase, NanikaPaths, StoredExtension};
 use zip::write::SimpleFileOptions;
@@ -170,16 +170,7 @@ fn manifest_rejects_obsolete_acp_protocol() {
 
     let error = install_package(&package, &paths, &store, &[])
         .expect_err("obsolete ACP package must not install");
-    assert!(
-        error
-            .to_string()
-            .contains("ACP extension manifests are obsolete")
-    );
-    assert!(
-        error
-            .to_string()
-            .contains("migrate the extension to the Nanika protocol")
-    );
+    assert!(error.to_string().contains("unknown variant `acp`"));
     cleanup(&root);
 }
 
@@ -407,11 +398,7 @@ fn manifest_rejects_acp_command_contributions() {
     let error = install_package(&package, &paths, &store, &[])
         .expect_err("ACP command contributions must fail");
 
-    assert!(
-        error
-            .to_string()
-            .contains("ACP extension manifests are obsolete")
-    );
+    assert!(error.to_string().contains("unknown variant `acp`"));
     cleanup(&root);
 }
 
@@ -493,11 +480,7 @@ fn manifest_rejects_unsupported_acp_protocol_version() {
     let error = install_package(&package, &paths, &store, &[])
         .expect_err("unsupported ACP protocol version must fail");
 
-    assert!(
-        error
-            .to_string()
-            .contains("ACP extension manifests are obsolete")
-    );
+    assert!(error.to_string().contains("unknown variant `acp`"));
     cleanup(&root);
 }
 
@@ -1034,4 +1017,383 @@ fn static_command_requires_valid_explicit_action_policy() {
     validate_extension_contributions(protocol, &contributions).unwrap();
     contributions.commands[0].action.id = "wrong".to_owned();
     assert!(validate_extension_contributions(protocol, &contributions).is_err());
+}
+
+#[test]
+fn configuration_contribution_counts_characters_not_utf8_bytes() {
+    let manifest_128 = serde_json::json!({
+        "format": "nanika-extension",
+        "manifestVersion": 1,
+        "id": "example.utf8",
+        "name": "UTF8",
+        "icon": "assets/icon.png",
+        "version": "0.1.0",
+        "hostApi": "^0.1",
+        "targets": { "x86_64-pc-windows-msvc": { "entrypoint": "bin/x86_64-pc-windows-msvc/app.exe" } },
+        "runtime": { "protocol": "nanika", "protocolVersion": 1 },
+        "contributes": {
+            "configuration": {
+                "title": "汉".repeat(128),
+                "properties": {
+                    "flag": {
+                        "type": "boolean",
+                        "title": "Flag",
+                        "default": true,
+                        "persistence": "beforeApply"
+                    }
+                }
+            }
+        }
+    });
+    assert!(parse_extension_manifest(&manifest_128.to_string()).is_ok());
+
+    let mut manifest_129 = manifest_128;
+    manifest_129["contributes"]["configuration"]["title"] = "汉".repeat(129).into();
+    assert!(parse_extension_manifest(&manifest_129.to_string()).is_err());
+}
+
+#[test]
+fn package_install_rejects_excessive_compression_ratio() {
+    let root = temporary_root("zip-bomb-ratio");
+    cleanup(&root);
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
+    let package = root.join("bomb.nanika");
+    std::fs::create_dir_all(package.parent().unwrap()).unwrap();
+
+    let payload_len = 2 * 1024 * 1024;
+    let target = if cfg!(windows) {
+        "x86_64-pc-windows-msvc"
+    } else if cfg!(target_arch = "aarch64") {
+        "aarch64-apple-darwin"
+    } else {
+        "x86_64-apple-darwin"
+    };
+    let entrypoint = format!("bin/{target}/example{}", std::env::consts::EXE_SUFFIX);
+    let manifest = serde_json::json!({
+        "format": "nanika-extension",
+        "name": "Bomb",
+        "icon": "assets/icon.png",
+        "manifestVersion": 1,
+        "id": "com.example.bomb",
+        "version": "1.0.0",
+        "hostApi": "^0.1",
+        "targets": { (target): { "entrypoint": entrypoint.clone() } },
+        "runtime": { "protocol": "nanika", "protocolVersion": 1 }
+    });
+    let file = std::fs::File::create(&package).unwrap();
+    let mut archive = zip::ZipWriter::new(file);
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    archive.start_file("manifest.jsonc", options).unwrap();
+    archive
+        .write_all(serde_json::to_vec(&manifest).unwrap().as_slice())
+        .unwrap();
+    archive.start_file(&entrypoint, options).unwrap();
+    archive.write_all(b"fixture").unwrap();
+    archive.start_file("assets/bomb.bin", options).unwrap();
+    archive.write_all(&vec![0_u8; payload_len]).unwrap();
+    archive.finish().unwrap();
+
+    let error = install_package(&package, &paths, &store, &[])
+        .expect_err("excessive compression ratio must be rejected");
+    assert!(
+        error.to_string().contains("compression ratio limit"),
+        "unexpected error: {error}"
+    );
+    cleanup(&root);
+}
+
+#[test]
+fn repair_package_transaction_recovers_pre_and_post_commit_journals() {
+    use nanika_extension_package::{PackageRepairOutcome, repair_package_transaction};
+
+    let root = temporary_root("repair-transaction");
+    cleanup(&root);
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
+    assert_eq!(
+        repair_package_transaction(&paths, &store).unwrap(),
+        PackageRepairOutcome::NothingToRepair
+    );
+
+    let package = root.join("example.nanika");
+    create_package(&package, false);
+    install_package(&package, &paths, &store, &[]).expect("install package");
+
+    let database = HostDatabase::open(paths.host_database()).expect("database");
+    let installed = database
+        .extension("com.example.extension")
+        .unwrap()
+        .unwrap();
+    let version_root = installed.install_path.clone().unwrap();
+    let extension_root = version_root.parent().unwrap().to_path_buf();
+    let extensions_root = extension_root.parent().unwrap().to_path_buf();
+    let journal_path = extensions_root.join(".package-transaction.json");
+
+    // 1. Pre-commit interrupted replace: version moved to backup, not replaced yet -> RolledBack.
+    let backup_replace = ".replaced-1.2.3-pre";
+    std::fs::rename(&version_root, extension_root.join(backup_replace)).unwrap();
+    std::fs::write(
+        &journal_path,
+        serde_json::to_vec(&serde_json::json!({
+            "operation": "replace",
+            "extensionId": "com.example.extension",
+            "version": "1.2.3",
+            "backupName": backup_replace
+        }))
+        .unwrap()
+    )
+    .unwrap();
+    assert_eq!(
+        repair_package_transaction(&paths, &store).unwrap(),
+        PackageRepairOutcome::RolledBack
+    );
+    assert!(version_root.is_dir());
+    assert!(!journal_path.exists());
+    let records = database.load_extensions().unwrap();
+    let (active, errors) = resolve_installed_extensions(&paths, &records, &[]);
+    assert!(errors.is_empty());
+    assert_eq!(active.len(), 1);
+
+    // 2. Post-commit replace journal with leftover backup -> CompletedCommitted.
+    let backup_post = ".replaced-1.2.3-post";
+    std::fs::create_dir_all(extension_root.join(backup_post)).unwrap();
+    std::fs::write(
+        &journal_path,
+        serde_json::to_vec(&serde_json::json!({
+            "operation": "replace",
+            "extensionId": "com.example.extension",
+            "version": "1.2.3",
+            "backupName": backup_post
+        }))
+        .unwrap()
+    )
+    .unwrap();
+    assert_eq!(
+        repair_package_transaction(&paths, &store).unwrap(),
+        PackageRepairOutcome::CompletedCommitted
+    );
+    assert!(!extension_root.join(backup_post).exists());
+    assert!(!journal_path.exists());
+
+    // 3. Pre-commit interrupted remove: directory moved to backup, DB row still exists -> RolledBack.
+    let backup_remove = ".removed-com.example.extension-pre";
+    std::fs::rename(&extension_root, extensions_root.join(backup_remove)).unwrap();
+    std::fs::write(
+        &journal_path,
+        serde_json::to_vec(&serde_json::json!({
+            "operation": "remove",
+            "extensionId": "com.example.extension",
+            "version": null,
+            "backupName": backup_remove
+        }))
+        .unwrap()
+    )
+    .unwrap();
+    assert_eq!(
+        repair_package_transaction(&paths, &store).unwrap(),
+        PackageRepairOutcome::RolledBack
+    );
+    assert!(extension_root.is_dir());
+    assert!(!journal_path.exists());
+
+    // 4. Post-commit remove: DB row deleted, backup + journal left over -> CompletedCommitted.
+    assert!(
+        database
+            .remove_external_extension("com.example.extension")
+            .unwrap()
+    );
+    let backup_remove_post = ".removed-com.example.extension-post";
+    std::fs::rename(&extension_root, extensions_root.join(backup_remove_post)).unwrap();
+    std::fs::write(
+        &journal_path,
+        serde_json::to_vec(&serde_json::json!({
+            "operation": "remove",
+            "extensionId": "com.example.extension",
+            "version": null,
+            "backupName": backup_remove_post
+        }))
+        .unwrap()
+    )
+    .unwrap();
+    assert_eq!(
+        repair_package_transaction(&paths, &store).unwrap(),
+        PackageRepairOutcome::CompletedCommitted
+    );
+    assert!(!extensions_root.join(backup_remove_post).exists());
+    assert!(!journal_path.exists());
+    let records = database.load_extensions().unwrap();
+    let (active, errors) = resolve_installed_extensions(&paths, &records, &[]);
+    assert!(errors.is_empty());
+    assert!(active.is_empty());
+    drop(database);
+    cleanup(&root);
+}
+
+#[test]
+fn manifest_runtime_rejects_unknown_fields() {
+    let manifest = serde_json::json!({
+        "format": "nanika-extension",
+        "manifestVersion": 1,
+        "id": "example.unknown-runtime-field",
+        "name": "Example",
+        "icon": "assets/icon.png",
+        "version": "0.1.0",
+        "hostApi": "^0.1",
+        "targets": { "x86_64-pc-windows-msvc": { "entrypoint": "bin/x86_64-pc-windows-msvc/app.exe" } },
+        "runtime": { "protocol": "nanika", "protocolVersion": 1, "unexpected": true }
+    })
+    .to_string();
+    let error = parse_extension_manifest(&manifest).expect_err("unknown runtime field must fail");
+    assert!(error.to_string().contains("unknown field"), "{error}");
+}
+
+#[test]
+fn forged_package_transaction_backup_names_and_symlinks_are_rejected() {
+    use nanika_extension_package::repair_package_transaction;
+
+    let root = temporary_root("repair-security");
+    cleanup(&root);
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
+    let package = root.join("example.nanika");
+    create_package(&package, false);
+    install_package(&package, &paths, &store, &[]).expect("install package");
+
+    let extensions_root = paths.app_data_root().join("extensions");
+    let other_extension_dir = extensions_root.join("com.other.extension");
+    std::fs::create_dir_all(&other_extension_dir).unwrap();
+    std::fs::write(other_extension_dir.join("keep.txt"), b"keep").unwrap();
+    let journal_path = extensions_root.join(".package-transaction.json");
+
+    // 1. Forged removal backupName pointing to another extension ID must be rejected.
+    std::fs::write(
+        &journal_path,
+        serde_json::to_vec(&serde_json::json!({
+            "operation": "remove",
+            "extensionId": "com.example.extension",
+            "version": null,
+            "backupName": "com.other.extension"
+        }))
+        .unwrap()
+    )
+    .unwrap();
+    let err = repair_package_transaction(&paths, &store).unwrap_err();
+    assert!(err.to_string().contains("invalid backup name"), "{err}");
+    assert!(other_extension_dir.join("keep.txt").is_file());
+
+    // 2. Forged replacement backupName pointing to another version must be rejected.
+    std::fs::write(
+        &journal_path,
+        serde_json::to_vec(&serde_json::json!({
+            "operation": "replace",
+            "extensionId": "com.example.extension",
+            "version": "1.2.3",
+            "backupName": "1.0.0"
+        }))
+        .unwrap()
+    )
+    .unwrap();
+    let err = repair_package_transaction(&paths, &store).unwrap_err();
+    assert!(err.to_string().contains("invalid backup name"), "{err}");
+
+    // 3. Symlinked backup_root must be rejected without following outside extensions_root.
+    #[cfg(unix)]
+    {
+        let outside = root.join("outside-secret");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("secret.txt"), b"secret").unwrap();
+        let symlink_backup = extensions_root.join(".removed-com.example.extension-symlink");
+        std::os::unix::fs::symlink(&outside, &symlink_backup).unwrap();
+        std::fs::write(
+            &journal_path,
+            serde_json::to_vec(&serde_json::json!({
+                "operation": "remove",
+                "extensionId": "com.example.extension",
+                "version": null,
+                "backupName": ".removed-com.example.extension-symlink"
+            }))
+            .unwrap()
+        )
+        .unwrap();
+        assert!(repair_package_transaction(&paths, &store).is_err());
+        assert!(outside.join("secret.txt").is_file());
+
+        // 4. Symlinked transaction journal itself must be rejected.
+        let outside_journal = root.join("outside-journal.json");
+        std::fs::write(
+            &outside_journal,
+            serde_json::to_vec(&serde_json::json!({
+                "operation": "remove",
+                "extensionId": "com.example.extension",
+                "version": null,
+                "backupName": ".removed-com.example.extension-pre"
+            }))
+            .unwrap()
+        )
+        .unwrap();
+        std::fs::remove_file(&journal_path).unwrap();
+        std::os::unix::fs::symlink(&outside_journal, &journal_path).unwrap();
+        assert!(repair_package_transaction(&paths, &store).is_err());
+    }
+    cleanup(&root);
+}
+
+#[test]
+fn repair_removal_restores_disabled_state_and_rejects_inconsistent_directories() {
+    use nanika_extension_package::{
+        PackageRepairOutcome, repair_package_transaction, set_extension_enabled
+    };
+
+    let root = temporary_root("repair-removal-state");
+    cleanup(&root);
+    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
+    let store = ConfigStore::open(paths.app_data_root()).expect("store");
+    let package = root.join("example.nanika");
+    create_package(&package, false);
+    install_package(&package, &paths, &store, &[]).expect("install package");
+    set_extension_enabled("com.example.extension", false, &paths, &store).expect("disable");
+
+    let extensions_root = paths.app_data_root().join("extensions");
+    let extension_root = extensions_root.join("com.example.extension");
+    let backup_remove = ".removed-com.example.extension-pre";
+    let backup_root = extensions_root.join(backup_remove);
+    let journal_path = extensions_root.join(".package-transaction.json");
+
+    // Simulate crash during removal after registry cleared the disabled flag and directory moved.
+    std::fs::rename(&extension_root, &backup_root).unwrap();
+    let mut reg = nanika_config::ExtensionRegistryTransaction::begin(&store).unwrap();
+    reg.remove("com.example.extension");
+    reg.save().unwrap();
+    drop(reg);
+
+    // First verify inconsistent state (both live and backup exist) fails and keeps the journal.
+    std::fs::create_dir_all(&extension_root).unwrap();
+    std::fs::write(
+        &journal_path,
+        serde_json::to_vec(&serde_json::json!({
+            "operation": "remove",
+            "extensionId": "com.example.extension",
+            "version": null,
+            "backupName": backup_remove,
+            "previousEnabled": false
+        }))
+        .unwrap()
+    )
+    .unwrap();
+    let error = repair_package_transaction(&paths, &store).unwrap_err();
+    assert!(error.to_string().contains("inconsistent state"), "{error}");
+    assert!(journal_path.is_file());
+
+    // Remove the bogus empty live dir so rollback can restore backup and previous_enabled=false.
+    std::fs::remove_dir_all(&extension_root).unwrap();
+    assert_eq!(
+        repair_package_transaction(&paths, &store).unwrap(),
+        PackageRepairOutcome::RolledBack
+    );
+    assert!(extension_root.is_dir());
+    assert!(!journal_path.exists());
+    let loaded = nanika_config::ExtensionRegistryConfig::load(&store).unwrap();
+    assert!(!loaded.is_enabled("com.example.extension"));
+    cleanup(&root);
 }

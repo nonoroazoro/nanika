@@ -13,8 +13,8 @@ mod adapter;
 mod adapter;
 
 pub use adapter::{
-    HotkeyTimingObserver, LanguageChangeObserver, ProcessTree, SingleInstance, acquire_instance,
-    atomic_replace, clipboard_revision, clipboard_revision_is_after, companion_executable,
+    LanguageChangeObserver, ProcessTree, SingleInstance, acquire_instance, atomic_replace,
+    clipboard_revision, clipboard_revision_is_after, companion_executable,
     configure_process_command, keyboard_layout_labels, make_executable, open_regular_file,
     prefers_reduced_motion, product_paths, report_fatal_error, signal_activate, target_platform,
     target_triple
@@ -42,6 +42,12 @@ pub use startup_status::*;
 #[path = "contracts/ProductPaths.rs"]
 mod product_paths;
 pub use product_paths::*;
+#[path = "shared/BoundedWorker.rs"]
+mod bounded_worker;
+pub(crate) use bounded_worker::BoundedWorker;
+#[path = "shared/HotkeyTimingObserver.rs"]
+mod hotkey_timing_observer;
+pub use hotkey_timing_observer::HotkeyTimingObserver;
 #[path = "shared/ClipboardService.rs"]
 mod clipboard_service;
 pub use clipboard_service::*;

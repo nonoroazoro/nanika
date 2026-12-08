@@ -3,8 +3,11 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use nanika_platform::atomic_replace;
+
+static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 use jsonc_parser::{ParseOptions, errors::ParseError, parse_to_serde_value};
 use serde::{Serialize, de::DeserializeOwned};
@@ -42,10 +45,6 @@ pub(crate) fn save_jsonc<T: Serialize>(
     value: &T,
     backup: Option<&Path>
 ) -> Result<(), ConfigError> {
-    let path = path.as_ref();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
     let mut text = serde_json::to_string_pretty(value)?;
     text.push('\n');
     save_atomic(path, text.as_bytes(), backup)
@@ -61,12 +60,13 @@ pub(crate) fn save_atomic(
         fs::create_dir_all(parent)?;
     }
     let temporary = path.with_extension(format!(
-        "tmp-{}-{}",
+        "tmp-{}-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|error| ConfigError::Invalid(error.to_string()))?
-            .as_nanos()
+            .as_nanos(),
+        TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
     ));
     let result = (|| {
         let mut file = OpenOptions::new()
@@ -123,12 +123,13 @@ fn copy_atomic(source: &Path, target: &Path) -> Result<(), ConfigError> {
         fs::create_dir_all(parent)?;
     }
     let temporary = target.with_extension(format!(
-        "backup-tmp-{}-{}",
+        "backup-tmp-{}-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|error| ConfigError::Invalid(error.to_string()))?
-            .as_nanos()
+            .as_nanos(),
+        TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
     ));
     let result = (|| {
         let mut input = File::open(source)?;
@@ -156,24 +157,41 @@ fn parse_error(error: ParseError) -> ConfigError {
 mod extension_registry_transaction;
 pub use extension_registry_transaction::*;
 
-/// Unknown versions must never enter managed cleanup or overwrite paths.
+/// Unknown versions and syntax errors must never enter managed overwrite paths.
 /// Known historical versions must be migrated before this admission check.
-pub(crate) fn _ensure_supported_format(path: &Path) -> Result<(), ConfigError> {
-    match load_jsonc::<serde_json::Value>(path) {
-        Ok(value) => {
-            if let Some(version) = value
-                .get("formatVersion")
-                .and_then(serde_json::Value::as_u64)
-                && version != u64::from(CONFIG_FORMAT_VERSION)
-            {
+pub(crate) fn _ensure_supported_value(
+    value: &serde_json::Value,
+    path: &Path
+) -> Result<(), ConfigError> {
+    if !value.is_object() {
+        return Err(ConfigError::Invalid(format!(
+            "configuration root must be a JSON object at {}; existing file was preserved",
+            path.display()
+        )));
+    }
+    if let Some(version) = value.get("formatVersion") {
+        match version.as_u64() {
+            Some(version) if version == u64::from(CONFIG_FORMAT_VERSION) => {}
+            Some(version) => {
                 return Err(ConfigError::Invalid(format!(
                     "unsupported configuration format {version} at {}; existing file was preserved",
                     path.display()
                 )));
             }
-            Ok(())
+            None => {
+                return Err(ConfigError::Invalid(format!(
+                    "unsupported configuration format at {}; existing file was preserved",
+                    path.display()
+                )));
+            }
         }
-        Err(ConfigError::Parse(_)) => Ok(()),
+    }
+    Ok(())
+}
+
+pub(crate) fn _ensure_supported_format(path: &Path) -> Result<(), ConfigError> {
+    match load_jsonc::<serde_json::Value>(path) {
+        Ok(value) => _ensure_supported_value(&value, path),
         Err(ConfigError::Io(error)) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error)
     }

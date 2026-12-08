@@ -1,5 +1,5 @@
 use std::fs::{self, OpenOptions};
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,9 @@ pub(crate) struct PackageTransaction {
     pub(crate) operation: String,
     pub(crate) extension_id: String,
     pub(crate) version: Option<String>,
-    pub(crate) backup_name: String
+    pub(crate) backup_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) previous_enabled: Option<bool>
 }
 
 impl PackageTransaction {
@@ -25,38 +27,52 @@ impl PackageTransaction {
             operation: "replace".to_owned(),
             extension_id: extension_id.to_owned(),
             version: Some(version.to_owned()),
-            backup_name: backup_name.to_owned()
+            backup_name: backup_name.to_owned(),
+            previous_enabled: None
         }
     }
 
-    pub(crate) fn removal(extension_id: &str, backup_name: &str) -> Self {
+    pub(crate) fn removal(extension_id: &str, backup_name: &str, previous_enabled: bool) -> Self {
         Self {
             operation: "remove".to_owned(),
             extension_id: extension_id.to_owned(),
             version: None,
-            backup_name: backup_name.to_owned()
+            backup_name: backup_name.to_owned(),
+            previous_enabled: Some(previous_enabled)
         }
     }
 
     pub(crate) fn load(root: &Path) -> Result<Option<Self>, ExtensionPackageError> {
         let path = root.join(TRANSACTION_FILE);
-        match fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|error| {
-                ExtensionPackageError::Manifest(format!(
-                    "package transaction journal is invalid: {error}"
-                ))
-            }),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error.into())
+        let file = match nanika_platform::open_regular_file(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into())
+        };
+        let mut bytes = Vec::new();
+        file.take(64 * 1024 + 1).read_to_end(&mut bytes)?;
+        if bytes.len() > 64 * 1024 {
+            return Err(ExtensionPackageError::Manifest(
+                "package transaction journal exceeds size limit".to_owned()
+            ));
         }
+        serde_json::from_slice(&bytes).map(Some).map_err(|error| {
+            ExtensionPackageError::Manifest(format!(
+                "package transaction journal is invalid: {error}"
+            ))
+        })
     }
 
     pub(crate) fn save(&self, root: &Path) -> Result<(), ExtensionPackageError> {
         let path = root.join(TRANSACTION_FILE);
-        if path.exists() {
-            return Err(ExtensionPackageError::Manifest(
-                "an incomplete package transaction requires explicit repair".to_owned()
-            ));
+        match fs::symlink_metadata(&path) {
+            Ok(_) => {
+                return Err(ExtensionPackageError::Manifest(
+                    "an incomplete package transaction requires explicit repair".to_owned()
+                ));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into())
         }
         let temporary = root.join(format!(".package-transaction-{}.partial", Uuid::new_v4()));
         let result = (|| {
@@ -112,8 +128,29 @@ impl PackageTransaction {
                 })?;
                 semver::Version::parse(version)
                     .map_err(|error| ExtensionPackageError::Manifest(error.to_string()))?;
+                let expected_prefix = format!(".replaced-{version}-");
+                if self
+                    .backup_name
+                    .strip_prefix(&expected_prefix)
+                    .is_none_or(str::is_empty)
+                {
+                    return Err(ExtensionPackageError::Manifest(
+                        "replacement transaction journal has an invalid backup name".to_owned()
+                    ));
+                }
             }
-            "remove" if self.version.is_none() => {}
+            "remove" if self.version.is_none() => {
+                let expected_prefix = format!(".removed-{}-", self.extension_id);
+                if self
+                    .backup_name
+                    .strip_prefix(&expected_prefix)
+                    .is_none_or(str::is_empty)
+                {
+                    return Err(ExtensionPackageError::Manifest(
+                        "removal transaction journal has an invalid backup name".to_owned()
+                    ));
+                }
+            }
             "remove" => {
                 return Err(ExtensionPackageError::Manifest(
                     "removal transaction journal unexpectedly has a version".to_owned()

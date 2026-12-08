@@ -432,3 +432,243 @@ fn active_refresh_allows_queries_but_serializes_catalog_mutations() {
     assert!(matches!(next_work(&state), Some(ExtensionWork::Refresh(_))));
     assert!(state.0.lock().unwrap().refresh_pending);
 }
+
+#[test]
+fn full_queue_fails_non_coalescable_operations_fast_while_queries_and_text_reads_coalesce() {
+    let owner = nanika_search::SearchOwner::spawn(Default::default()).unwrap();
+    let coordinator = crate::ExtensionSearchCoordinator::new();
+    let (started_tx, started_rx) = mpsc::sync_channel(1);
+    let (release_tx, release_rx) = mpsc::sync_channel::<()>(1);
+    coordinator
+        .register_source(
+            "test.busy",
+            crate::ExtensionRuntimeSource {
+                state_access: None,
+                localization: None,
+                activation: nanika_extension_package::ExtensionActivation::OnDemand,
+                start: Box::new(move || {
+                    let _ = started_tx.send(());
+                    let _ = release_rx.recv_timeout(Duration::from_secs(5));
+                    Err(std::io::Error::other("held during activation"))
+                })
+            },
+            owner.handle(),
+            Default::default(),
+            Default::default()
+        )
+        .unwrap();
+    let worker = coordinator.worker("test.busy").unwrap();
+    let instance = coordinator.instance_id("test.busy").unwrap();
+    // First operation enters activation and blocks inside `start`; next 16 fill the queue.
+    let _first = coordinator
+        .invoke("test.busy", instance, 1, "entry", "action")
+        .unwrap();
+    started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+
+    for index in 0..16 {
+        let _ = coordinator
+            .invoke("test.busy", instance, 1, format!("entry-{index}"), "action")
+            .unwrap();
+    }
+
+    let started = std::time::Instant::now();
+    let busy = coordinator
+        .invoke("test.busy", instance, 1, "overflow", "action")
+        .unwrap_err();
+    assert!(started.elapsed() < Duration::from_millis(200));
+    assert!(matches!(
+        busy,
+        crate::OperationError::Host {
+            code: crate::OperationErrorCode::OperationPending,
+            ..
+        }
+    ));
+
+    let view_err = coordinator
+        .view_event(
+            "test.busy",
+            instance,
+            1,
+            "view",
+            1,
+            nanika_protocol::ViewEvent::Resumed
+        )
+        .unwrap_err();
+    assert!(matches!(
+        view_err,
+        crate::OperationError::Host {
+            code: crate::OperationErrorCode::OperationPending,
+            ..
+        }
+    ));
+
+    let refresh_err = coordinator.refresh("test.busy", 1).unwrap_err();
+    assert!(matches!(
+        refresh_err,
+        crate::OperationError::Host {
+            code: crate::OperationErrorCode::OperationPending,
+            ..
+        }
+    ));
+
+    let (config_tx, _config_rx) = mpsc::sync_channel(1);
+    let config_err = worker
+        .apply_configuration(
+            "cfg-overflow".into(),
+            Default::default(),
+            true,
+            Arc::new(|_| {}),
+            config_tx
+        )
+        .unwrap_err();
+    assert!(matches!(
+        config_err,
+        crate::OperationError::Host {
+            code: crate::OperationErrorCode::OperationPending,
+            ..
+        }
+    ));
+
+    // Coalescable query and text read still succeed without blocking when the queue is full.
+    worker.query(1, "q1");
+    worker.query(2, "q2");
+    let wake1_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let wake1_flag = Arc::clone(&wake1_count);
+    let (read1_tx, read1_rx) = mpsc::channel();
+    worker
+        .read_text(crate::ExtensionTextRead {
+            request_id: 1,
+            generation: 1,
+            view_id: "view".into(),
+            read: nanika_protocol::TextRead {
+                document_id: "doc".into(),
+                revision: "1".into(),
+                index: 0
+            }
+            .into(),
+            completion: crate::TextReadSender::new(
+                read1_tx,
+                Some(Arc::new(move || {
+                    wake1_flag.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }))
+            )
+        })
+        .unwrap();
+    let wake2_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let wake2_flag = Arc::clone(&wake2_count);
+    let (read2_tx, read2_rx) = mpsc::channel();
+    worker
+        .read_text(crate::ExtensionTextRead {
+            request_id: 2,
+            generation: 1,
+            view_id: "view".into(),
+            read: nanika_protocol::TextRead {
+                document_id: "doc".into(),
+                revision: "2".into(),
+                index: 0
+            }
+            .into(),
+            completion: crate::TextReadSender::new(
+                read2_tx,
+                Some(Arc::new(move || {
+                    wake2_flag.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }))
+            )
+        })
+        .unwrap();
+    assert!(matches!(
+        read1_rx.recv_timeout(Duration::from_millis(200)),
+        Ok(Err(crate::OperationError::Host {
+            code: crate::OperationErrorCode::Cancelled,
+            ..
+        }))
+    ));
+    assert_eq!(wake1_count.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+    let _ = release_tx.send(());
+    coordinator.shutdown();
+    assert!(read2_rx.recv_timeout(Duration::from_secs(1)).is_ok());
+    assert_eq!(wake2_count.load(std::sync::atomic::Ordering::SeqCst), 1);
+    owner.shutdown();
+}
+
+#[test]
+fn worker_lifetime_drop_wakes_and_completes_pending_text_read() {
+    let state = Arc::new((Mutex::new(ExtensionSearchState::default()), Condvar::new()));
+    let wake_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let wake_flag = Arc::clone(&wake_count);
+    let (tx, rx) = mpsc::channel();
+    state.0.lock().unwrap().text_read = Some(crate::ExtensionTextRead {
+        request_id: 9,
+        generation: 1,
+        view_id: "view".into(),
+        read: nanika_protocol::TextRead {
+            document_id: "doc".into(),
+            revision: "1".into(),
+            index: 0
+        }
+        .into(),
+        completion: crate::TextReadSender::new(
+            tx,
+            Some(Arc::new(move || {
+                wake_flag.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }))
+        )
+    });
+    drop(crate::ExtensionWorkerLifetime {
+        state,
+        notifier: Arc::new(Mutex::new(None))
+    });
+    let error = rx
+        .recv_timeout(Duration::from_secs(1))
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        error,
+        crate::OperationError::new(crate::OperationErrorCode::ExtensionUnavailable)
+    );
+    assert_eq!(wake_count.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[test]
+fn text_read_sender_wakes_once_after_channel_delivery_and_on_drop() {
+    let wake_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let wake_flag = Arc::clone(&wake_count);
+    let (tx, rx) = mpsc::channel();
+    let sender = crate::TextReadSender::new(
+        tx,
+        Some(Arc::new(move || {
+            wake_flag.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }))
+    );
+    let chunk = nanika_protocol::SourceChunk::Text {
+        chunk: nanika_protocol::TextChunk {
+            document_id: "doc".into(),
+            revision: "1".into(),
+            index: 0,
+            value: "hello".into()
+        }
+    };
+    sender.send(Ok(chunk.clone()));
+    assert_eq!(wake_count.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(1)).unwrap().unwrap(),
+        chunk
+    );
+
+    let drop_wakes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let drop_flag = Arc::clone(&drop_wakes);
+    let (drop_tx, drop_rx) =
+        mpsc::channel::<Result<nanika_protocol::SourceChunk, crate::OperationError>>();
+    drop(crate::TextReadSender::new(
+        drop_tx,
+        Some(Arc::new(move || {
+            drop_flag.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }))
+    ));
+    assert_eq!(drop_wakes.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(matches!(
+        drop_rx.recv_timeout(Duration::from_secs(1)),
+        Err(mpsc::RecvTimeoutError::Disconnected)
+    ));
+}

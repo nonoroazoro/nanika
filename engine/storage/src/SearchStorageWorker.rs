@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
@@ -7,12 +7,12 @@ use nanika_search::{SearchHandle, UsageKey};
 
 use crate::{
     HostDatabase, SearchStorageCommand, SearchStorageFailure, SearchStorageState,
-    StorageQueueError, extension_id::is_valid_extension_id
+    StorageQueueError, is_valid_extension_id
 };
 
 /// Serialized owner for search-related host database writes.
 pub struct SearchStorageWorker {
-    commands: SyncSender<SearchStorageCommand>,
+    commands: Mutex<Option<SyncSender<SearchStorageCommand>>>,
     last_failure: Arc<Mutex<Option<SearchStorageFailure>>>,
     search: Arc<Mutex<Option<SearchHandle>>>,
     thread: Mutex<Option<JoinHandle<()>>>
@@ -133,8 +133,7 @@ impl SearchStorageWorker {
                             database.reset_usage(),
                             response,
                             Some(crate::PersistedUsageChange::Reset)
-                        ),
-                        SearchStorageCommand::Shutdown => break
+                        )
                     };
                     let result = result.map_err(|error| error.to_string());
                     let committed = result.is_ok();
@@ -168,7 +167,7 @@ impl SearchStorageWorker {
             .map_err(|_| "storage owner closed during initialization".to_owned())??;
         Ok((
             Self {
-                commands,
+                commands: Mutex::new(Some(commands)),
                 last_failure,
                 search,
                 thread: Mutex::new(Some(thread))
@@ -193,7 +192,7 @@ impl SearchStorageWorker {
             return Err(StorageQueueError::InvalidExtensionId);
         }
         let (response, result) = mpsc::sync_channel(1);
-        self.send(
+        self._send(
             SearchStorageCommand::RegisterBuiltInExtension {
                 extension_id,
                 response
@@ -209,7 +208,7 @@ impl SearchStorageWorker {
         used_at: u64
     ) -> Result<crate::StorageCommit, StorageQueueError> {
         let (response, result) = mpsc::sync_channel(1);
-        self.send(
+        self._send(
             SearchStorageCommand::RecordHistory {
                 history_key: history_key.into(),
                 display_query: display_query.into(),
@@ -229,7 +228,7 @@ impl SearchStorageWorker {
         executed_at: u64
     ) -> Result<crate::StorageCommit, StorageQueueError> {
         let (response, result) = mpsc::sync_channel(1);
-        self.send(
+        self._send(
             SearchStorageCommand::RecordUsage {
                 extension_id: extension_id.into(),
                 entry_id: entry_id.into(),
@@ -244,7 +243,7 @@ impl SearchStorageWorker {
 
     pub fn reset_usage(&self) -> Result<crate::StorageCommit, StorageQueueError> {
         let (response, result) = mpsc::sync_channel(1);
-        self.send(SearchStorageCommand::ResetUsage { response }, result)
+        self._send(SearchStorageCommand::ResetUsage { response }, result)
     }
 
     pub fn record_execution(
@@ -256,7 +255,7 @@ impl SearchStorageWorker {
         executed_at: u64
     ) -> Result<crate::StorageCommit, StorageQueueError> {
         let (response, result) = mpsc::sync_channel(1);
-        self.send(
+        self._send(
             SearchStorageCommand::RecordExecution {
                 history_key: history_key.into(),
                 display_query: display_query.into(),
@@ -277,21 +276,27 @@ impl SearchStorageWorker {
     }
 
     pub fn shutdown(&self) {
-        self.stop();
+        self._stop();
     }
 
-    fn send(
+    fn _send(
         &self,
         command: SearchStorageCommand,
         response: Receiver<Result<(), String>>
     ) -> Result<crate::StorageCommit, StorageQueueError> {
-        self.commands
-            .send(command)
-            .map_err(|_| StorageQueueError::Closed)?;
-        Ok(crate::StorageCommit::new(response))
+        let commands = self
+            .commands
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let sender = commands.as_ref().ok_or(StorageQueueError::Closed)?;
+        match sender.try_send(command) {
+            Ok(()) => Ok(crate::StorageCommit::new(response)),
+            Err(TrySendError::Full(_)) => Err(StorageQueueError::Full),
+            Err(TrySendError::Disconnected(_)) => Err(StorageQueueError::Closed)
+        }
     }
 
-    fn stop(&self) {
+    fn _stop(&self) {
         let mut thread = self
             .thread
             .lock()
@@ -299,9 +304,13 @@ impl SearchStorageWorker {
         if thread.is_none() {
             return;
         }
-        if self.commands.send(SearchStorageCommand::Shutdown).is_err() {
-            tracing::error!("storage owner closed before shutdown was requested");
-        }
+        // Dropping the sender lets the worker drain every already-admitted write before exiting.
+        let sender = self
+            .commands
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take();
+        drop(sender);
         if let Some(thread) = thread.take()
             && thread.join().is_err()
         {
@@ -344,6 +353,6 @@ fn _notify_search(
 
 impl Drop for SearchStorageWorker {
     fn drop(&mut self) {
-        self.stop();
+        self._stop();
     }
 }

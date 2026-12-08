@@ -1,7 +1,27 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Condvar, Mutex};
 
-use crate::{ExtensionOperationReservation, OperationError, OperationErrorCode as Code};
+use crate::{OperationError, OperationErrorCode as Code};
+
+pub(crate) struct ExtensionOperationReservation {
+    _gate: Arc<ExtensionOperationGate>,
+    _extension_id: String
+}
+
+impl ExtensionOperationReservation {
+    pub(crate) fn new(gate: Arc<ExtensionOperationGate>, extension_id: String) -> Self {
+        Self {
+            _gate: gate,
+            _extension_id: extension_id
+        }
+    }
+}
+
+impl Drop for ExtensionOperationReservation {
+    fn drop(&mut self) {
+        self._gate.release(&self._extension_id);
+    }
+}
 
 /// One accepted settings or lifecycle operation per installed extension.
 #[derive(Default)]

@@ -4,8 +4,7 @@ use nanika_search::UsageKey;
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
 use crate::{
-    ExtensionKind, StoredExtension, StoredExtensionLoad, StoredUsage,
-    extension_id::is_valid_extension_id
+    ExtensionKind, StoredExtension, StoredExtensionLoad, StoredUsage, is_valid_extension_id
 };
 
 const SCHEMA: &str = "
@@ -146,7 +145,7 @@ impl HostDatabase {
                 "invalid extension id".to_owned()
             ));
         }
-        self.connection.execute(
+        let updated = self.connection.execute(
             "INSERT INTO extensions (
                 extension_id, kind, version, install_path, package_digest
              ) VALUES (?1, 'external', ?2, ?3, ?4)
@@ -162,6 +161,14 @@ impl HostDatabase {
                 package_digest,
             ]
         )?;
+        if updated != 1 {
+            return Err(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT),
+                Some(format!(
+                    "extension {extension_id} conflicts with a built-in extension"
+                ))
+            ));
+        }
         Ok(())
     }
 

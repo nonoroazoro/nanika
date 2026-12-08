@@ -150,33 +150,52 @@ fn rejected_targeted_updates_leave_the_original_untouched() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[test]
-fn all_managed_writes_reject_unsupported_versions_without_touching_backups() {
-    let root = std::env::temp_dir().join(format!("nanika-version-{}", Uuid::new_v4()));
-    let store = ConfigStore::open(root.join("machine")).unwrap();
-    let path = store.extension_configuration_file("test.extension");
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let original = r#"{"formatVersion":2,"values":{"future":true}}"#;
-    std::fs::write(&path, original).unwrap();
-    let value = serde_json::json!({"formatVersion":1,"values":{}});
-    assert!(store.save(&path, &value).is_err());
-    assert!(
-        store
-            .update::<serde_json::Value>(&path, [("formatVersion".into(), 1.into())], |_| Ok(()))
-            .is_err()
-    );
-    assert!(
-        store
-            .update_object::<serde_json::Value>(&path, "values", [("future".into(), None)], |_| Ok(
-                ()
-            ))
-            .is_err()
-    );
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+fn _assert_rejected_without_overwrite(
+    root: &std::path::Path,
+    store: &ConfigStore,
+    path: &std::path::Path,
+    original: &str,
+    expect_parse_error: bool
+) {
+    std::fs::write(path, original).unwrap();
+    let save_err = store
+        .save(path, &serde_json::json!({"formatVersion": 1, "values": {}}))
+        .unwrap_err();
+    let update_err = store
+        .update::<serde_json::Value>(path, [("formatVersion".into(), 1.into())], |_| Ok(()))
+        .unwrap_err();
+    let update_object_err = store
+        .update_object::<serde_json::Value>(path, "values", [("key".into(), None)], |_| Ok(()))
+        .unwrap_err();
+    for error in [save_err, update_err, update_object_err] {
+        if expect_parse_error {
+            assert!(matches!(error, ConfigError::Parse(_)), "got {error:?}");
+        } else {
+            assert!(matches!(error, ConfigError::Invalid(_)), "got {error:?}");
+        }
+    }
+    assert_eq!(std::fs::read_to_string(path).unwrap(), original);
     assert!(
         !root
             .join("machine/backups/config/extensions/test.extension/settings.jsonc")
             .exists()
+    );
+}
+
+#[test]
+fn all_managed_writes_reject_unsupported_versions_without_touching_backups() {
+    let root = std::env::temp_dir().join(format!("nanika-version-{}", Uuid::new_v4()));
+    let store = ConfigStore::open(root.join("machine")).unwrap();
+    let path = store
+        .extension_configuration_file("test.extension")
+        .unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    _assert_rejected_without_overwrite(
+        &root,
+        &store,
+        &path,
+        r#"{"formatVersion":2,"values":{"future":true}}"#,
+        false
     );
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -191,5 +210,90 @@ fn configuration_is_fixed_under_the_data_root() {
     assert!(store.save(&outside, &serde_json::json!({})).is_err());
     assert!(!outside.exists());
     assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn extension_configuration_file_rejects_invalid_extension_ids() {
+    let root = std::env::temp_dir().join(format!("nanika-invalid-ext-id-{}", Uuid::new_v4()));
+    let store = ConfigStore::open(root.join("machine")).unwrap();
+    for bad_id in ["foo/bar", "../escape", "CON", ""] {
+        assert!(matches!(
+            store.extension_configuration_file(bad_id),
+            Err(ConfigError::Invalid(_))
+        ));
+    }
+    assert!(
+        store
+            .extension_configuration_file("com.nanika.chat")
+            .is_ok()
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn syntax_broken_non_object_and_non_integer_version_files_are_rejected_without_overwrite() {
+    let root = std::env::temp_dir().join(format!("nanika-syntax-guard-{}", Uuid::new_v4()));
+    let store = ConfigStore::open(root.join("machine")).unwrap();
+    let path = store
+        .extension_configuration_file("test.extension")
+        .unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    for (original, expect_parse_error) in [
+        ("{ malformed", true),
+        ("", false),
+        ("// comment only\n", false),
+        ("[]", false),
+        ("null", false),
+        ("\"text\"", false),
+        (r#"{"formatVersion":"2","values":{}}"#, false),
+        (r#"{"formatVersion":1.5,"values":{}}"#, false)
+    ] {
+        _assert_rejected_without_overwrite(&root, &store, &path, original, expect_parse_error);
+    }
+
+    let non_object_member = r#"{"formatVersion":1,"values":[]}"#;
+    std::fs::write(&path, non_object_member).unwrap();
+    let err = store
+        .update_object::<serde_json::Value>(
+            &path,
+            "values",
+            [("key".into(), Some(serde_json::json!(true)))],
+            |_| Ok(())
+        )
+        .unwrap_err();
+    assert!(matches!(err, ConfigError::Invalid(_)));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), non_object_member);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn concurrent_atomic_saves_do_not_collide_on_temp_names() {
+    let root = std::env::temp_dir().join(format!("nanika-concurrent-save-{}", Uuid::new_v4()));
+    let store = ConfigStore::open(root.join("machine")).unwrap();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
+    let workers = (0..4)
+        .map(|index| {
+            let store = store.clone();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                let path = store
+                    .extension_configuration_file(&format!("com.example.ext{index}"))
+                    .unwrap();
+                barrier.wait();
+                for round in 0..10 {
+                    store
+                        .save(
+                            &path,
+                            &serde_json::json!({"formatVersion": 1, "values": {"round": round}})
+                        )
+                        .unwrap();
+                }
+            })
+        })
+        .collect::<Vec<_>>();
+    for worker in workers {
+        worker.join().unwrap();
+    }
     std::fs::remove_dir_all(root).unwrap();
 }

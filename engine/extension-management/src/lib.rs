@@ -30,6 +30,8 @@ mod installed_extension;
 mod package;
 #[path = "PackageOperation.rs"]
 mod package_operation;
+#[path = "PackageRepairOutcome.rs"]
+mod package_repair_outcome;
 #[path = "PackageTransaction.rs"]
 mod package_transaction;
 #[path = "PreferredWindowSize.rs"]
@@ -57,6 +59,7 @@ pub use extension_target::*;
 pub use installed_extension::*;
 pub use package::*;
 pub(crate) use package_operation::*;
+pub use package_repair_outcome::PackageRepairOutcome;
 pub(crate) use package_transaction::*;
 pub use root_search_contribution::*;
 pub(crate) use staged_package::*;
@@ -84,6 +87,3 @@ pub use configuration_menu_item::ConfigurationMenuItem;
 #[path = "ConfigurationMenuGroup.rs"]
 mod configuration_menu_group;
 pub use configuration_menu_group::ConfigurationMenuGroup;
-
-#[path = "ExtensionProtocolWire.rs"]
-mod extension_protocol_wire;

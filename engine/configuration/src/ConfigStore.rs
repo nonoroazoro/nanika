@@ -9,8 +9,8 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::{
-    _ensure_supported_format, ConfigError, ConfigOptions, backup_path, load_jsonc,
-    relative_config_path, save_atomic, save_jsonc
+    _ensure_supported_format, _ensure_supported_value, ConfigError, ConfigOptions, backup_path,
+    load_jsonc, relative_config_path, save_atomic, save_jsonc
 };
 
 /// Configuration stored inside the application data directory.
@@ -49,11 +49,17 @@ impl ConfigStore {
         self.config_root.join("extensions.jsonc")
     }
 
-    pub fn extension_configuration_file(&self, extension_id: &str) -> PathBuf {
-        self.config_root
+    pub fn extension_configuration_file(&self, extension_id: &str) -> Result<PathBuf, ConfigError> {
+        if !nanika_foundation::is_valid_extension_id(extension_id) {
+            return Err(ConfigError::Invalid(format!(
+                "invalid extension id: {extension_id}"
+            )));
+        }
+        Ok(self
+            .config_root
             .join("extensions")
             .join(extension_id)
-            .join("settings.jsonc")
+            .join("settings.jsonc"))
     }
 
     /// Parse a JSONC file into a typed Rust boundary.
@@ -88,11 +94,17 @@ impl ConfigStore {
         let path = path.as_ref();
         relative_config_path(&self.config_root, path)?;
 
-        let existing = if path.is_file() {
-            fs::read_to_string(path)?
-        } else {
-            "{}\n".to_owned()
+        let existing = match fs::read(path) {
+            Ok(bytes) => {
+                String::from_utf8(bytes).map_err(|error| ConfigError::Parse(error.to_string()))?
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => "{}\n".to_owned(),
+            Err(error) => return Err(error.into())
         };
+        let existing_value: Value =
+            jsonc_parser::parse_to_serde_value(&existing, &ParseOptions::default())
+                .map_err(|error| ConfigError::Parse(error.to_string()))?;
+        _ensure_supported_value(&existing_value, path)?;
         let root = CstRootNode::parse(&existing, &ParseOptions::default())
             .map_err(|error| ConfigError::Parse(error.to_string()))?;
         let object = root.object_value_or_set();
@@ -111,7 +123,6 @@ impl ConfigStore {
         let typed = jsonc_parser::parse_to_serde_value(&text, &ParseOptions::default())
             .map_err(|error| ConfigError::Parse(error.to_string()))?;
         validate(&typed).map_err(ConfigError::Invalid)?;
-        _ensure_supported_format(path)?;
         let backup = backup_path(&self.machine_root, &self.config_root, path)?;
         save_atomic(path, text.as_bytes(), Some(&backup))?;
         Ok(typed)
@@ -128,7 +139,20 @@ impl ConfigStore {
         let path = path.as_ref();
         relative_config_path(&self.config_root, path)?;
 
-        let existing = fs::read_to_string(path)?;
+        let existing = String::from_utf8(fs::read(path)?)
+            .map_err(|error| ConfigError::Parse(error.to_string()))?;
+        let existing_value: Value =
+            jsonc_parser::parse_to_serde_value(&existing, &ParseOptions::default())
+                .map_err(|error| ConfigError::Parse(error.to_string()))?;
+        _ensure_supported_value(&existing_value, path)?;
+        if let Some(member) = existing_value.get(object_name)
+            && !member.is_object()
+        {
+            return Err(ConfigError::Invalid(format!(
+                "configuration member {object_name} must be a JSON object at {}; existing file was preserved",
+                path.display()
+            )));
+        }
         let root = CstRootNode::parse(&existing, &ParseOptions::default())
             .map_err(|error| ConfigError::Parse(error.to_string()))?;
         let object = root.object_value_or_set().object_value_or_set(object_name);
@@ -149,7 +173,6 @@ impl ConfigStore {
         let typed = jsonc_parser::parse_to_serde_value(&text, &ParseOptions::default())
             .map_err(|error| ConfigError::Parse(error.to_string()))?;
         validate(&typed).map_err(ConfigError::Invalid)?;
-        _ensure_supported_format(path)?;
         let backup = backup_path(&self.machine_root, &self.config_root, path)?;
         save_atomic(path, text.as_bytes(), Some(&backup))?;
         Ok(typed)

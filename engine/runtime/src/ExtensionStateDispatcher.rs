@@ -4,7 +4,12 @@ use nanika_protocol::{
     ExtensionStateFailureKind as Failure, ExtensionStateRequest, ExtensionStateResponse, Message
 };
 
-use crate::{ExtensionInstance, ExtensionStateAccess, ExtensionStateOperation, ExtensionWrite};
+use crate::{ExtensionInstance, ExtensionStateAccess, ExtensionWrite};
+
+pub(crate) struct ExtensionStateOperation {
+    pub(crate) request_id: String,
+    pub(crate) request: ExtensionStateRequest
+}
 
 /// Reader-side admission never waits on disk or on a blocked extension stdin.
 pub(crate) struct ExtensionStateDispatcher {

@@ -1,4 +1,4 @@
-use crate::ClipboardWritePermit;
+use crate::{ClipboardWritePermit, PlatformError};
 use std::sync::{Arc, Condvar, Mutex};
 
 /// Preparation, queueing and execution share the same bounded admission budget.
@@ -13,13 +13,15 @@ impl ClipboardWriteBudget {
         self: &Arc<Self>,
         image: bool,
         cancelled: &mut dyn FnMut() -> bool
-    ) -> Result<ClipboardWritePermit, String> {
+    ) -> Result<ClipboardWritePermit, PlatformError> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         // One PNG credit bounds encoded-image residency across preparation,
         // queued admission and native execution.
         loop {
             if cancelled() {
-                return Err("clipboard preparation was interrupted before admission".into());
+                return Err(PlatformError::Message(
+                    "clipboard preparation was interrupted before admission".into()
+                ));
             }
             if state.0 < 8 && !(image && state.1) {
                 break;

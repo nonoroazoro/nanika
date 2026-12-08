@@ -67,13 +67,17 @@ impl ProcessTree {
 pub fn configure_process_command(command: &mut std::process::Command) {
     use std::os::unix::process::CommandExt;
 
-    command.process_group(0);
     // macOS pipe creation and CLOEXEC are separate syscalls. Another thread's
     // half-created pipe must not keep an unrelated extension's output alive.
     // Set flags instead of closing here so Rust can still report exec failures
     // through its private error pipe. Only stdio survives a successful exec.
     unsafe {
         command.pre_exec(|| {
+            // A fresh session owns its process group (pgid == pid) and detaches any controlling
+            // terminal so non-terminal children cannot stop on SIGTTIN/SIGTTOU.
+            if libc::setsid() == -1 {
+                return Err(io::Error::last_os_error());
+            }
             // close_fds uses allocation-free, async-signal-safe operations here.
             close_fds::set_fds_cloexec(3, &[]);
             Ok(())

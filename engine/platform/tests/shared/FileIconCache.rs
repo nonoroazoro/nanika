@@ -139,7 +139,7 @@ fn clipboard_images_use_upright_content_thumbnails() {
         }
     }
 
-    let list_pixels = crate::file_icon::cached_list_pixels(&source, &[]).expect("list icon");
+    let list_pixels = crate::file_icon::cached_list_pixels(&source).expect("list icon");
     assert_eq!(list_pixels.len(), 128 * 128 * 4);
     // A red/blue image must not become a content thumbnail in the list. Its row represents
     // the native file association, while the collection preview represents content.

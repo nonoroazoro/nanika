@@ -26,7 +26,9 @@ fn reveal_requires_its_own_permission_before_accessing_the_platform() {
 fn clipboard_and_payload_unavailability_do_not_disable_process_launch() {
     let router = HostServiceRouter {
         system: Default::default(),
-        launcher: Ok(ProcessLauncher::spawn().expect("launcher")),
+        launcher: Ok(std::sync::Arc::new(
+            ProcessLauncher::spawn().expect("launcher")
+        )),
         clipboard: Err("clipboard unavailable".to_owned()),
         extension_data_root: Err("payload unavailable".to_owned()),
         permissions: Default::default()

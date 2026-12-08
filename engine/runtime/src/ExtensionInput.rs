@@ -1,26 +1,30 @@
-use std::io::{self, BufWriter};
-use std::process::ChildStdin;
+use std::io::{self, BufWriter, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, SyncSender};
 use std::thread::JoinHandle;
 
-use nanika_protocol::write_frame;
+use nanika_protocol::{FrameError, Message, write_frame};
 
 /// Bounded capacity covering host requests plus concurrent state worker and rejection replies.
 const EXTENSION_INPUT_CAPACITY: usize = 32;
 
-/// One bounded writer per child. The process owner remains able to terminate a blocked pipe.
+/// Each producer owns its write acknowledgement; replies cannot cross callers.
+pub(crate) struct ExtensionWrite {
+    pub(crate) message: Message,
+    pub(crate) completion: SyncSender<Result<(), FrameError>>
+}
+
+/// One bounded writer per transport. The transport owner remains able to terminate a blocked pipe.
 pub(crate) struct ExtensionInput {
-    _requests: Option<SyncSender<crate::ExtensionWrite>>,
+    _requests: Option<SyncSender<ExtensionWrite>>,
     _finished: Arc<AtomicBool>,
     _thread: JoinHandle<()>
 }
 
 impl ExtensionInput {
-    pub(crate) fn spawn(input: ChildStdin) -> io::Result<Self> {
-        let (requests, pending) =
-            mpsc::sync_channel::<crate::ExtensionWrite>(EXTENSION_INPUT_CAPACITY);
+    pub(crate) fn spawn(input: impl Write + Send + 'static) -> io::Result<Self> {
+        let (requests, pending) = mpsc::sync_channel::<ExtensionWrite>(EXTENSION_INPUT_CAPACITY);
         let finished = Arc::new(AtomicBool::new(false));
         let worker_finished = Arc::clone(&finished);
         let thread = std::thread::Builder::new()
@@ -48,7 +52,7 @@ impl ExtensionInput {
         })
     }
 
-    pub(crate) fn sender(&self) -> Option<&SyncSender<crate::ExtensionWrite>> {
+    pub(crate) fn sender(&self) -> Option<&SyncSender<ExtensionWrite>> {
         self._requests.as_ref()
     }
 

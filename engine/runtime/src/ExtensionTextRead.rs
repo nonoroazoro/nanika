@@ -4,6 +4,5 @@ pub(crate) struct ExtensionTextRead {
     pub(crate) generation: u64,
     pub(crate) view_id: String,
     pub(crate) read: nanika_protocol::SourceRead,
-    pub(crate) completion:
-        std::sync::mpsc::Sender<Result<nanika_protocol::SourceChunk, crate::OperationError>>
+    pub(crate) completion: crate::TextReadSender
 }

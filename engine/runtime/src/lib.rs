@@ -26,14 +26,17 @@ pub use extension_resource_scope::ExtensionResourceScope;
 mod built_in_extension;
 #[path = "BuiltInExtensionInventory.rs"]
 mod built_in_extension_inventory;
-#[path = "ConfigurationReply.rs"]
-mod configuration_reply;
 #[path = "ExtensionTextRead.rs"]
 mod extension_text_read;
-#[path = "TextReadReply.rs"]
-mod text_read_reply;
+#[path = "ReplyDemuxer.rs"]
+mod reply_demuxer;
+#[path = "TextReadSender.rs"]
+mod text_read_sender;
 pub(crate) use extension_text_read::ExtensionTextRead;
-pub(crate) use text_read_reply::{TextReadCompletion, TextReadReply};
+pub(crate) use reply_demuxer::{
+    ConfigurationCompletion, RefreshCompletion, ReplyDemuxer, TextReadCompletion
+};
+pub(crate) use text_read_sender::TextReadSender;
 #[path = "ConfigurationSaveError.rs"]
 mod configuration_save_error;
 #[path = "ConfigurationSaveOutcome.rs"]
@@ -41,7 +44,6 @@ mod configuration_save_outcome;
 pub use configuration_save_error::ConfigurationSaveError;
 #[path = "ConfigurationSaveReceipt.rs"]
 mod configuration_save_receipt;
-pub(crate) use configuration_reply::{ConfigurationCompletion, ConfigurationReply};
 pub use configuration_save_outcome::ConfigurationSaveOutcome;
 pub use configuration_save_receipt::ConfigurationSaveReceipt;
 pub use nanika_extension_package::MAX_CONFIGURATION_STRING_BYTES;
@@ -65,17 +67,11 @@ mod extension_invocation_outcome;
 mod extension_limits;
 #[path = "ExtensionNotifier.rs"]
 mod extension_notifier;
-#[path = "ExtensionProcess.rs"]
-mod extension_process;
 #[path = "ExtensionRefresh.rs"]
 mod extension_refresh;
-#[path = "ExtensionRuntime.rs"]
-mod extension_runtime;
 #[path = "ExtensionRuntimeSource.rs"]
 mod extension_runtime_source;
 pub use extension_runtime_source::*;
-#[path = "ExtensionRuntimeInvocation.rs"]
-mod extension_runtime_invocation;
 #[path = "ExtensionSearchCoordinator.rs"]
 mod extension_search_coordinator;
 #[path = "ExtensionSearchQuery.rs"]
@@ -86,6 +82,8 @@ mod extension_search_state;
 mod extension_search_worker;
 #[path = "ExtensionSearchWorkerContext.rs"]
 mod extension_search_worker_context;
+#[path = "ExtensionTransport.rs"]
+mod extension_transport;
 #[path = "ExtensionViewRequest.rs"]
 mod extension_view_request;
 #[path = "ExtensionViewRequestKind.rs"]
@@ -98,6 +96,12 @@ mod host_diagnostic;
 mod host_service_handler;
 #[path = "HostServiceRouter.rs"]
 mod host_service_router;
+#[path = "InvocationRequest.rs"]
+mod invocation_request;
+#[path = "ProcessTransport.rs"]
+mod process_transport;
+#[path = "ProtocolSession.rs"]
+mod protocol_session;
 #[path = "RuntimeExtensionConfiguration.rs"]
 mod runtime_extension_configuration;
 #[path = "RuntimeExtensionInfo.rs"]
@@ -118,28 +122,31 @@ pub use built_in_extension_inventory::*;
 pub(crate) use diagnostic_source::*;
 pub use diagnostics::*;
 pub(crate) use extension_command::*;
-pub(crate) use extension_configuration_registry::*;
+pub(crate) use extension_configuration_registry::{
+    ConfigurationOperation, ExtensionConfigurationRegistry
+};
 pub(crate) use extension_configuration_update::*;
 pub use extension_interruption::*;
 pub(crate) use extension_invocation::*;
 pub use extension_invocation_outcome::*;
 pub use extension_limits::*;
 pub(crate) use extension_notifier::*;
-pub use extension_process::*;
 pub(crate) use extension_refresh::*;
-pub use extension_runtime::*;
-pub use extension_runtime_invocation::*;
 pub use extension_search_coordinator::*;
 pub(crate) use extension_search_query::*;
 pub(crate) use extension_search_state::*;
 pub(crate) use extension_search_worker::*;
 pub(crate) use extension_search_worker_context::*;
+pub(crate) use extension_transport::*;
 pub(crate) use extension_view_request::*;
 pub(crate) use extension_view_request_kind::*;
 pub(crate) use extension_work::*;
 pub use host_diagnostic::*;
 pub use host_service_handler::*;
 pub(crate) use host_service_router::*;
+pub use invocation_request::*;
+pub(crate) use process_transport::ProcessTransport;
+pub use protocol_session::*;
 pub use runtime_extension_configuration::*;
 pub use runtime_extension_info::*;
 pub use runtime_invocation_completion::*;
@@ -210,9 +217,6 @@ mod host_diagnostic_tests;
 mod extension_worker_lifetime;
 use extension_worker_lifetime::ExtensionWorkerLifetime;
 
-#[path = "ConfigurationOperation.rs"]
-mod configuration_operation;
-pub(crate) use configuration_operation::*;
 #[path = "ConfigurationApplication.rs"]
 mod configuration_application;
 pub(crate) use configuration_application::*;
@@ -224,10 +228,6 @@ pub use configuration_progress_handler::*;
 #[path = "ExtensionOperationGate.rs"]
 mod extension_operation_gate;
 pub(crate) use extension_operation_gate::*;
-
-#[path = "ExtensionOperationReservation.rs"]
-mod extension_operation_reservation;
-pub(crate) use extension_operation_reservation::*;
 
 #[path = "ExtensionInstance.rs"]
 mod extension_instance;
@@ -245,10 +245,6 @@ pub use runtime_extension_state::*;
 mod extension_connection_exit;
 pub(crate) use extension_connection_exit::ExtensionConnectionExit;
 
-#[path = "RefreshReply.rs"]
-mod refresh_reply;
-pub(crate) use refresh_reply::{RefreshCompletion, RefreshReply};
-
 #[path = "CatalogTransfer.rs"]
 mod catalog_transfer;
 use catalog_transfer::CatalogTransfer;
@@ -259,28 +255,19 @@ use catalog_budget::CatalogBudget;
 
 #[path = "ExtensionInput.rs"]
 mod extension_input;
-use extension_input::ExtensionInput;
-#[path = "ExtensionWrite.rs"]
-mod extension_write;
-use extension_write::ExtensionWrite;
+use extension_input::{ExtensionInput, ExtensionWrite};
 #[path = "ExtensionStateAccess.rs"]
 mod extension_state_access;
 pub use extension_state_access::ExtensionStateAccess;
-#[path = "ExtensionStateOperation.rs"]
-mod extension_state_operation;
-use extension_state_operation::ExtensionStateOperation;
 #[path = "ExtensionStateDispatcher.rs"]
 mod extension_state_dispatcher;
-use extension_state_dispatcher::ExtensionStateDispatcher;
+use extension_state_dispatcher::{ExtensionStateDispatcher, ExtensionStateOperation};
 #[path = "ExtensionStateWorker.rs"]
 mod extension_state_worker;
 use extension_state_worker::ExtensionStateWorker;
 #[path = "ExtensionStateConnection.rs"]
 mod extension_state_connection;
 use extension_state_connection::ExtensionStateConnection;
-#[path = "ExtensionStateConnectionPhase.rs"]
-mod extension_state_connection_phase;
-use extension_state_connection_phase::ExtensionStateConnectionPhase;
 
 #[path = "PreparedHostService.rs"]
 mod prepared_host_service;
@@ -305,13 +292,3 @@ pub use configuration_menu_section::ConfigurationMenuSection;
 #[path = "ConfigurationMenuControl.rs"]
 mod configuration_menu_control;
 pub use configuration_menu_control::ConfigurationMenuControl;
-
-#[path = "PendingConfiguration.rs"]
-mod pending_configuration;
-use pending_configuration::PendingConfiguration;
-#[path = "PendingRefresh.rs"]
-mod pending_refresh;
-use pending_refresh::PendingRefresh;
-#[path = "PendingTextRead.rs"]
-mod pending_text_read;
-use pending_text_read::PendingTextRead;

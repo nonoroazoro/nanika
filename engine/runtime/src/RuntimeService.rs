@@ -12,9 +12,9 @@ use nanika_storage::{NanikaPaths, SearchStorageWorker};
 
 use crate::{
     BuiltInExtensionInventory, ConfigurationSaveError, ExtensionConfigurationRegistry,
-    ExtensionInvocationOutcome, ExtensionRuntime, ExtensionSearchCoordinator, HostServiceHandler,
-    HostServiceRouter, LifecycleError, LifecycleFailure, OperationError,
-    OperationErrorCode as Code, RuntimeViewCompletion
+    ExtensionInvocationOutcome, ExtensionSearchCoordinator, HostServiceHandler, HostServiceRouter,
+    LifecycleError, LifecycleFailure, OperationError, OperationErrorCode as Code, ProtocolSession,
+    RuntimeViewCompletion
 };
 
 /// UI-independent owner for storage, search, extension processes, and host services.
@@ -608,11 +608,12 @@ impl RuntimeService {
             owner.shutdown();
         }
         drop(owner);
-        if let Some(supervisor) = self
+        let supervisor = self
             ._supervisor
             .lock()
             .unwrap_or_else(|error| error.into_inner())
-            .take()
+            .take();
+        if let Some(supervisor) = supervisor
             && supervisor.thread().id() != std::thread::current().id()
         {
             let _ = supervisor.join();
@@ -625,6 +626,14 @@ impl RuntimeService {
 
     pub fn extension_configurations(&self) -> Vec<crate::RuntimeExtensionConfiguration> {
         self.configurations.snapshots()
+    }
+
+    pub fn configuration_property_schema(
+        &self,
+        extension_id: &str,
+        key: &str
+    ) -> Option<(u64, nanika_extension_package::ConfigurationSchema)> {
+        self.configurations.property_schema(extension_id, key)
     }
 
     pub fn configuration_menu(
@@ -919,12 +928,30 @@ impl RuntimeService {
         std::sync::mpsc::Receiver<Result<nanika_protocol::SourceChunk, crate::OperationError>>,
         crate::OperationError
     > {
-        let read = read.into();
-        read.validate().map_err(|detail| {
-            crate::OperationError::with_detail(crate::OperationErrorCode::InvalidTextRead, detail)
-        })?;
-        self.extensions
-            .read_text(extension_id, instance_id, generation, view_id, read)
+        self._read_text(extension_id, instance_id, generation, view_id, read, None)
+    }
+
+    /// Starts a source text read and invokes `wake` when its reply, cancellation, or drop settles.
+    pub fn read_text_with_wake(
+        &self,
+        extension_id: &str,
+        instance_id: u64,
+        generation: u64,
+        view_id: String,
+        read: impl Into<nanika_protocol::SourceRead>,
+        wake: Arc<dyn Fn() + Send + Sync>
+    ) -> Result<
+        std::sync::mpsc::Receiver<Result<nanika_protocol::SourceChunk, crate::OperationError>>,
+        crate::OperationError
+    > {
+        self._read_text(
+            extension_id,
+            instance_id,
+            generation,
+            view_id,
+            read,
+            Some(wake)
+        )
     }
 
     pub fn view_event(
@@ -1410,6 +1437,26 @@ impl RuntimeService {
         }
         Ok(())
     }
+
+    fn _read_text(
+        &self,
+        extension_id: &str,
+        instance_id: u64,
+        generation: u64,
+        view_id: String,
+        read: impl Into<nanika_protocol::SourceRead>,
+        wake: Option<Arc<dyn Fn() + Send + Sync>>
+    ) -> Result<
+        std::sync::mpsc::Receiver<Result<nanika_protocol::SourceChunk, crate::OperationError>>,
+        crate::OperationError
+    > {
+        let read = read.into();
+        read.validate().map_err(|detail| {
+            crate::OperationError::with_detail(crate::OperationErrorCode::InvalidTextRead, detail)
+        })?;
+        self.extensions
+            .read_text(extension_id, instance_id, generation, view_id, read, wake)
+    }
 }
 
 impl Drop for RuntimeService {
@@ -1423,14 +1470,14 @@ fn spawn_runtime(
     program: &Path,
     extension_id: &str,
     paths: &NanikaPaths
-) -> Result<ExtensionRuntime, std::io::Error> {
+) -> Result<ProtocolSession, std::io::Error> {
     let data = paths.extension_data_root(extension_id)?;
     let cache = paths.extension_cache_root(extension_id)?;
     let temporary = cache.join("tmp");
     for directory in [&data, &cache, &temporary] {
         std::fs::create_dir_all(directory)?;
     }
-    ExtensionRuntime::spawn_with(
+    ProtocolSession::spawn_protocol(
         protocol,
         program,
         vec![

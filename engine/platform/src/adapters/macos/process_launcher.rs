@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::ptr;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use nanika_protocol::HostServiceResponse;
@@ -9,39 +10,46 @@ use crate::{LauncherCommand, process_launch::process_launch};
 
 const COMMAND_EVENT: usize = 1;
 
-pub(crate) fn create_queue() -> io::Result<i32> {
-    let queue = unsafe { libc::kqueue() };
-    if queue < 0 {
-        return Err(io::Error::last_os_error());
+pub(crate) struct Notifier(i32);
+
+impl Notifier {
+    pub(crate) fn create() -> io::Result<Arc<Self>> {
+        let queue = unsafe { libc::kqueue() };
+        if queue < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let event = event(
+            COMMAND_EVENT,
+            libc::EVFILT_USER,
+            libc::EV_ADD | libc::EV_CLEAR,
+            0
+        );
+        if unsafe { libc::kevent(queue, &event, 1, ptr::null_mut(), 0, ptr::null()) } < 0 {
+            let error = io::Error::last_os_error();
+            unsafe { libc::close(queue) };
+            return Err(error);
+        }
+        Ok(Arc::new(Self(queue)))
     }
-    let event = event(
-        COMMAND_EVENT,
-        libc::EVFILT_USER,
-        libc::EV_ADD | libc::EV_CLEAR,
-        0
-    );
-    if unsafe { libc::kevent(queue, &event, 1, ptr::null_mut(), 0, ptr::null()) } < 0 {
-        let error = io::Error::last_os_error();
-        unsafe { libc::close(queue) };
-        return Err(error);
+
+    pub(crate) fn wake(&self) -> io::Result<()> {
+        let event = event(COMMAND_EVENT, libc::EVFILT_USER, 0, libc::NOTE_TRIGGER);
+        if unsafe { libc::kevent(self.0, &event, 1, ptr::null_mut(), 0, ptr::null()) } < 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
     }
-    Ok(queue)
 }
 
-pub(crate) fn wake(queue: i32) -> io::Result<()> {
-    let event = event(COMMAND_EVENT, libc::EVFILT_USER, 0, libc::NOTE_TRIGGER);
-    if unsafe { libc::kevent(queue, &event, 1, ptr::null_mut(), 0, ptr::null()) } < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(())
+impl Drop for Notifier {
+    fn drop(&mut self) {
+        unsafe { libc::close(self.0) };
     }
 }
 
-pub(crate) fn close_queue(queue: i32) {
-    unsafe { libc::close(queue) };
-}
-
-pub(crate) fn run(receiver: Receiver<LauncherCommand>, queue: i32) {
+pub(crate) fn run(receiver: Receiver<LauncherCommand>, notifier: Arc<Notifier>) {
+    let queue = notifier.0;
     let mut children = HashMap::<usize, std::process::Child>::new();
     let mut received = event(0, 0, 0, 0);
     'owner: loop {
@@ -97,7 +105,6 @@ pub(crate) fn run(receiver: Receiver<LauncherCommand>, queue: i32) {
     for child in children.into_values() {
         let _ = spawn_reaper(child);
     }
-    close_queue(queue);
 }
 
 fn register_child(

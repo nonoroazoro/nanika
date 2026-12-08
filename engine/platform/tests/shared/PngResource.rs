@@ -223,7 +223,41 @@ fn cancellation_interrupts_png_decoding_and_releases_image_admission() {
         })
         .err()
         .expect("cancelled PNG preparation");
-    assert!(error.contains("cancelled"));
+    assert!(error.to_string().contains("cancelled"));
+    let missing_file = root.join("missing.txt");
+    let missing_error = service
+        .prepare(
+            nanika_protocol::ClipboardContent::Files {
+                paths: vec![missing_file.to_string_lossy().into()]
+            },
+            None,
+            &mut || false
+        )
+        .err()
+        .expect("missing clipboard file must be rejected in shared prepare");
+    assert!(missing_error.to_string().contains("does not exist"));
+    let empty_error = service
+        .prepare(
+            nanika_protocol::ClipboardContent::Files { paths: Vec::new() },
+            None,
+            &mut || false
+        )
+        .err()
+        .expect("empty clipboard file list must be rejected");
+    assert!(empty_error.to_string().contains("cannot be empty"));
+    for invalid_path in ["relative/path.txt", "/tmp/bad\0path.txt"] {
+        let path_error = service
+            .prepare(
+                nanika_protocol::ClipboardContent::Files {
+                    paths: vec![invalid_path.to_owned()]
+                },
+                None,
+                &mut || false
+            )
+            .err()
+            .expect("relative and NUL clipboard file paths must be rejected");
+        assert!(path_error.to_string().contains("must be absolute"));
+    }
     drop(
         service
             .prepare(content, Some(&root), &mut || false)

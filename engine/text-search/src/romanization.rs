@@ -16,7 +16,17 @@ pub enum RomanizedMatch<'a> {
     Infix(&'a str)
 }
 
+const MAX_AMBIGUOUS_PHRASES: usize = 2;
+
 impl RomanizedMatch<'_> {
+    pub fn to_text_match(self) -> crate::TextMatch {
+        match self {
+            Self::Exact => crate::TextMatch::EXACT,
+            Self::Prefix(_) => crate::TextMatch::PREFIX,
+            Self::Infix(_) => crate::TextMatch::WORD_OR_INFIX
+        }
+    }
+
     fn rank(self) -> u8 {
         match self {
             Self::Exact => 3,
@@ -113,7 +123,10 @@ pub fn romanized_readings(value: &str) -> Vec<RomanizedReading> {
                 }
             }
             if let Some((word, readings, end)) = phrase {
-                if readings.len() > 1 && !ambiguous.contains(&word) {
+                if readings.len() > 1
+                    && ambiguous.len() < MAX_AMBIGUOUS_PHRASES
+                    && !ambiguous.contains(&word)
+                {
                     ambiguous.push(word);
                 }
                 parts.push(Part::Phrase(word, readings));
@@ -128,12 +141,7 @@ pub fn romanized_readings(value: &str) -> Vec<RomanizedReading> {
         }
     }
 
-    // The pinned dictionary has two ambiguous word keys. The same word takes a
-    // consistent reading throughout a name, bounding complete variants at four.
-    assert!(
-        ambiguous.len() <= 2,
-        "phrase variants exceed the indexed policy"
-    );
+    // Cap variant expansion at 2^MAX_AMBIGUOUS_PHRASES; extra phrases fall back to reading 0.
     let mut result = Vec::with_capacity(1 << ambiguous.len());
     for selection in 0..(1 << ambiguous.len()) {
         let mut full = String::with_capacity(value.len());

@@ -35,6 +35,7 @@ pub(crate) fn shell_lookup_command(
     match shell.file_name().and_then(|name| name.to_str()) {
         Some("zsh") => {
             process.args([
+                "+m",
                 "-ilc",
                 "printf '\\0nanika-lookup-v1\\0%s\\0%s\\0' \"$(whence -p -- \"$1\")\" \"$PATH\"",
                 "nanika-lookup",

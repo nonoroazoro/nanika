@@ -88,6 +88,7 @@ fn pushed_views_are_bounded_host_rendered_documents() {
                     actions: vec![Action {
                         shortcut: None,
                         icon: None,
+                        role: None,
                         id: "paste".to_owned(),
                         title: "Paste".into(),
                         confirmation_description: None,
@@ -177,6 +178,7 @@ fn view_action_confirmation_titles_are_validated() {
             actions: vec![Action {
                 shortcut: None,
                 icon: None,
+                role: None,
                 id: "example.clear".to_owned(),
                 title: "Clear".into(),
                 confirmation_description: None,
@@ -216,6 +218,7 @@ fn view_action_confirmation_is_independent_of_visual_style() {
             actions: vec![Action {
                 shortcut: None,
                 icon: None,
+                role: None,
                 id: "example.open".to_owned(),
                 title: "Open".into(),
                 confirmation_description: None,
@@ -375,6 +378,7 @@ fn list_detail_actions_must_belong_to_the_selected_item() {
                 actions: vec![Action {
                     shortcut: None,
                     icon: None,
+                    role: None,
                     id: "example.open".to_owned(),
                     title: "Open".into(),
                     confirmation_description: None,
@@ -994,4 +998,60 @@ fn view_revision_identity_stays_exact_across_the_json_bridge() {
     for revision in [0, 9_007_199_254_740_992, 9_007_199_254_740_993, u64::MAX] {
         assert!(nanika_protocol::validate_view_revision(revision).is_err());
     }
+}
+
+#[test]
+fn message_request_id_extracts_correlated_and_uncorrelated_variants() {
+    assert_eq!(
+        Message::Initialize {
+            request_id: "init-1".into(),
+            protocol: nanika_protocol::PROTOCOL_NAME.into(),
+            configuration: Default::default()
+        }
+        .request_id(),
+        Some("init-1")
+    );
+    assert_eq!(
+        Message::Query {
+            request_id: "query-1".into(),
+            generation: 1,
+            query: String::new(),
+            incremental: false
+        }
+        .request_id(),
+        Some("query-1")
+    );
+    assert_eq!(
+        Message::Error {
+            request_id: Some("err-1".into()),
+            error: nanika_protocol::ProtocolError::new("code", "message")
+        }
+        .request_id(),
+        Some("err-1")
+    );
+    assert_eq!(
+        Message::Error {
+            request_id: None,
+            error: nanika_protocol::ProtocolError::new("code", "message")
+        }
+        .request_id(),
+        None
+    );
+    assert_eq!(Message::CandidatesChanged.request_id(), None);
+    assert_eq!(
+        Message::CatalogApplied { transaction: 1 }.request_id(),
+        None
+    );
+    assert_eq!(
+        Message::BackgroundWorkChanged { active: true }.request_id(),
+        None
+    );
+    assert_eq!(
+        Message::PrepareEntries {
+            generation: 1,
+            entry_ids: Vec::new()
+        }
+        .request_id(),
+        None
+    );
 }

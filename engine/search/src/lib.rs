@@ -63,10 +63,6 @@ use candidate_catalog::CandidateCatalog;
 mod candidate_data;
 use candidate_data::CandidateData;
 
-#[path = "SearchPublication.rs"]
-mod search_publication;
-use search_publication::SearchPublication;
-
 #[path = "SearchContributor.rs"]
 mod search_contributor;
 pub use search_contributor::SearchContributor;

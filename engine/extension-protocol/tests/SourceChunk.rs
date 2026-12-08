@@ -18,6 +18,7 @@ fn _page() -> (SourceRead, SourceChunk) {
                 role: ConversationMessageRole::User,
                 severity: None,
                 label: None,
+                interrupted: false,
                 explanation: None,
                 details: None,
                 document: TextDocumentIndex::new(format!("text-{ordinal}"), "1".into(), "Hello")

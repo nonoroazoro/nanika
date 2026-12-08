@@ -1,5 +1,8 @@
-use nanika_protocol::SystemAction;
 use std::ptr::{null, null_mut};
+use std::sync::Arc;
+
+use crate::{PlatformError, ProcessLauncher};
+use nanika_protocol::SystemAction;
 use windows_sys::Win32::{
     Foundation::{CloseHandle, ERROR_SUCCESS, GetLastError},
     Security::{
@@ -26,7 +29,9 @@ use windows_sys::Win32::{
     }
 };
 
-pub(crate) fn executor() -> std::io::Result<impl Fn(SystemAction) -> Result<(), String> + Send> {
+pub(crate) fn executor(
+    _launcher: Arc<ProcessLauncher>
+) -> Result<impl Fn(SystemAction) -> Result<(), String> + Send, PlatformError> {
     Ok(_execute)
 }
 

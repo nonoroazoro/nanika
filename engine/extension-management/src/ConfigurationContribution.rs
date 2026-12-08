@@ -294,14 +294,14 @@ impl ConfigurationContribution {
 
 fn validate_text(
     value: &nanika_protocol::LocalizedText,
-    maximum: usize,
+    maximum_chars: usize,
     label: &str
 ) -> Result<(), String> {
     value.validate_literals(|value| {
         if value.trim().is_empty() {
             Err(format!("{label} is empty"))
-        } else if value.len() > maximum {
-            Err(format!("{label} exceeds {maximum} bytes"))
+        } else if value.chars().count() > maximum_chars {
+            Err(format!("{label} exceeds {maximum_chars} characters"))
         } else {
             Ok(())
         }

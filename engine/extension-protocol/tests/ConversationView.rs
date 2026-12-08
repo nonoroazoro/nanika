@@ -242,3 +242,58 @@ fn setup_secondary_actions_require_distinct_enabled_non_input_actions() {
         assert!(view.validate().is_err());
     }
 }
+
+#[test]
+fn stop_role_is_unique_and_distinct_from_text_inputs() {
+    let mut view = _view();
+    view.actions[2].role = Some(nanika_protocol::ActionRole::Stop);
+    view.validate().unwrap();
+
+    let mut duplicate = nanika_protocol::Action::primary("stop-2", "Stop 2");
+    duplicate.role = Some(nanika_protocol::ActionRole::Stop);
+    view.actions.push(duplicate);
+    assert!(
+        view.validate()
+            .unwrap_err()
+            .contains("multiple stop actions")
+    );
+
+    view.actions.pop();
+    view.actions[2].role = None;
+    view.actions[0].role = Some(nanika_protocol::ActionRole::Stop);
+    assert!(
+        view.validate()
+            .unwrap_err()
+            .contains("stop action cannot share a text input action")
+    );
+}
+
+#[test]
+fn conversation_message_interrupted_roundtrips_and_omits_false_default() {
+    let mut message = nanika_protocol::ConversationMessage {
+        id: "msg-1".into(),
+        role: nanika_protocol::ConversationMessageRole::Tool,
+        severity: None,
+        label: Some("tool-running".into()),
+        interrupted: false,
+        explanation: None,
+        details: None,
+        document: nanika_protocol::TextDocumentIndex::new("doc-1".into(), "1".into(), "cmd")
+            .unwrap()
+            .document
+    };
+    let false_json = serde_json::to_value(&message).unwrap();
+    assert!(false_json.get("interrupted").is_none());
+    assert_eq!(
+        serde_json::from_value::<nanika_protocol::ConversationMessage>(false_json).unwrap(),
+        message
+    );
+
+    message.interrupted = true;
+    let true_json = serde_json::to_value(&message).unwrap();
+    assert_eq!(true_json["interrupted"], true);
+    assert_eq!(
+        serde_json::from_value::<nanika_protocol::ConversationMessage>(true_json).unwrap(),
+        message
+    );
+}

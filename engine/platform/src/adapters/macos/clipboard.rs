@@ -33,9 +33,6 @@ pub(crate) fn write(content: PreparedClipboardContent) -> Result<u64, String> {
             PreparedClipboardContent::Files(paths) => {
                 let mut urls = Vec::with_capacity(paths.len());
                 for path in paths {
-                    if !std::path::Path::new(&path).exists() {
-                        return Err(format!("Clipboard file does not exist: {path}"));
-                    }
                     urls.push(ProtocolObject::<dyn NSPasteboardWriting>::from_retained(
                         NSURL::fileURLWithPath(&NSString::from_str(&path))
                     ));

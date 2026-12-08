@@ -32,6 +32,5 @@ pub(crate) enum SearchStorageCommand {
     },
     ResetUsage {
         response: StorageResponse
-    },
-    Shutdown
+    }
 }

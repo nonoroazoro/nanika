@@ -84,14 +84,17 @@ fn baseline_schema_is_the_only_initial_version() {
     cleanup(&database);
 }
 
-#[test]
-fn external_package_metadata_round_trips_without_affecting_builtins() {
-    let database = std::env::temp_dir().join(format!(
-        "nanika-storage-extension-state-{}.db",
-        std::process::id()
-    ));
+fn _open_temp_database(label: &str) -> (std::path::PathBuf, HostDatabase) {
+    let database =
+        std::env::temp_dir().join(format!("nanika-storage-{label}-{}.db", std::process::id()));
     cleanup(&database);
     let host = HostDatabase::open(&database).expect("database should open");
+    (database, host)
+}
+
+#[test]
+fn external_package_metadata_round_trips_without_affecting_builtins() {
+    let (database, host) = _open_temp_database("extension-state");
     host.register_builtin_extension("com.nanika.script")
         .expect("built-in should register");
     host.install_external_extension(
@@ -208,4 +211,26 @@ fn frozen_v1_database_retains_history_and_usage() {
     assert_eq!(usage[0].execution_count, 7);
     drop(host);
     cleanup(&path);
+}
+
+#[test]
+fn installing_external_extension_over_builtin_id_fails() {
+    let (database, host) = _open_temp_database("builtin-conflict");
+    host.register_builtin_extension("com.nanika.script")
+        .expect("built-in should register");
+    let error = host
+        .install_external_extension(
+            "com.nanika.script",
+            "1.0.0",
+            std::path::Path::new("/tmp/script"),
+            "digest"
+        )
+        .expect_err("built-in extension id must not be overwritten as external");
+    assert!(error.to_string().contains("conflicts with a built-in"));
+    assert_eq!(
+        host.extension("com.nanika.script").unwrap().unwrap().kind,
+        ExtensionKind::BuiltIn
+    );
+    drop(host);
+    cleanup(&database);
 }

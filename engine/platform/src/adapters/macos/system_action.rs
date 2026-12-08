@@ -1,4 +1,6 @@
-use crate::ProcessLauncher;
+use std::sync::Arc;
+
+use crate::{PlatformError, ProcessLauncher};
 use nanika_protocol::{LaunchArguments, LaunchDescriptor, SystemAction};
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSWorkspace;
@@ -7,8 +9,9 @@ use objc2_core_graphics::{
 };
 use objc2_foundation::{NSString, NSURL};
 
-pub(crate) fn executor() -> std::io::Result<impl Fn(SystemAction) -> Result<(), String> + Send> {
-    let launcher = ProcessLauncher::spawn()?;
+pub(crate) fn executor(
+    launcher: Arc<ProcessLauncher>
+) -> Result<impl Fn(SystemAction) -> Result<(), String> + Send, PlatformError> {
     Ok(move |action| _execute(action, &launcher))
 }
 
@@ -69,11 +72,13 @@ fn _script(launcher: &ProcessLauncher, source: &str) -> Result<(), String> {
 }
 
 fn _launch(launcher: &ProcessLauncher, program: &str, arguments: &[&str]) -> Result<(), String> {
-    launcher.launch(LaunchDescriptor::Program {
-        program: program.to_owned(),
-        arguments: LaunchArguments::Structured {
-            values: arguments.iter().map(|value| (*value).to_owned()).collect()
-        },
-        working_directory: None
-    })
+    launcher
+        .launch(LaunchDescriptor::Program {
+            program: program.to_owned(),
+            arguments: LaunchArguments::Structured {
+                values: arguments.iter().map(|value| (*value).to_owned()).collect()
+            },
+            working_directory: None
+        })
+        .map_err(|error| error.to_string())
 }

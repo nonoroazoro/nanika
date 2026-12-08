@@ -3,9 +3,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::{
-    ExecutableCandidate, ShellExecutable, executable_search_paths, executable_shell_lookup
-};
+use crate::executable_search::{ExecutableSearchError, executable_search_paths_internal};
+use crate::{ExecutableCandidate, ShellExecutable, executable_shell_lookup};
 use crate::{ExecutableResolution, ProcessProbe, ResolvedExecutable};
 
 /// Worker-owned discovery snapshot. Refresh replaces this snapshot rather than
@@ -41,23 +40,22 @@ impl ExecutableResolver {
             });
         }
         let mut result = ExecutableResolution::default();
-        let fallback = match executable_search_paths(
+        let fallback = match executable_search_paths_internal(
             command,
             &self.search_path,
             &self.home,
             &self.path_extensions
         ) {
             Ok(paths) => paths,
-            Err(error)
-                if error.kind() == io::ErrorKind::InvalidInput
-                    && error.to_string() != "invalid executable search request" =>
-            {
+            Err(ExecutableSearchError::InvalidRequest) => {
+                return Err(ExecutableSearchError::InvalidRequest.into());
+            }
+            Err(ExecutableSearchError::Environment(error)) => {
                 result
                     .diagnostics
                     .push(format!("PATH fallback skipped: {error}"));
                 Vec::new()
             }
-            Err(error) => return Err(error)
         };
         let shell = match &self.shell {
             Some(shell) => Some(shell.clone()),
