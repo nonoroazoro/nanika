@@ -9,6 +9,7 @@ export type LocalizedMessage =
     | { message: "conversation-code-copied"; args?: Record<string, never>; }
     | { message: "conversation-code-copy"; args?: Record<string, never>; }
     | { message: "conversation-code-copy-failed"; args?: Record<string, never>; }
+    | { message: "conversation-commands"; args?: Record<string, never>; }
     | { message: "conversation-copy-diagnostic"; args?: Record<string, never>; }
     | { message: "conversation-diagnostic-copied"; args?: Record<string, never>; }
     | { message: "conversation-edit-title"; args?: Record<string, never>; }

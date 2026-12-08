@@ -1,173 +1,44 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::sync::Arc;
 use tauri::Manager;
 
 mod adapters;
-#[path = "ApplicationSnapshot.rs"]
-mod application_snapshot;
-#[path = "LocalizationResourceRequest.rs"]
-mod localization_resource_request;
-use localization_resource_request::LocalizationResourceRequest;
-#[path = "LocalizationReadPermit.rs"]
-mod localization_read_permit;
-use localization_read_permit::LocalizationReadPermit;
-mod commands;
-#[path = "LauncherLayout.rs"]
-mod launcher_layout;
-use launcher_layout::LauncherLayout;
-#[path = "ConfigurationMenuRequest.rs"]
-mod configuration_menu_request;
-use configuration_menu_request::*;
-#[path = "ConfigurationMenuOperation.rs"]
-mod configuration_menu_operation;
-use configuration_menu_operation::*;
-#[path = "ReadResultsRequest.rs"]
-mod read_results_request;
-use read_results_request::*;
-#[path = "ContextMenuRequest.rs"]
-mod context_menu_request;
-#[path = "LauncherRefresh.rs"]
-mod launcher_refresh;
-use context_menu_request::*;
-#[path = "MenuTarget.rs"]
-mod menu_target;
-use menu_target::*;
-#[path = "DesktopRuntime.rs"]
-mod desktop_runtime;
+mod ipc;
+mod launcher;
+mod localization;
+mod settings;
+mod window;
+mod worker;
+
 #[path = "DesktopState.rs"]
 mod desktop_state;
-#[path = "ExtensionViewSnapshot.rs"]
-mod extension_view_snapshot;
-#[path = "IconProtocol.rs"]
-mod icon_protocol;
-#[path = "IconRequest.rs"]
-mod icon_request;
-#[path = "InvokeCandidateRequest.rs"]
-mod invoke_candidate_request;
-#[path = "PublishQueryRequest.rs"]
-mod publish_query_request;
+#[path = "OperationGuard.rs"]
+mod operation_guard;
+#[path = "OperationKind.rs"]
+mod operation_kind;
 #[path = "ResourceProtocol.rs"]
-mod resource_protocol;
-#[path = "ResultIcon.rs"]
-mod result_icon;
-#[path = "RootSearchSnapshot.rs"]
-mod root_search_snapshot;
-#[path = "SearchDelivery.rs"]
-mod search_delivery;
-#[path = "SearchPhase.rs"]
-mod search_phase;
-#[path = "SearchResult.rs"]
-mod search_result;
-#[path = "SearchSession.rs"]
-mod search_session;
-use extension_view_snapshot::*;
-#[path = "NavigationSnapshot.rs"]
-mod navigation_snapshot;
-use navigation_snapshot::*;
-#[path = "NavigationState.rs"]
-mod navigation_state;
-use navigation_state::*;
-#[path = "ConversationAdmission.rs"]
-mod conversation_admission;
-use conversation_admission::ConversationAdmission;
-#[path = "ConversationInputSnapshot.rs"]
-mod conversation_input_snapshot;
-use conversation_input_snapshot::ConversationInputSnapshot;
-#[path = "ComposerDropEvent.rs"]
-mod composer_drop_event;
-use composer_drop_event::ComposerDropEvent;
-#[path = "PickComposerFilesRequest.rs"]
-mod pick_composer_files_request;
-use pick_composer_files_request::PickComposerFilesRequest;
+pub(crate) mod resource_protocol;
+#[path = "ShellLifecycle.rs"]
+mod shell_lifecycle;
+
+#[cfg(all(test, feature = "typescript"))]
+mod bindings;
+
 #[cfg(test)]
 #[path = "../../../../engine/extension-protocol/tests/fixtures/conversation.rs"]
-mod conversation_fixture;
-#[path = "ViewEventRequest.rs"]
-mod view_event_request;
-use view_event_request::*;
-#[path = "ReadTextRequest.rs"]
-mod read_text_request;
-use read_text_request::*;
-#[path = "ViewEventReceipt.rs"]
-mod view_event_receipt;
-use view_event_receipt::*;
-#[path = "ViewInvalidationDelivery.rs"]
-mod view_invalidation_delivery;
-use view_invalidation_delivery::*;
-#[path = "HostPreferencesState.rs"]
-mod host_preferences_state;
-mod host_resources;
-#[path = "LanguageRefresh.rs"]
-mod language_refresh;
-#[path = "NativeLocalization.rs"]
-mod native_localization;
-use native_localization::NativeLocalization;
-#[path = "HostSettings.rs"]
-mod host_settings;
-#[path = "NativeLocalizationState.rs"]
-mod native_localization_state;
-use host_preferences_state::HostPreferencesState;
-mod settings;
-#[path = "SettingsNavigation.rs"]
-mod settings_navigation;
-use settings_navigation::*;
-#[path = "SettingsActionRequest.rs"]
-mod settings_action_request;
-use settings_action_request::*;
-#[path = "FilePicker.rs"]
-mod file_picker;
-use file_picker::FilePicker;
-#[path = "FilePickerGuard.rs"]
-mod file_picker_guard;
-use file_picker_guard::FilePickerGuard;
-#[path = "SettingsWindow.rs"]
-mod settings_window;
-use settings_window::*;
-#[path = "SettingsWindowAction.rs"]
-mod settings_window_action;
-use settings_window_action::*;
-#[path = "SettingsOperationError.rs"]
-mod settings_operation_error;
-#[path = "SettingsSnapshot.rs"]
-mod settings_snapshot;
-use settings_operation_error::SettingsOperationError;
-#[cfg(target_os = "macos")]
-mod application_menu;
-#[path = "LauncherVisibilityAction.rs"]
-mod launcher_visibility_action;
-mod quit;
-mod tray;
-mod window;
-use launcher_visibility_action::LauncherVisibilityAction;
-use settings_snapshot::*;
+pub(crate) mod conversation_fixture;
 
-use application_snapshot::*;
-use commands::*;
-use desktop_runtime::*;
-use desktop_state::*;
-use invoke_candidate_request::*;
-use publish_query_request::*;
-use root_search_snapshot::*;
-use search_delivery::*;
-use search_phase::*;
-use search_result::*;
-use search_session::*;
-use window::*;
-
-#[cfg(test)]
-#[path = "../tests/IconProtocol.rs"]
-mod icon_protocol_tests;
-#[cfg(test)]
-#[path = "../tests/NavigationState.rs"]
-mod navigation_state_tests;
-#[cfg(test)]
-#[path = "../tests/SearchDelivery.rs"]
-mod search_delivery_tests;
-
-#[cfg(target_os = "macos")]
-const DEFAULT_HOTKEY: &str = "Ctrl+Space";
-#[cfg(target_os = "windows")]
-const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Space";
+use desktop_state::DesktopState;
+use localization::{NativeLocalization, host_resources};
+use operation_guard::OperationGuard;
+use operation_kind::OperationKind;
+use settings::{HostSettings, native_theme};
+use shell_lifecycle::ShellLifecycle;
+use window::{
+    FilePicker, IconProtocol, LauncherLayout, LauncherVisibilityAction, SettingsWindow,
+    settings_window, tray, window_control
+};
 
 /// Reads the actual native menu labels for the isolated E2E runner.
 #[cfg(feature = "e2e")]
@@ -185,7 +56,7 @@ pub fn native_background_work(app: &tauri::AppHandle) -> bool {
 /// loss. Settle that runtime before exit so cleanup cannot prompt the desktop user.
 #[cfg(feature = "e2e")]
 pub fn close_owned_test(app: &tauri::AppHandle, exit_code: i32) {
-    app.state::<DesktopState>().shutdown();
+    _shutdown_shell(app);
     app.exit(exit_code);
 }
 
@@ -229,10 +100,23 @@ pub fn run_with(
     let mut instance = instance;
     let events = instance.take_events().map_err(|error| error.to_string())?;
     let diagnostics = nanika_host::Diagnostics::initialize(&paths.app_data_root().join("logs"))?;
-    let host_settings = host_settings::HostSettings::open(&paths)?;
+    let host_settings = HostSettings::open(
+        &paths,
+        Arc::new(|app, recording| {
+            if recording {
+                app.state::<DesktopState>().settings().shortcut_recorded();
+                return;
+            }
+            if let Err(error) =
+                window_control::request_launcher_visibility(app, LauncherVisibilityAction::Toggle)
+            {
+                tracing::error!(%error, "global shortcut could not toggle launcher");
+            }
+        })
+    )?;
     let localization = host_settings.snapshot().localization;
     host_resources::resources()?;
-    let icon_protocol = std::sync::Arc::new(icon_protocol::IconProtocol::spawn(
+    let icon_protocol = Arc::new(IconProtocol::spawn(
         paths.cache_root().to_path_buf(),
         paths.extension_data_dir().to_path_buf()
     )?);
@@ -244,7 +128,7 @@ pub fn run_with(
         .manage(FilePicker::default())
         .manage(LauncherLayout::default())
         .manage(host_settings)
-        .manage(std::sync::Arc::clone(&icon_protocol))
+        .manage(Arc::clone(&icon_protocol))
         .register_asynchronous_uri_scheme_protocol(
             "nanika-icon",
             move |context, request, responder| {
@@ -260,61 +144,31 @@ pub fn run_with(
                 .build()
         )
         .manage(DesktopState::new(instance, diagnostics, localization)?)
-        .invoke_handler(tauri::generate_handler![
-            dismiss_launcher,
-            read_context_menu,
-            read_keyboard_layout,
-            pick_composer_files,
-            read_configuration_menu,
-            invoke_configuration_menu,
-            invoke_context_menu,
-            acknowledge_search,
-            close_session,
-            invoke_candidate,
-            open_session,
-            publish_query,
-            read_results,
-            read_text,
-            view_event,
-            open_settings,
-            read_settings,
-            read_localization_resources,
-            read_startup_diagnostic,
-            search_settings,
-            acknowledge_settings_delivery,
-            settings_ready,
-            settings_window_action,
-            save_settings,
-            invoke_settings_action,
-            set_extension_enabled,
-            pick_settings_directory,
-            save_host_settings,
-            set_shortcut_recording,
-            read_startup,
-            set_startup,
-        ])
-        .on_window_event(handle_window_event)
+        .invoke_handler(ipc::invoke_handler())
+        .on_window_event(window_control::handle_window_event)
         .setup(move |app| {
+            let dismiss_handle = app.handle().clone();
             app.state::<DesktopState>()
-                .attach_shell(app.handle().clone());
+                .attach_dismiss(Arc::new(move || {
+                    window_control::request_launcher_visibility(
+                        &dismiss_handle,
+                        LauncherVisibilityAction::Dismiss
+                    )
+                }));
             tray::install(app.handle())?;
             app.state::<NativeLocalization>().apply(
                 app.handle(),
-                app.state::<host_settings::HostSettings>()
-                    .snapshot()
-                    .localization
+                app.state::<HostSettings>().snapshot().localization
             )?;
-            let refresh_app = app.handle().clone();
-            let mut refresh = language_refresh::LanguageRefresh::spawn(move || {
-                if let Err(error) = refresh_app
-                    .state::<host_settings::HostSettings>()
-                    .refresh_language(&refresh_app)
-                {
-                    tracing::error!(%error, "system language refresh failed");
-                }
-            })?;
-            refresh.observe_system()?;
-            app.state::<DesktopState>().set_language_refresh(refresh);
+            let desktop_handle = app.handle().clone();
+            app.state::<HostSettings>().install_language_refresh(
+                app.handle().clone(),
+                Arc::new(move |snapshot| {
+                    desktop_handle
+                        .state::<DesktopState>()
+                        .publish_localization(snapshot);
+                })
+            )?;
             let runtime_handle = app.handle().clone();
             let runtime_paths = paths.clone();
             let runtime_resources = app.path().resource_dir()?.join("extensions");
@@ -327,9 +181,7 @@ pub fn run_with(
                         &runtime_resources
                     ) {
                         Ok(runtime) => {
-                            runtime_handle
-                                .state::<std::sync::Arc<icon_protocol::IconProtocol>>()
-                                .set_packages(runtime.extension_resource_roots());
+                            let resource_roots = runtime.extension_resource_roots();
                             for diagnostic in runtime.startup_diagnostics() {
                                 tracing::warn!(
                                     extension_id = diagnostic.extension_id,
@@ -342,8 +194,15 @@ pub fn run_with(
                                 .install_runtime(runtime)
                             {
                                 runtime_handle.state::<DesktopState>().fail_startup(error);
-                            } else if let Err(error) = settings::prepare_settings(&runtime_handle) {
-                                tracing::error!(%error, "settings window preparation failed");
+                            } else {
+                                runtime_handle
+                                    .state::<Arc<IconProtocol>>()
+                                    .set_packages(resource_roots);
+                                if let Err(error) =
+                                    settings_window::prepare_settings(&runtime_handle)
+                                {
+                                    tracing::error!(%error, "settings window preparation failed");
+                                }
                             }
                         }
                         Err(error) => {
@@ -352,17 +211,20 @@ pub fn run_with(
                     }
                 })?;
             app.state::<DesktopState>().set_initializer(initializer);
-            let preferences = app.state::<host_settings::HostSettings>().current();
-            app.set_theme(host_settings::native_theme(preferences.theme));
-            host_settings::register(app.handle(), &preferences.launcher_shortcut)?;
+            let preferences = app.state::<HostSettings>().current();
+            app.set_theme(native_theme(preferences.theme));
+            app.state::<HostSettings>()
+                .register_shortcut(app.handle(), &preferences.launcher_shortcut)?;
             let handle = app.handle().clone();
             let instance_bridge = std::thread::Builder::new()
                 .name("nanika-instance-bridge".to_owned())
                 .spawn(move || {
                     while let Ok(event) = events.recv() {
                         if event == nanika_platform::PlatformEvent::Open
-                            && let Err(error) =
-                                request_launcher_visibility(&handle, LauncherVisibilityAction::Show)
+                            && let Err(error) = window_control::request_launcher_visibility(
+                                &handle,
+                                LauncherVisibilityAction::Show
+                            )
                         {
                             tracing::error!(%error, "instance activation could not show launcher");
                         }
@@ -374,95 +236,48 @@ pub fn run_with(
         })
         .build(context)
         .map_err(|error| error.to_string())?
-        .run({
-            let stopping = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let stopped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            move |app, event| {
-                if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
-                    if stopped.load(std::sync::atomic::Ordering::Acquire) {
-                        return;
-                    }
-                    api.prevent_exit();
-                    if stopping.swap(true, std::sync::atomic::Ordering::AcqRel) {
-                        return;
-                    }
-                    let stopping = std::sync::Arc::clone(&stopping);
-                    let app = app.clone();
-                    let stopped = std::sync::Arc::clone(&stopped);
-                    tauri::async_runtime::spawn_blocking(move || {
-                        if !app
-                            .state::<DesktopState>()
-                            .prepare_quit(|| quit::confirm(&app))
-                        {
-                            stopping.store(false, std::sync::atomic::Ordering::Release);
-                            return;
-                        }
-                        app.state::<std::sync::Arc<icon_protocol::IconProtocol>>()
-                            .shutdown();
-                        app.state::<DesktopState>().shutdown();
-                        app.state::<host_settings::HostSettings>().shutdown();
-                        stopped.store(true, std::sync::atomic::Ordering::Release);
-                        app.exit(code.unwrap_or(0));
-                    });
+        .run(move |app, event| {
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+                let desktop = app.state::<DesktopState>();
+                if desktop.is_shutdown_complete() {
+                    return;
                 }
+                api.prevent_exit();
+                if !desktop.try_begin_exit() {
+                    return;
+                }
+                let app = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    struct _ExitGuard(tauri::AppHandle);
+                    impl Drop for _ExitGuard {
+                        fn drop(&mut self) {
+                            self.0.state::<DesktopState>().finish_exit();
+                        }
+                    }
+                    let _guard = _ExitGuard(app.clone());
+                    if !app
+                        .state::<DesktopState>()
+                        .prepare_quit(|| window::quit::confirm(&app))
+                    {
+                        return;
+                    }
+                    _shutdown_shell(&app);
+                    app.exit(code.unwrap_or(0));
+                });
             }
         });
     Ok(())
 }
 
-#[path = "SettingsWriteResult.rs"]
-mod settings_write_result;
-pub(crate) use settings_write_result::*;
-#[path = "HostSettingsFailure.rs"]
-mod host_settings_failure;
-pub(crate) use host_settings_failure::*;
-#[path = "HostSettingsChange.rs"]
-mod host_settings_change;
-pub(crate) use host_settings_change::*;
-
-#[path = "SettingsApplications.rs"]
-mod settings_applications;
-pub(crate) use settings_applications::*;
-#[cfg(test)]
-#[path = "../tests/SettingsApplications.rs"]
-mod settings_applications_tests;
-
-#[cfg(test)]
-#[path = "../tests/SettingsSnapshot.rs"]
-mod settings_snapshot_tests;
-
-#[path = "ExtensionLifecycle.rs"]
-mod extension_lifecycle;
-use extension_lifecycle::ExtensionLifecycle;
-
-mod general_settings;
-#[path = "GeneralSettingsField.rs"]
-mod general_settings_field;
-pub(crate) use general_settings_field::GeneralSettingsField;
-#[path = "GeneralSettingsFieldKey.rs"]
-mod general_settings_field_key;
-pub(crate) use general_settings_field_key::GeneralSettingsFieldKey;
-#[path = "GeneralSettingsSection.rs"]
-mod general_settings_section;
-pub(crate) use general_settings_section::GeneralSettingsSection;
-#[path = "SettingsSearchTarget.rs"]
-mod settings_search_target;
-pub(crate) use settings_search_target::SettingsSearchTarget;
-#[path = "SettingsSearchEntry.rs"]
-mod settings_search_entry;
-pub(crate) use settings_search_entry::SettingsSearchEntry;
-#[path = "SettingsSearchCatalog.rs"]
-mod settings_search_catalog;
-pub(crate) use settings_search_catalog::SettingsSearchCatalog;
-#[cfg(test)]
-#[path = "../tests/SettingsSearchCatalog.rs"]
-mod settings_search_catalog_tests;
-
-#[cfg(all(test, feature = "typescript"))]
-mod bindings;
-
-#[path = "TextInvalidationNotice.rs"]
-mod text_invalidation_notice;
+fn _shutdown_shell(app: &tauri::AppHandle) {
+    let desktop = app.state::<DesktopState>();
+    if !desktop.shutdown_with(|| {
+        app.state::<Arc<IconProtocol>>().shutdown();
+        app.state::<HostSettings>().shutdown();
+    }) {
+        desktop.wait_shutdown_complete();
+    }
+}
 
 fn _allow_webview_navigation(url: &tauri::Url) -> bool {
     if url.as_str() == "about:blank" {
@@ -513,8 +328,3 @@ mod navigation_guard_tests {
         }
     }
 }
-use text_invalidation_notice::TextInvalidationNotice;
-
-#[path = "ResizeSpring.rs"]
-mod resize_spring;
-mod window_transition;

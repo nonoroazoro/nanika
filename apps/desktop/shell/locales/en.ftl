@@ -300,3 +300,4 @@ composer-attach-files = Attach files
 
 conversation-newer-questions = Newer questions
 conversation-older-questions = Older questions
+conversation-commands = Commands

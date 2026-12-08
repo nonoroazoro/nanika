@@ -285,3 +285,4 @@ composer-attach-files = 添加附件
 
 conversation-newer-questions = 较新的提问
 conversation-older-questions = 较早的提问
+conversation-commands = 命令

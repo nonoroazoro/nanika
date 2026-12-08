@@ -2,26 +2,36 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { expect, test } from "vitest";
 
-test("Isolation accepts every registered shell command and rejects unknown commands", () =>
+test("Isolation, build manifest, Rust invoke_handler and generated CommandContract share one command set", () =>
 {
     const shell = new URL("../../", import.meta.url);
-    const source = readFileSync(new URL("isolation/index.js", shell), "utf8");
-    const build = readFileSync(new URL("build.rs", shell), "utf8");
-    const registered = build.match(/const COMMANDS:[^=]+=[\s\S]*?\[([\s\S]*?)\];/)?.[1];
-    expect(registered).toBeDefined();
+    const manifestSource = readFileSync(new URL("src/ipc/command_manifest.rs", shell), "utf8");
+    const manifestBody = manifestSource.match(/\$callback!\(([\s\S]*?)\)/)?.[1];
+    expect(manifestBody).toBeDefined();
+    const commands = [...(manifestBody ?? "").matchAll(/([a-z_]+)/g)].map(match => match[1]);
+    expect(commands).toContain("read_context_menu");
+
+    const buildSource = readFileSync(new URL("build.rs", shell), "utf8");
+    expect(buildSource).toContain('include!("src/ipc/command_manifest.rs")');
+
+    const ipcSource = readFileSync(new URL("src/ipc/mod.rs", shell), "utf8");
+    expect(ipcSource).toContain("for_each_shell_command!(build_invoke_handler)");
+
+    const isolationSource = readFileSync(new URL("isolation/index.js", shell), "utf8");
     const window: { __TAURI_ISOLATION_HOOK__?: (message: unknown) => unknown; } = {};
-    runInNewContext(source, { window });
+    runInNewContext(isolationSource, { window });
     const hook = window.__TAURI_ISOLATION_HOOK__;
     if (!hook)
     {
         throw new Error("Isolation hook was not installed");
     }
-    const commands = [...(registered ?? "").matchAll(/"([a-z_]+)"/g)].map(match => match[1]);
-    expect(commands).toContain("read_context_menu");
-    const application = readFileSync(new URL("src/lib.rs", shell), "utf8");
-    const handlers = application.match(/generate_handler!\[([\s\S]*?)\]/)?.[1];
-    expect(handlers).toBeDefined();
-    expect(new Set(handlers?.split(",").map(command => command.trim()).filter(Boolean))).toEqual(new Set(commands));
+
+    const contractSource = readFileSync(new URL("../frontend/src/generated/CommandContract.ts", shell), "utf8");
+    const contractBody = contractSource.match(/export interface CommandContract\s*\{([\s\S]*?)\n\}/)?.[1];
+    expect(contractBody).toBeDefined();
+    const contractCommands = [...(contractBody ?? "").matchAll(/^ {4}([a-z_]+):/gm)].map(match => match[1]);
+    expect(new Set(contractCommands)).toEqual(new Set(commands));
+
     for (const cmd of commands)
     {
         const message = { cmd, payload: {} };

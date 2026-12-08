@@ -4,7 +4,7 @@ use std::path::Path;
 /// Export only supported UI languages from the same pinned ICU4X data used by Rust matching.
 /// WebView CLDR versions must not decide which domain name the product displays.
 pub(super) fn write(path: &Path) {
-    let resources = crate::host_resources::resources()
+    let resources = crate::localization::host_resources::resources()
         .expect("validate host locales")
         .prepared();
     let languages = resources

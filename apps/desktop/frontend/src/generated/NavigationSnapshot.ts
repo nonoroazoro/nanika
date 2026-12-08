@@ -17,6 +17,5 @@ export type NavigationSnapshot = {
      * Absence means there is no active conversation authority, never "unchanged".
      */
     conversationInput?: ConversationInputSnapshot;
-    busy: boolean;
     error: OperationError | null;
 };

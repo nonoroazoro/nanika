@@ -9,14 +9,37 @@ pub(super) fn write(output: &Path, config: &Config) {
     let mut action = nanika_protocol::Action::primary("open", "Open");
     _sample(&action, config, &mut samples);
     action.icon = Some(nanika_protocol::ActionIcon::FolderOpen);
+    action.role = Some(nanika_protocol::ActionRole::Stop);
     action.confirmation_title = Some("Confirm".into());
     _sample(&action, config, &mut samples);
-    let mut navigation = crate::NavigationSnapshot::default();
+    for interrupted in [false, true] {
+        _sample(
+            &nanika_protocol::ConversationMessage {
+                id: "msg-1".into(),
+                role: nanika_protocol::ConversationMessageRole::Tool,
+                severity: None,
+                label: None,
+                interrupted,
+                explanation: None,
+                details: None,
+                document: nanika_protocol::TextDocumentIndex::new(
+                    "doc-1".into(),
+                    "1".into(),
+                    "Text"
+                )
+                .unwrap()
+                .document
+            },
+            config,
+            &mut samples
+        );
+    }
+    let mut navigation = crate::launcher::NavigationSnapshot::default();
     _sample(&navigation, config, &mut samples);
     navigation.current = Some(None);
     _sample(&navigation, config, &mut samples);
     for sequence in [Some(std::num::NonZeroU32::new(1).unwrap()), None] {
-        navigation.conversation_input = Some(crate::ConversationInputSnapshot {
+        navigation.conversation_input = Some(crate::launcher::ConversationInputSnapshot {
             route_id: 1,
             binding: "conversation-binding".into(),
             next_submission: sequence,
@@ -25,7 +48,7 @@ pub(super) fn write(output: &Path, config: &Config) {
         _sample(&navigation, config, &mut samples);
     }
     navigation.conversation_input = None;
-    navigation.current = Some(Some(crate::ExtensionViewSnapshot {
+    navigation.current = Some(Some(crate::launcher::ExtensionViewSnapshot {
         resource_scope: Some(nanika_host::ExtensionResourceScope {
             extension_id: "test.extension".into(),
             identity: "a".repeat(64)
@@ -46,7 +69,7 @@ pub(super) fn write(output: &Path, config: &Config) {
                     document: nanika_protocol::TextDocumentIndex::new(
                         "text".into(),
                         "fixture".into(),
-                        &"Text"
+                        "Text"
                     )
                     .unwrap()
                     .document,
@@ -58,7 +81,7 @@ pub(super) fn write(output: &Path, config: &Config) {
         })
     }));
     _sample(&navigation, config, &mut samples);
-    let mut search = crate::RootSearchSnapshot {
+    let mut search = crate::launcher::RootSearchSnapshot {
         localization: Some(Default::default()),
         text_invalidations: Vec::new(),
         navigation,
@@ -70,7 +93,7 @@ pub(super) fn write(output: &Path, config: &Config) {
         result_offset: 0,
         total_results: 0,
         results: None,
-        phase: crate::SearchPhase::Ready,
+        phase: crate::launcher::SearchPhase::Ready,
         error: None,
         warnings: Vec::new(),
         pending_extensions: Vec::new()
@@ -105,22 +128,31 @@ pub(super) fn write(output: &Path, config: &Config) {
         }
     ] {
         _sample(&error, config, &mut samples);
-        let command = crate::SettingsOperationError::Configuration(error.clone());
+        let command = crate::settings::SettingsOperationError::Configuration(error.clone());
+        _sample(&command, config, &mut samples);
         assert_eq!(
             serde_json::to_value(command).unwrap(),
-            serde_json::to_value(error).unwrap()
+            serde_json::json!({ "category": "configuration", "error": error })
         );
     }
+    let op_error =
+        nanika_host::OperationError::new(nanika_host::OperationErrorCode::ActionUnavailable);
+    let tagged_op = crate::settings::SettingsOperationError::Operation(op_error.clone());
+    _sample(&tagged_op, config, &mut samples);
+    assert_eq!(
+        serde_json::to_value(tagged_op).unwrap(),
+        serde_json::json!({ "category": "operation", "error": op_error })
+    );
     for delivery_id in [None, Some(1)] {
         _sample(
-            &crate::SettingsEvent::Application {
+            &crate::settings::SettingsEvent::Application {
                 delivery_id,
-                update: crate::SettingsApplicationUpdate {
+                update: crate::settings::SettingsApplicationUpdate {
                     request_id: 1,
                     extension_id: "test.extension".into(),
                     resource_scope: None,
                     key: "enabled".into(),
-                    result: crate::SettingsSaveResult::Completed {
+                    result: crate::settings::SettingsSaveResult::Completed {
                         outcome: nanika_host::ConfigurationSaveOutcome {
                             revision: 1,
                             values: [(
@@ -139,7 +171,7 @@ pub(super) fn write(output: &Path, config: &Config) {
             &mut samples
         );
     }
-    for section in crate::general_settings::sections() {
+    for section in crate::settings::general_settings::sections() {
         for field in &section.fields {
             assert_eq!(serde_json::to_value(field.key).unwrap(), field.key.as_str());
         }
@@ -184,6 +216,8 @@ pub(super) fn write(output: &Path, config: &Config) {
         "(null) satisfies import('./generated/RootSearchSnapshot').RootSearchSnapshot['results'];\n",
         "// @ts-expect-error Required nullable fields cannot be omitted.\n",
         "({id: 'open', title: 'Open', style: 'primary', enabled: true, allow_default_execution: true}) satisfies import('./generated/Action').Action;\n",
+        "type CommandContract = import('./generated/CommandContract').CommandContract;\n",
+        "({ args: { sessionId: 1, revision: 2 }, result: undefined as void }) satisfies Pick<CommandContract['acknowledge_search'], 'args' | 'result'>;\n",
         "// @ts-expect-error JSON numbers are not JavaScript bigint.\n",
         "(1n) satisfies import('./generated/ApplicationSnapshot').ApplicationSnapshot['sessionId'];\n",
     ));

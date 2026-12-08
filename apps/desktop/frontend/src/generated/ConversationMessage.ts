@@ -14,6 +14,10 @@ export type ConversationMessage = {
     severity: ConversationMessageSeverity | null;
     label: LocalizedText | null;
     /**
+     * True when an in-progress activity was interrupted before settling.
+     */
+    interrupted?: boolean;
+    /**
      * Optional human-readable explanation; the document remains the original diagnostic.
      */
     explanation?: LocalizedText;

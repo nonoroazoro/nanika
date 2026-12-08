@@ -128,7 +128,7 @@ fn _launch(
         }
 
         store.save(
-            store.extension_configuration_file("com.nanika.chat"),
+            store.extension_configuration_file("com.nanika.chat")?,
             &nanika_config::ExtensionConfigurationFile::new(
                 [
                     (

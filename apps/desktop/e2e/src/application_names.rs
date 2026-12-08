@@ -10,7 +10,7 @@ pub fn seed(
     let applications = directory.join("applications");
     _seed(&applications)?;
     store.save(
-        store.extension_configuration_file("com.nanika.application"),
+        store.extension_configuration_file("com.nanika.application")?,
         &nanika_config::ExtensionConfigurationFile::new(
             [(
                 "application.roots".into(),
