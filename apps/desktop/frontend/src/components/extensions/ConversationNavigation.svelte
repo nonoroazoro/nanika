@@ -109,6 +109,7 @@ $effect(() =>
     const viewport = resultsViewport;
     const version = optionVersion;
     const element = list;
+    const inset = searchHeight + 8;
     if (!open || !target || !viewport || !element || version < 0)
     {
         return;
@@ -117,22 +118,7 @@ $effect(() =>
         untrack(() =>
         {
             const index = matches.findIndex(anchor => anchor.id === target);
-            virtualOptions?.ensureVisible(index, searchHeight + 8);
-            const row = element.querySelector<HTMLElement>(`[id="${directoryId}-result-${index}"]`);
-            if (row)
-            {
-                const bounds = row.getBoundingClientRect();
-                const region = viewport.getBoundingClientRect();
-                const top = region.top + searchHeight + 8;
-                if (bounds.bottom > region.bottom)
-                {
-                    viewport.scrollTop += bounds.bottom - region.bottom;
-                }
-                else if (bounds.top < top)
-                {
-                    viewport.scrollTop += bounds.top - top;
-                }
-            }
+            virtualOptions?.ensureVisible(index, inset);
         });
     reveal();
     const observer = new ResizeObserver(reveal);
@@ -229,7 +215,11 @@ $effect(() =>
     if (!$uiActivity.visible || !$uiActivity.focused)
     {
         clearTimeout(timer);
-        open = false;
+        if (open)
+        {
+            open = false;
+            void _opened(false);
+        }
     }
 });
 // The open outline owns navigation keys even when focus remains on its trigger or a result.
@@ -271,6 +261,7 @@ function _leave(): void
         if (pointerOpened && !content?.contains(document.activeElement))
         {
             open = false;
+            void _opened(false);
         }
     }, 180);
 }
@@ -332,21 +323,7 @@ function _navigateResults(event: KeyboardEvent): void
     void tick().then(() =>
     {
         optionVersion++;
-        if (!selectedButton || !resultsViewport)
-        {
-            return;
-        }
-        const row = selectedButton.getBoundingClientRect();
-        const viewport = resultsViewport.getBoundingClientRect();
-        const visibleTop = viewport.top + (list ? parseFloat(getComputedStyle(list).paddingTop) : searchHeight);
-        if (row.top < visibleTop)
-        {
-            resultsViewport.scrollTop += row.top - visibleTop;
-        }
-        else if (row.bottom > viewport.bottom)
-        {
-            resultsViewport.scrollTop += row.bottom - viewport.bottom;
-        }
+        virtualOptions?.ensureVisible(next, searchHeight + 8);
     });
 }
 
@@ -546,7 +523,7 @@ function _pinPlacement(): void
                                         </EmptyState>
                                     </div>
                                 {/if}
-                                <SelectionHighlight container={list} target={selectedButton} />
+                                <SelectionHighlight container={list} target={selectedButton} revision={optionVersion} />
                             </div>
                         </ScrollArea>
                     </Popover.Content>

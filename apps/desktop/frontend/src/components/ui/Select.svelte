@@ -11,9 +11,19 @@ import { uiActivity } from "../../ui/activity";
 
 const motionKey = createAttachmentKey();
 
-const { value, label, options, disabled = false, pending = false, alignLabel = false, onChange }: {
+const {
+    value,
+    label,
+    describedBy,
+    options,
+    disabled = false,
+    pending = false,
+    alignLabel = false,
+    onChange
+}: {
     value: string;
     label: string;
+    describedBy?: string;
     options: { value: string; label: string; disabled?: boolean; group?: string; }[];
     disabled?: boolean;
     pending?: boolean;
@@ -75,6 +85,22 @@ onMount(() =>
         }
     })
 );
+
+export function focusTrigger(): boolean
+{
+    if (!triggerNode?.isConnected || disabled)
+    {
+        return false;
+    }
+    triggerNode.focus({ preventScroll: true });
+    return document.activeElement === triggerNode;
+}
+
+export function hasFocus(): boolean
+{
+    const active = document.activeElement;
+    return Boolean(active && (triggerNode?.contains(active) || contentNode?.contains(active)));
+}
 </script>
 
 {#snippet optionList()}
@@ -105,6 +131,7 @@ onMount(() =>
         class="control-button select-trigger"
         role="combobox"
         aria-label={label}
+        aria-describedby={describedBy}
         aria-busy={pending || undefined}
         aria-controls={open ? contentId : undefined}
     >
@@ -149,16 +176,11 @@ onMount(() =>
 </Select.Root>
 
 <style>
-/* A pending selection and its translated label must share the same right-aligned field. */
-:global(.select-trigger) { display: flex; justify-content: space-between; gap: var(--space-4); width: 160px; max-width: 100%; font-weight: 400; }
 .selected-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:global(.select-trigger svg) { color: var(--text-secondary); flex-shrink: 0; }
 :global(.select-options) { padding: 0; --scrollbar-size: 10px; font-size: var(--font-control); line-height: var(--control-line-height); }
 :global(.select-options-body) { padding: var(--popup-padding); max-height: min(calc(var(--bits-select-content-available-height) - 2px), calc(100vh - 16px - 2px)); overflow-y: auto; }
 :global(.select-options-scroll) { padding-inline-end: calc(var(--scrollbar-size) + 3px); }
 :global(.select-options-scroll > .scroll-viewport > .scroll-content) { padding: var(--popup-padding) 0 var(--popup-padding) var(--popup-padding); }
 :global(.select-options-scroll > .scroll-track) { padding: var(--popup-padding) 0; }
 :global(.select-options svg) { color: var(--accent); flex-shrink: 0; }
-:global(.select-group + .select-group) { margin-top: .375rem; padding-top: .375rem; border-top: 1px solid var(--border-subtle); }
-:global(.select-group-heading) { margin: 0; padding: .375rem var(--space-3) .25rem; color: var(--text-primary); font-size: .75rem; font-weight: 650; letter-spacing: .04em; }
 </style>

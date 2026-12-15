@@ -29,6 +29,7 @@ export interface ConversationScrollHost
     virtualRows(): {
         destination(key: string): number | null;
         questionAt(inset?: number): string | null;
+        scrollToOffset(top: number): void;
     } | undefined;
     visible(): boolean;
 }
@@ -71,6 +72,15 @@ export class ConversationScroller
     }
 
     /**
+     * Whether the jump-to-latest button should be shown.
+     * Transient growth or spring catch-up while following must not flash the button.
+     */
+    get showJumpToLatest(): boolean
+    {
+        return !this.followingLatest && this.hasLaterMessages;
+    }
+
+    /**
      * Synchronize current question tracking and follow mode after a native scroll or resize event.
      */
     handleScroll(): void
@@ -94,14 +104,22 @@ export class ConversationScroller
             const sweep = Math.max(0, visibleBottom - 32);
             const progress = sweep > 0 ? Math.max(0, Math.min(1, 1 - (remaining / sweep))) : 1;
             const inset = 32 + (progress * sweep);
-            const edge = viewport.getBoundingClientRect().top + inset;
-            const questions = Array.from(
-                this._host.messagesElement()?.querySelectorAll<HTMLElement>('article[data-role="user"]') ?? []
-            );
-            this.currentQuestion = this._host.virtualRows()?.questionAt(inset)
-                ?? questions.findLast(question => question.getBoundingClientRect().top <= edge)?.dataset.messageId
-                ?? questions[0]?.dataset.messageId
-                ?? (!this.hasLaterMessages ? this._host.anchors().at(-1)?.id ?? null : null);
+            const virtualQuestion = this._host.virtualRows()?.questionAt(inset) ?? null;
+            if (virtualQuestion !== null)
+            {
+                this.currentQuestion = virtualQuestion;
+            }
+            else
+            {
+                const edge = viewport.getBoundingClientRect().top + inset;
+                const questions = Array.from(
+                    this._host.messagesElement()?.querySelectorAll<HTMLElement>('article[data-role="user"]') ?? []
+                );
+                const matched = questions.findLast(question => question.getBoundingClientRect().top <= edge);
+                this.currentQuestion = matched?.dataset.messageId
+                    ?? questions[0]?.dataset.messageId
+                    ?? (!this.hasLaterMessages ? this._host.anchors().at(-1)?.id ?? null : null);
+            }
         }
         if (
             !this.hasLaterMessages && this.scrollMode.kind === "reading" && delta > 0
@@ -136,7 +154,12 @@ export class ConversationScroller
         this.handleScroll();
         const viewport = this._host.viewport();
         const atBottom = viewport && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 2;
-        this.setScrollMode({ kind: towardBottom && atBottom ? "following" : "reading" });
+        const nextKind = towardBottom && atBottom ? "following" : "reading";
+        if (this.scrollMode.kind === nextKind)
+        {
+            return;
+        }
+        this.setScrollMode({ kind: nextKind });
     }
 
     /**
@@ -147,7 +170,7 @@ export class ConversationScroller
         const viewport = this._host.viewport();
         if (
             this._disposed || !viewport || !this._host.visible() || this.scrollMode.kind === "latest"
-            || (this.followingLatest && !this.hasLaterMessages)
+            || this.followingLatest
         )
         {
             return;
@@ -201,7 +224,16 @@ export class ConversationScroller
             const progress = this._host.motionAvailable() && Math.abs(destination - start) > 1 && milliseconds > 0
                 ? Math.max(0, Math.min(1, (now - began) / milliseconds))
                 : 1;
-            owner.scrollTop = start + ((destination - start) * (1 - ((1 - progress) ** 3)));
+            const nextTop = start + ((destination - start) * (1 - ((1 - progress) ** 3)));
+            const rows = this._host.virtualRows();
+            if (rows)
+            {
+                rows.scrollToOffset(nextTop);
+            }
+            else
+            {
+                owner.scrollTop = nextTop;
+            }
             if (progress < 1)
             {
                 this._jumpFrame = requestAnimationFrame(step);
@@ -351,7 +383,16 @@ export class ConversationScroller
             const progress = this._host.motionAvailable() && milliseconds > 0
                 ? Math.max(0, Math.min(1, (now - began) / milliseconds))
                 : 1;
-            owner.scrollTop = start + ((destination - start) * (1 - ((1 - progress) ** 3)));
+            const nextTop = start + ((destination - start) * (1 - ((1 - progress) ** 3)));
+            const rows = this._host.virtualRows();
+            if (rows)
+            {
+                rows.scrollToOffset(nextTop);
+            }
+            else
+            {
+                owner.scrollTop = nextTop;
+            }
             this.handleScroll();
             if (progress < 1)
             {

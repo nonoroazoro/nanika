@@ -56,6 +56,9 @@ export const moon: IconNode = [["path", {
 export const pencil: IconNode = [["path", {
     "d": "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4"
 }]];
+export const play: IconNode = [["path", {
+    "d": "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"
+}]];
 export const plus: IconNode = [["path", { "d": "M5 12h14" }], ["path", { "d": "M12 5v14" }]];
 export const power: IconNode = [["path", { "d": "M12 2v10" }], ["path", { "d": "M18.4 6.6a9 9 0 1 1-12.77.04" }]];
 export const returnArrow: IconNode = [["path", { "d": "M19 5v9H5m5-5-5 5 5 5" }]];
@@ -68,6 +71,13 @@ export const search: IconNode = [["path", { "d": "m21 21-4.34-4.34" }], ["circle
     "r": "8"
 }]];
 export const square: IconNode = [["rect", { "x": "6", "y": "6", "width": "12", "height": "12", "rx": "2" }]];
+export const stopSquare: IconNode = [["rect", {
+    "x": "5.25",
+    "y": "5.25",
+    "width": "13.5",
+    "height": "13.5",
+    "rx": "2.5"
+}]];
 export const sun: IconNode = [
     ["circle", { "cx": "12", "cy": "12", "r": "4" }],
     ["path", { "d": "M12 2v2" }],

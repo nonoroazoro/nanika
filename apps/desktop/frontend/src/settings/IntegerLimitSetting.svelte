@@ -9,11 +9,13 @@ import { integerError, integerLimitDraft } from "./integerValue";
 import type { ConfigurationSchema } from "../generated/ConfigurationSchema";
 import type { JsonValue } from "../generated/serde_json/JsonValue";
 
-const { schema, value, label, id, onChange, onCommit }: {
+const { schema, value, label, id, errorId, invalid = false, onChange, onCommit }: {
     schema: ConfigurationSchema;
     value: JsonValue | undefined;
     label: string;
     id: string;
+    errorId?: string;
+    invalid?: boolean;
     onChange: (value: JsonValue) => void;
     onCommit: () => void | Promise<void>;
 } = $props();
@@ -68,9 +70,10 @@ function _unlimited(): void
     bind:this={control}
     class="integer-limit control-field"
     class:unlimited
-    class:invalid={error !== null}
+    class:invalid={invalid || error !== null}
     role="group"
     aria-label={label}
+    aria-describedby={errorId}
 >
     <span class="selection" aria-hidden="true"></span>
     <div class="finite">
@@ -86,7 +89,7 @@ function _unlimited(): void
             spellcheck={false}
             aria-label={label}
             aria-hidden={unlimited ? true : undefined}
-            aria-invalid={error !== null ? true : undefined}
+            aria-invalid={invalid || error !== null ? true : undefined}
             readonly={unlimited}
             tabindex={unlimited ? -1 : 0}
             required
@@ -119,7 +122,7 @@ function _unlimited(): void
 </div>
 
 <style>
-.integer-limit { --limit-number-width: calc(3ch + 1.25rem); --limit-infinity-width: var(--limit-number-width); position: relative; isolation: isolate; display: inline-grid; grid-template-columns: var(--limit-number-width) var(--limit-infinity-width); width: auto; padding: 2px; gap: 2px; border-color: var(--segmented-border); border-radius: calc(var(--control-radius) + 2px); font-variant-numeric: tabular-nums; background: var(--segmented-surface); }
+.integer-limit { --limit-number-width: calc(3ch + 1.25rem); --limit-infinity-width: var(--limit-number-width); position: relative; isolation: isolate; display: inline-grid; grid-template-columns: var(--limit-number-width) var(--limit-infinity-width); width: auto; padding: 2px; gap: 2px; --control-border: var(--segmented-border); border-radius: calc(var(--control-radius) + 2px); font-variant-numeric: tabular-nums; background: var(--segmented-surface); }
 .selection { position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 2px; width: var(--limit-number-width); border-radius: var(--control-radius); background: var(--segmented-thumb); box-shadow: inset 0 0 0 1px var(--segmented-thumb-border), var(--segmented-thumb-shadow); transform: translateX(0); transition: transform var(--motion-switch) var(--motion-ease); pointer-events: none; }
 .unlimited .selection { transform: translateX(calc(var(--limit-number-width) + 2px)); }
 .finite { position: relative; z-index: 1; display: flex; min-width: 0; align-items: center; }
@@ -132,7 +135,6 @@ function _unlimited(): void
 @media (hover: hover) and (pointer: fine) {
   .integer-limit :global(button:hover:not(:disabled)) { background: var(--surface-hovered); }
 }
-.integer-limit.invalid { border-color: var(--border-danger); }
 :global(:root[data-ui-active="false"]) .selection { transition: none; }
 @media (prefers-reduced-motion: reduce) { .selection { transition: none; } }
 </style>

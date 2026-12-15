@@ -6,7 +6,7 @@ import { ComposerEditor } from "./ComposerEditor";
 import ScrollArea from "../ui/ScrollArea.svelte";
 import Button from "../ui/Button.svelte";
 import MorphIcon from "../icons/MorphIcon.svelte";
-import { arrowUp, paperclip, square } from "../icons/paths";
+import { arrowUp, paperclip, stopSquare } from "../icons/paths";
 import { isCompositionKey } from "../../ui/keyboard";
 import { localization } from "../../localization/state.svelte";
 import { operationErrorText, operationFailure } from "../../localization/operation-errors";
@@ -63,6 +63,7 @@ let {
     ) => () => void;
 } = $props();
 const motionAvailable = motionAvailability();
+const actionIconSpring = { stiffness: 320, damping: 28 };
 let input: HTMLDivElement;
 let form: HTMLFormElement;
 let failure = $state("");
@@ -72,8 +73,9 @@ const characterCount = $derived(
     parts.reduce((count, part) => count + Array.from(part.kind === "text" ? part.text : part.name).length, 0)
 );
 const oversized = $derived(characterCount > maxChars);
-const canSend = $derived(sendEnabled && !oversized && parts.some(part => part.kind === "file" || part.text.trim()));
-const showStop = $derived(canStop && Boolean(onStop));
+const hasInput = $derived(parts.some(part => part.kind === "file" || Boolean(part.text.trim())));
+const canSend = $derived(sendEnabled && !oversized && hasInput);
+const showStop = $derived(canStop && Boolean(onStop) && !canSend);
 onMount(() =>
 {
     mounted = true;
@@ -99,6 +101,7 @@ onMount(() =>
             event.preventDefault();
             if (!event.repeat)
             {
+                // Enter submits or steers only when sendable and never triggers Stop.
                 if (canSend)
                 {
                     onSubmit();
@@ -194,6 +197,7 @@ async function _insertFiles(read: typeof onPickFiles): Promise<void>
     onsubmit={event =>
     {
         event.preventDefault();
+        // Form submission only sends or steers when sendable and never triggers Stop.
         if (canSend)
         {
             onSubmit();
@@ -254,43 +258,49 @@ async function _insertFiles(read: typeof onPickFiles): Promise<void>
             >
                 <MorphIcon icon={paperclip} size={16} strokeWidth={1.7} />
             </Button>
-            {#if showStop}
-                <Button
-                    variant="ghost"
-                    type="button"
-                    class="stop-button"
-                    data-composer-action="stop"
-                    feedback={false}
-                    pressFeedback={true}
-                    aria-label={stopLabel}
-                    title={stopLabel}
-                    onclick={() => onStop?.()}
-                >
-                    <MorphIcon icon={square} size={13} strokeWidth={1.7} />
-                </Button>
-            {/if}
             <Button
                 variant="ghost"
-                type="submit"
-                class="send-button"
-                data-composer-action="send"
+                type={showStop ? "button" : "submit"}
+                class={showStop ? "stop-button" : "send-button"}
+                data-composer-action={showStop ? "stop" : "send"}
                 feedback={false}
                 pressFeedback={true}
-                aria-label={sendLabel}
-                aria-keyshortcuts="Enter"
-                title={sendLabel}
-                disabled={!canSend}
+                aria-label={showStop ? stopLabel : sendLabel}
+                aria-keyshortcuts={showStop ? undefined : "Enter"}
+                title={showStop ? stopLabel : sendLabel}
+                disabled={!showStop && !canSend}
+                onclick={showStop
+                ? () =>
+                {
+                    onStop?.();
+                }
+                : undefined}
             >
-                <MorphIcon icon={arrowUp} size={16} strokeWidth={1.7} />
+                <span class="composer-action-icon" class:muted={!showStop && !canSend}>
+                    <MorphIcon
+                        icon={showStop ? stopSquare : arrowUp}
+                        size={16}
+                        strokeWidth={1.85}
+                        spring={actionIconSpring}
+                    />
+                </span>
             </Button>
         </div>
     </div>
 </form>
 
 <style>
-.composer-row { display: flex; flex-direction: column; min-width: 0; gap: .75rem; padding: .75rem; border: 1px solid var(--control-border); border-radius: var(--composer-radius, 18px); background: var(--surface-window); box-shadow: 0 2px 8px rgb(0 0 0 / 3%), 0 0 0 3px transparent; transition: border-color var(--motion-selection) var(--motion-ease), box-shadow var(--motion-selection) var(--motion-ease); }
-.composer-row:focus-within { border-color: color-mix(in srgb, var(--text-secondary) 65%, var(--control-border)); box-shadow: 0 2px 8px rgb(0 0 0 / 3%), 0 0 0 3px color-mix(in srgb, var(--text-primary) 10%, transparent); }
-:global(:root[data-ui-active="false"]) .composer-row:focus-within { border-color: var(--control-border); box-shadow: 0 2px 8px rgb(0 0 0 / 3%); }
+.composer-row { position: relative; display: flex; flex-direction: column; min-width: 0; gap: .75rem; padding: .75rem; border: 1px solid var(--control-border); border-radius: var(--composer-radius, 18px); background: var(--surface-window); box-shadow: 0 1px 3px rgb(0 0 0 / 3%), 0 2px 8px rgb(0 0 0 / 2.5%); transition: border-color 160ms var(--motion-ease); }
+.composer-row::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; opacity: 0; box-shadow: 0 8px 24px -6px rgb(0 0 0 / 11%), 0 2px 8px -2px rgb(0 0 0 / 6%), 0 0 0 1px rgb(0 0 0 / 4%); transition: opacity 160ms var(--motion-ease); }
+.composer-row:focus-within { border-color: color-mix(in srgb, var(--text-primary) 26%, var(--control-border)); }
+.composer-row:focus-within::after { opacity: 1; }
+@media (prefers-color-scheme: dark) {
+  .composer-row { box-shadow: 0 1px 3px rgb(0 0 0 / 18%), 0 2px 8px rgb(0 0 0 / 14%); }
+  .composer-row::after { box-shadow: 0 10px 28px -6px rgb(0 0 0 / 48%), 0 2px 8px -2px rgb(0 0 0 / 28%), inset 0 1px 0 rgb(255 255 255 / 9%); }
+  .composer-row:focus-within { border-color: color-mix(in srgb, var(--text-primary) 24%, var(--control-border)); }
+}
+:global(:root[data-ui-active="false"]) .composer-row:focus-within { border-color: var(--control-border); }
+:global(:root[data-ui-active="false"]) .composer-row:focus-within::after { opacity: 0; }
 .composer-row :global(.composer-scroll) { max-height: min(9rem, 28vh); min-height: 2.5rem; }
 .composer-input-wrap { position: relative; margin-inline-start: .5rem; }
 .composer-input { min-height: 2.5rem; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-row); line-height: 1.7; color: var(--text-primary); caret-color: var(--accent); user-select: text; -webkit-user-select: text; }
@@ -305,24 +315,35 @@ async function _insertFiles(read: typeof onPickFiles): Promise<void>
 @keyframes attachment-enter { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
 :global(:root[data-ui-active="false"]) .composer-input :global(.composer-attachment) { animation: none; }
 @media (prefers-reduced-motion: reduce) { .composer-input :global(.composer-attachment) { animation: none; } .composer-input :global(.composer-attachment button) { transition: none; } }
-.composer-placeholder { opacity: 1; transition: opacity var(--motion-enter) var(--motion-ease); position: absolute; inset: 0 auto auto 0; pointer-events: none; line-height: 1.7; font-size: var(--font-row); color: var(--text-tertiary); }
+.composer-placeholder { opacity: .72; transition: opacity 160ms var(--motion-ease); position: absolute; inset: 0 auto auto 0; pointer-events: none; line-height: 1.7; font-size: var(--font-row); color: var(--text-tertiary); }
+.composer-row:focus-within .composer-placeholder:not(.concealed) { opacity: 1; }
+:global(:root[data-ui-active="false"]) .composer-row:focus-within .composer-placeholder:not(.concealed) { opacity: .72; }
 .composer-placeholder.concealed { opacity: 0; transition: none; }
 .composer-toolbar { display: flex; align-items: center; gap: .375rem; min-width: 0; }
 .composer-context { flex: 1; min-width: 0; }
 .composer-actions { display: flex; align-items: center; gap: .375rem; flex-shrink: 0; }
 .composer-actions :global(button) { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; min-height: 1.75rem; padding: 0; border-radius: 50%; }
 .composer-actions :global(.composer-attach) { color: var(--text-secondary); }
-.composer-actions :global(.stop-button) { border: 1px solid var(--border-subtle); background: var(--surface-raised); color: var(--text-primary); transition: background-color var(--motion-control) var(--motion-ease), border-color var(--motion-control) var(--motion-ease), color var(--motion-control) var(--motion-ease), transform var(--motion-enter) var(--motion-ease); }
-@media (hover: hover) and (pointer: fine) {
-  .composer-actions :global(.stop-button:hover:not(:disabled)) { border-color: var(--border-danger); background: var(--surface-danger-hover); color: var(--text-danger); }
+.composer-actions :global(.stop-button), .composer-actions :global(.send-button) { opacity: 1; border: 0; background-color: var(--text-primary); background-image: linear-gradient(180deg, rgb(255 255 255 / 16%) 0%, rgb(255 255 255 / 0%) 52%, rgb(0 0 0 / 14%) 100%); color: var(--surface-window); box-shadow: 0 1px 2px rgb(0 0 0 / 24%), 0 4px 10px -2px rgb(0 0 0 / 18%), inset 0 1px .5px rgb(255 255 255 / 26%), inset 0 -1px .5px rgb(0 0 0 / 24%); transition: background-color 150ms ease, color 150ms ease, transform var(--motion-enter) var(--motion-ease); }
+.composer-actions :global(.stop-button) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-primary) 12%, transparent), 0 1px 2px rgb(0 0 0 / 24%), 0 4px 10px -2px rgb(0 0 0 / 18%), inset 0 1px .5px rgb(255 255 255 / 26%), inset 0 -1px .5px rgb(0 0 0 / 24%); }
+@media (prefers-color-scheme: dark) {
+  .composer-actions :global(.stop-button), .composer-actions :global(.send-button) { background-image: linear-gradient(180deg, rgb(255 255 255 / 32%) 0%, rgb(255 255 255 / 0%) 55%, rgb(0 0 0 / 10%) 100%); box-shadow: 0 1px 2px rgb(0 0 0 / 42%), 0 4px 10px -2px rgb(0 0 0 / 34%), inset 0 1px .5px rgb(255 255 255 / 70%), inset 0 -1px .5px rgb(0 0 0 / 18%); }
+  .composer-actions :global(.stop-button) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-primary) 16%, transparent), 0 1px 2px rgb(0 0 0 / 42%), 0 4px 10px -2px rgb(0 0 0 / 34%), inset 0 1px .5px rgb(255 255 255 / 70%), inset 0 -1px .5px rgb(0 0 0 / 18%); }
 }
-.composer-actions :global(.send-button) { opacity: 1; border: 0; background: var(--text-primary); color: var(--surface-window); transition: background-color var(--motion-selection) var(--motion-ease), color var(--motion-selection) var(--motion-ease), transform var(--motion-enter) var(--motion-ease); }
-@media (hover: hover) and (pointer: fine) { .composer-actions :global(.send-button:hover:not(:disabled)) { background: color-mix(in srgb, var(--text-primary) 82%, var(--surface-window)); } }
-.composer-actions :global(.send-button:disabled) { opacity: 1; background: color-mix(in srgb, var(--text-tertiary) 65%, var(--surface-window)); color: var(--surface-window); cursor: default; }
-:global(:root[data-ui-active="false"]) .composer-actions :global(.send-button:not(:disabled)) { background: var(--control-inactive-fill); color: var(--surface-window); }
-:global(:root[data-ui-active="false"]) .composer-actions :global(.stop-button) { border-color: var(--border-subtle); background: var(--surface-hovered); color: var(--text-secondary); }
+@media (hover: hover) and (pointer: fine) {
+  .composer-actions :global(.send-button:hover:not(:disabled)) { background-color: color-mix(in srgb, var(--text-primary) 86%, var(--surface-window)); box-shadow: 0 2px 4px rgb(0 0 0 / 26%), 0 6px 12px -2px rgb(0 0 0 / 20%), inset 0 1px .5px rgb(255 255 255 / 30%), inset 0 -1px .5px rgb(0 0 0 / 24%); }
+  .composer-actions :global(.stop-button:hover:not(:disabled)) { background-color: color-mix(in srgb, var(--text-primary) 86%, var(--surface-window)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-primary) 18%, transparent), 0 2px 4px rgb(0 0 0 / 26%), 0 6px 12px -2px rgb(0 0 0 / 20%), inset 0 1px .5px rgb(255 255 255 / 30%), inset 0 -1px .5px rgb(0 0 0 / 24%); }
+}
+.composer-actions :global(.stop-button:active:not(:disabled)), .composer-actions :global(.send-button:active:not(:disabled)) { box-shadow: 0 1px 1px rgb(0 0 0 / 22%), inset 0 1px 1px rgb(0 0 0 / 18%); }
+.composer-actions :global(.send-button:disabled) { opacity: 1; background-color: color-mix(in srgb, var(--text-tertiary) 60%, var(--surface-window)); background-image: none; color: var(--surface-window); box-shadow: inset 0 1px 1.5px rgb(0 0 0 / 8%); cursor: default; }
+.composer-action-icon { display: grid; place-items: center; opacity: 1; transition: opacity 150ms ease; }
+.composer-action-icon.muted { opacity: .72; }
+:global(:root[data-ui-active="false"]) .composer-actions :global(.send-button:not(:disabled)), :global(:root[data-ui-active="false"]) .composer-actions :global(.stop-button) { background-color: var(--control-inactive-fill); background-image: none; color: var(--surface-window); box-shadow: none; }
 /* Each property has one animation owner; native transitions reverse from the rendered frame. */
-:global(:root[data-ui-active="false"]) .composer-placeholder, :global(:root[data-ui-active="false"]) .composer-row, :global(:root[data-ui-active="false"]) .composer-actions :global(.send-button), :global(:root[data-ui-active="false"]) .composer-actions :global(.stop-button) { transition: none; }
-@media (prefers-reduced-motion: reduce) { .composer-placeholder, .composer-row, .composer-actions :global(.send-button), .composer-actions :global(.stop-button) { transition: none; } }
+:global(:root[data-ui-active="false"]) .composer-placeholder, :global(:root[data-ui-active="false"]) .composer-row, :global(:root[data-ui-active="false"]) .composer-row::after, :global(:root[data-ui-active="false"]) .composer-actions :global(.send-button), :global(:root[data-ui-active="false"]) .composer-actions :global(.stop-button), :global(:root[data-ui-active="false"]) .composer-action-icon { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .composer-placeholder, .composer-row, .composer-row::after, .composer-actions :global(.send-button), .composer-actions :global(.stop-button) { transition: none; }
+  .composer-action-icon, .composer-action-icon.muted { transform: none; transition: none; }
+}
 .composer-error { margin: 0; color: var(--text-danger); font-size: var(--font-meta); }
 </style>

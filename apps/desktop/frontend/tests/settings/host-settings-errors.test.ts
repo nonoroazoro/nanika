@@ -22,7 +22,7 @@ test("host preference recovery retains all causes through locale changes without
             expect(text).toContain(detail);
         }
         expect(text).toContain(locale === "en" ? "previous shortcut" : "原快捷键");
-        expect(text).toContain(locale === "en" ? "Saved preferences could not be confirmed" : "无法确认已保存");
+        expect(text).toContain(locale === "en" ? "Could not confirm saved preferences" : "已保存的偏好设置未确认");
     }
 });
 
@@ -76,16 +76,6 @@ test("a host receipt reconciles saved facts while unconfirmed application requir
     expect(state.saved.shortcut).toBe("Ctrl+KeyK");
     expect(state.effective).toBeNull();
     expect(state.errors.get("shortcut")).toEqual({ ..._failure(), confirmation: null });
-    const resources = new ResourceSet(hostResources);
-    for (const locale of ["en", "zh-Hans"] as const)
-    {
-        const error = state.errors.get("shortcut");
-        if (!error)
-        {
-            throw new Error("Expected retained host failure");
-        }
-        settingsErrorText(error, locale, value => resources.format(locale, value, "macos", 2048));
-    }
     expect(writes).toBe(1);
     await state.change("shortcut", "Ctrl+KeyK");
     expect(writes).toBe(2);

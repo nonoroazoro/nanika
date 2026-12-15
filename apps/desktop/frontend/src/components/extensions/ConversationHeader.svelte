@@ -7,6 +7,7 @@ import BackButton from "../ui/BackButton.svelte";
 import Button from "../ui/Button.svelte";
 import ScanProgress from "../ui/ScanProgress.svelte";
 import ActionSymbol from "./ActionSymbol.svelte";
+import ViewItemIcon from "./ViewItemIcon.svelte";
 
 import type { Action } from "../../generated/Action";
 import type { ConversationView } from "../../generated/ConversationView";
@@ -15,10 +16,13 @@ import type { TextPresentation } from "../../localization/TextPresentation";
 let {
     view,
     presentation,
+    extensionId = "",
+    resourceOrigin = "",
     actions,
     renaming,
     renameDraft,
     renameButton = $bindable(),
+    height = $bindable(0),
     onBack,
     onToggleRename,
     onEditRename,
@@ -28,10 +32,13 @@ let {
 }: {
     view: ConversationView;
     presentation: TextPresentation;
+    extensionId?: string;
+    resourceOrigin?: string;
     actions: Action[];
     renaming: boolean;
     renameDraft: string;
     renameButton?: HTMLButtonElement;
+    height?: number;
     onBack: () => void;
     onToggleRename: () => void;
     onEditRename: (value: string) => void;
@@ -41,9 +48,13 @@ let {
 } = $props();
 </script>
 
-<header>
+<header bind:clientHeight={height}>
     <BackButton onclick={onBack} />
-    <span class="conversation-mark" aria-hidden="true"><MessageCircleIcon size={18} strokeWidth={1.7} /></span>
+    <span class="conversation-mark" aria-hidden="true">
+        <ViewItemIcon icon={view.icon} {extensionId} {resourceOrigin}>
+            {#snippet fallback()}<MessageCircleIcon size={18} strokeWidth={1.7} />{/snippet}
+        </ViewItemIcon>
+    </span>
     {#if renaming && view.rename}
         {@const control = view.rename}
         <form
@@ -117,7 +128,7 @@ header :global(.icon-button) { display: inline-flex; align-items: center; justif
 @media (min-width: 760px) { header { padding-inline-end: var(--conversation-inset); } .conversation-actions :global(button:last-child) { padding-inline-end: 0; } }
 header :global(svg) { display: block; }
 header :global(.text-action) { width: auto; padding-inline: .5rem; gap: var(--space-2); font-size: var(--font-meta); line-height: 1; }
-.conversation-mark { display: grid; place-items: center; width: 1.875rem; height: 1.875rem; border-radius: 8px; color: var(--accent); background: var(--control-surface); flex-shrink: 0; }
+.conversation-mark { --icon-size: 1.125rem; display: grid; place-items: center; width: 1.875rem; height: 1.875rem; border-radius: 8px; color: var(--accent); background: var(--control-surface); flex-shrink: 0; }
 h1 { min-width: 0; max-width: min(28rem, 40vw); margin: 0; font-size: var(--font-row); line-height: 2rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conversation-actions { display: flex; align-items: center; gap: var(--space-1); margin-inline-start: auto; padding-inline-start: var(--space-2); }
 .title-editor { position: relative; min-width: 0; flex: 0 1 auto; width: max-content; max-width: min(28rem, 40vw); height: 2rem; margin: 0; }

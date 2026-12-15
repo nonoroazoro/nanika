@@ -13,11 +13,14 @@ import { stringError } from "./stringValue";
 import type { ConfigurationSchema } from "../generated/ConfigurationSchema";
 import type { JsonValue } from "../generated/serde_json/JsonValue";
 
-const { schema, value, label, id, onChange, onCommit }: {
+const { schema, value, label, placeholder, id, errorId, invalid = false, onChange, onCommit }: {
     schema: ConfigurationSchema;
     value: JsonValue | undefined;
     label: string;
+    placeholder?: string;
     id: string;
+    errorId?: string;
+    invalid?: boolean;
     onChange: (value: JsonValue) => void;
     onCommit: () => void | Promise<void>;
 } = $props();
@@ -37,25 +40,27 @@ function _change(next: JsonValue): void
 </script>
 
 {#if schema.type === "boolean"}
-    <Switch {id} {label} checked={value === true} onChange={_change} />
+    <Switch {id} describedBy={errorId} {label} checked={value === true} onChange={_change} />
 {:else if schema.type === "integerLimit"}
-    <IntegerLimitSetting {id} {schema} {value} {label} {onChange} {onCommit} />
+    <IntegerLimitSetting {id} {errorId} {schema} {value} {label} {invalid} {onChange} {onCommit} />
 {:else if schema.type === "integer"}
-    <IntegerSetting {id} {schema} {value} {label} {onChange} />
+    <IntegerSetting {id} {errorId} {schema} {value} {label} {invalid} {onChange} />
 {:else if schema.type === "string"}
     <Input
         bind:ref={stringInput}
         {id}
         type="text"
         aria-label={label}
+        aria-describedby={errorId}
+        {placeholder}
         spellcheck={schema.format !== "path"}
         maxlength={schema.maxLength ?? MAX_CONFIGURATION_STRING_BYTES}
         value={typeof value === "string" ? value : ""}
         oninput={event => onChange(event.currentTarget.value)}
-        aria-invalid={currentStringError !== null ? true : undefined}
+        aria-invalid={invalid || currentStringError !== null ? true : undefined}
     />
 {:else if schema.type === "array" && schema.items}
-    <div class="array" role="group" aria-label={label}>
+    <div class="array" role="group" aria-label={label} aria-describedby={errorId}>
         {#each array.slice(0, visibleCount) as item, index (index)}
             <div class="array-item" class:structured={schema.items.type === "object"}>
                 <div class="item-value">
@@ -112,7 +117,7 @@ function _change(next: JsonValue): void
         </div>
     </div>
 {:else if schema.type === "object"}
-    <div class="object" role="group" aria-label={label}>
+    <div class="object" role="group" aria-label={label} aria-describedby={errorId}>
         {#each Object.entries(schema.properties) as [key, child] (key)}
             <div class="object-field">
                 <div class="field-heading">

@@ -1,40 +1,9 @@
 <script module lang="ts">
-import type { IconNode } from "morphicons";
 import type { ActionIcon } from "../../generated/ActionIcon";
 import type { TargetPlatform } from "../../generated/TargetPlatform";
+import { arrowUp } from "../icons/paths";
 import MorphIcon from "../icons/MorphIcon.svelte";
-import {
-    arrowUp,
-    folderOpen,
-    history,
-    lockKeyhole,
-    logOut,
-    monitorOff,
-    moon,
-    pencil,
-    plus,
-    power,
-    rotateCw,
-    square,
-    trash
-} from "../icons/paths";
-
-// Protocol values select trusted host geometry, never extension-supplied SVG.
-const symbols: Record<ActionIcon, IconNode> = {
-    "arrow-up": arrowUp,
-    square,
-    plus,
-    history,
-    pencil,
-    "folder-open": folderOpen,
-    "lock-keyhole": lockKeyhole,
-    "log-out": logOut,
-    "monitor-off": monitorOff,
-    moon,
-    power,
-    "rotate-cw": rotateCw,
-    trash
-};
+import { actionIconNode } from "./action-icons";
 
 // Shared code points in Segoe Fluent Icons (Windows 11) and Segoe MDL2 Assets (Windows 10).
 // https://learn.microsoft.com/windows/apps/design/iconography/segoe-fluent-icons-font
@@ -59,7 +28,11 @@ const { name, platform, plain = false }: { name: ActionIcon; platform?: TargetPl
     <span class="windows-icon" aria-hidden="true">{windowsSymbols[name]}</span>
 {:else}
     <span class="action-icon" class:plain aria-hidden="true">
-        <MorphIcon icon={symbols[name]} size="var(--action-symbol-size, 1.125rem)" strokeWidth={1.8} />
+        <MorphIcon
+            icon={actionIconNode(name) ?? arrowUp}
+            size="var(--action-symbol-size, 1.125rem)"
+            strokeWidth={1.8}
+        />
     </span>
 {/if}
 

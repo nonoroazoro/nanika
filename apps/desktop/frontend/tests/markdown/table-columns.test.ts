@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import type { Element } from "hast";
 
 import { parseMarkdown } from "../../src/markdown/parse";
-import { analyzeTableColumns, compactTableColumns } from "../../src/markdown/table-columns";
+import { analyzeTableColumns } from "../../src/markdown/table-columns";
 
 function _firstTable(markdown: string): Element
 {
@@ -25,7 +25,7 @@ test("compact index and badge columns stay single-line beside long prose columns
         "| 14 ★ | 穿越联盟神庙所有可升级房间均达到 T3 后，即使未完成 12 次穿越，也可直接开启或转成物品。 |"
     ].join("\n"));
 
-    expect(compactTableColumns(table)).toEqual([true, false]);
+    expect(analyzeTableColumns(table).map(column => column.compact)).toEqual([true, false]);
 });
 
 test("compact columns work in any position while prose columns remain wrappable", () =>
@@ -36,14 +36,14 @@ test("compact columns work in any position while prose columns remain wrappable"
         "| **3.30.0b** | Covetous Shrine 不再让玩家承受额外伤害 | 移掉一个额外受伤来源，没有全面提升掉落 |",
         "| **Hotfix 1** | 修复 Damage taken Recouped as Life 完全不恢复生命 | 依赖 Recoup 的角色之前确实存在防御失效 |"
     ].join("\n"));
-    expect(compactTableColumns(patchTable)).toEqual([true, false, false]);
+    expect(analyzeTableColumns(patchTable).map(column => column.compact)).toEqual([true, false, false]);
 
     const trailingBadge = _firstTable([
         "| 任务描述 | 状态 |",
         "|---|---|",
         "| 排查滚动条在窗口外拖拽时丢失捕获的问题并补充原生验证 | 进行中 |"
     ].join("\n"));
-    expect(compactTableColumns(trailingBadge)).toEqual([false, true]);
+    expect(analyzeTableColumns(trailingBadge).map(column => column.compact)).toEqual([false, true]);
 });
 
 test("multi-prose, single-column and media columns do not force nowrap", () =>
@@ -53,15 +53,15 @@ test("multi-prose, single-column and media columns do not force nowrap", () =>
         "|---|---|",
         "| 这里是一段超过单行紧凑阈值的较长中文描述内容 | 这里同样是一段较长的中文影响说明内容 |"
     ].join("\n"));
-    expect(compactTableColumns(twoProse)).toEqual([false, false]);
+    expect(analyzeTableColumns(twoProse).map(column => column.compact)).toEqual([false, false]);
 
     const singleColumn = _firstTable("| # |\n|---|\n| 1 ★ |");
-    expect(compactTableColumns(singleColumn)).toEqual([false]);
+    expect(analyzeTableColumns(singleColumn).map(column => column.compact)).toEqual([false]);
 
     const withImage = _firstTable(
         "| Preview | Notes |\n|---|---|\n| ![x](https://example.com/a.png) | Long prose description that wraps normally. |"
     );
-    expect(compactTableColumns(withImage)).toEqual([false, false]);
+    expect(analyzeTableColumns(withImage).map(column => column.compact)).toEqual([false, false]);
 });
 
 test("analyzeTableColumns allocates sublinear weights and minimum widths for mixed CJK prose tables", () =>
@@ -87,8 +87,8 @@ test("analyzeTableColumns reserves space for compact columns without forcing sin
     const patchTable = _firstTable([
         "| 补丁 | 主要改动 | 实际影响 |",
         "|---|---|---|",
-        "| **3.30.0b** | Covetous Shrine 不再让玩家承受额外伤害 | 移掉一个额外受伤来源，没有全面提升掉落 |",
-        "| **Hotfix 1** | 修复 Damage taken Recouped as Life 完全不恢复生命 | 依赖 Recoup 的角色之前确实存在防御失效 |"
+        "| **3.30.0b** | 修复若干已知报错 | 移掉一个额外受伤来源，同时整理了传送门触发条件、聊天频道同步与多阶段地图掉落异常问题，实际刷图收益与稳定性都会明显变化 |",
+        "| **Hotfix 1** | 调整了宝石效果 | 依赖 Recoup 的角色之前确实存在防御失效，本次同步修正了多处触发顺序并补充了低阶词缀在复杂场景下的数值保护边界 |"
     ].join("\n"));
 
     const patchLayout = analyzeTableColumns(patchTable);
@@ -109,4 +109,51 @@ test("analyzeTableColumns reserves space for compact columns without forcing sin
     expect(twoLayout[1]?.compact).toBe(false);
     expect(twoLayout[1]?.minWidthEm).toBeGreaterThanOrEqual(8.5);
     expect(twoLayout[1]?.weightPercent).toBeUndefined();
+});
+
+test("analyzeTableColumns leaves fitting balanced metric tables unweighted", () =>
+{
+    const metricTable = _firstTable([
+        "| 地区 | 图表整体 WAU | 图表事件中 `tool_name` 含 `replay` 的 UV | 客户端执行过 `tea replay` 的 UV |",
+        "| :--- | ---: | ---: | ---: |",
+        "| CN | 3,359 | 0 | **30** |",
+        "| SG | 975 | 0 | **22** |"
+    ].join("\n"));
+
+    const layout = analyzeTableColumns(metricTable);
+    expect(layout.map(column => column.compact)).toEqual([true, true, false, false]);
+    expect(layout.every(column => column.weightPercent === undefined)).toBe(true);
+    expect(layout[2]?.minWidthEm).toBeGreaterThanOrEqual(8.5);
+    expect(layout[3]?.minWidthEm).toBeGreaterThanOrEqual(8.5);
+});
+
+test("analyzeTableColumns includes inline code pill overhead in width estimation", () =>
+{
+    const plain = _firstTable([
+        "| Label | Summary |",
+        "|---|---|",
+        "| A | x tool_name replay y |"
+    ].join("\n"));
+    const withCode = _firstTable([
+        "| Label | Summary |",
+        "|---|---|",
+        "| A | x `tool_name` `replay` y |"
+    ].join("\n"));
+
+    const plainLayout = analyzeTableColumns(plain);
+    const codeLayout = analyzeTableColumns(withCode);
+    expect(codeLayout[1]?.minWidthEm).toBeGreaterThan(plainLayout[1]?.minWidthEm ?? 0);
+});
+
+test("analyzeTableColumns counts literal raw HTML tags instead of dropping their width", () =>
+{
+    const rawTagTable = _firstTable([
+        "| A | B |",
+        "|---|---|",
+        "| 1 | <very-long-xml-tag-name-here> |"
+    ].join("\n"));
+
+    const layout = analyzeTableColumns(rawTagTable);
+    expect(layout.map(column => column.compact)).toEqual([true, false]);
+    expect(layout[1]?.minWidthEm).toBeGreaterThanOrEqual(8.5);
 });

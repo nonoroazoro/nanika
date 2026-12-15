@@ -5,9 +5,7 @@ import SearchIcon from "../icons/SearchIcon.svelte";
 import Button from "../ui/Button.svelte";
 import EmptyState from "../ui/EmptyState.svelte";
 import ScrollArea from "../ui/ScrollArea.svelte";
-import CachedFileIcon from "./CachedFileIcon.svelte";
-import ExtensionIcon from "./ExtensionIcon.svelte";
-import SemanticContentIcon from "./SemanticContentIcon.svelte";
+import ViewItemIcon from "./ViewItemIcon.svelte";
 
 import type { ExtensionListState } from "./ExtensionListState.svelte";
 import type { ListItem } from "../../generated/ListItem";
@@ -142,23 +140,9 @@ let {
                                         }
                                     }}
                                 >
-                                    <div class="collection-row option-surface">
+                                    <div class="collection-row option-surface" class:muted={Boolean(item.muted)}>
                                         <span class="collection-icon" aria-hidden="true">
-                                            {#if item.icon}
-                                                {#if typeof item.icon === "string"}
-                                                    <SemanticContentIcon kind={item.icon} />
-                                                {:else if "package" in item.icon}
-                                                    <ExtensionIcon
-                                                        src={`${resourceOrigin}/${extensionId}/package/${item.icon.package.path}`}
-                                                    />
-                                                {:else}
-                                                    <CachedFileIcon
-                                                        reference={item.icon.native}
-                                                        {resourceOrigin}
-                                                        {extensionId}
-                                                    />
-                                                {/if}
-                                            {/if}
+                                            <ViewItemIcon icon={item.icon} {extensionId} {resourceOrigin} />
                                         </span>
                                         {#if item.subtitle}
                                             <span class="item-copy">
@@ -239,6 +223,8 @@ h2, .heading-measure { overflow: hidden; text-overflow: ellipsis; white-space: n
   [role='option']:hover:not([aria-disabled='true']) > .option-surface { background-color: var(--surface-hovered); }
 }
 [role='option'][aria-selected='true'] > .option-surface, [role='option'][aria-selected='true']:hover > .option-surface { background-color: var(--surface-selected); }
+.collection-row.muted .collection-icon { filter: grayscale(1); opacity: 0.45; }
+.collection-row.muted .collection-title, .collection-row.muted small { color: var(--text-tertiary); }
 .item-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; justify-content: center; line-height: 1.25; }
 .item-copy > span, .item-copy > small { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 small { color: var(--text-secondary); font-size: var(--font-meta); margin-top: var(--space-1); }

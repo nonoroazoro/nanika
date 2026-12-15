@@ -43,10 +43,6 @@ test("ordinary collection rows retain native top and bottom bounce without coord
     for (const top of [-80, -24.5, -1, 0, 120, 4800, 4801, 4824.5, 4880])
     {
         assert.equal(geometry.coordinateShift(top), 0);
-        // Native scrolling already displaces the track by -scrollTop. Row offsets
-        // must stay fixed as the elastic position approaches and crosses an edge.
-        const row = top < 0 ? 0 : 5148;
-        assert.equal(row - geometry.coordinateShift(top) - top, row - top);
     }
 });
 

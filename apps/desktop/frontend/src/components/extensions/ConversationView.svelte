@@ -40,6 +40,8 @@ const {
     view,
     routeId,
     revision,
+    extensionId = "",
+    resourceOrigin = "",
     authority,
     draftStore,
     presentation,
@@ -49,12 +51,15 @@ const {
     onEvent,
     onSourceRead,
     onPickFiles,
+    onOpenLocalFile,
     onListenDrop,
     onBack
 }: {
     view: ConversationView;
     routeId: number;
     revision: number;
+    extensionId?: string;
+    resourceOrigin?: string;
     authority: ConversationInputSnapshot | undefined;
     draftStore: ConversationDraftStore;
     presentation: TextPresentation;
@@ -64,6 +69,7 @@ const {
     onEvent: (event: ViewInteraction, options?: { priority?: boolean; }) => Promise<number | null>;
     onSourceRead: (read: SourceRead) => Promise<SourceChunk>;
     onPickFiles: () => Promise<Array<Extract<ComposerPart, { kind: "file"; }>>>;
+    onOpenLocalFile: (target: string) => Promise<void>;
     onListenDrop: (listener: (event: ComposerDropEvent) => void) => () => void;
     onBack: () => void;
 } = $props();
@@ -78,6 +84,9 @@ let renameButton = $state<HTMLButtonElement>();
 let viewport = $state<HTMLDivElement | null>(null);
 let messagesElement = $state<HTMLDivElement>();
 let virtualRows = $state<ConversationRows>();
+let conversationHeight = $state(0);
+let headerHeight = $state(0);
+let permissionHeight = $state(0);
 
 const scrollerHost: { current?: ConversationScroller; } = {};
 
@@ -114,6 +123,11 @@ const scroller: ConversationScroller = new ConversationScroller({
 scrollerHost.current = scroller;
 
 const timeline = controller.timeline;
+const permissionMaxHeight = $derived(
+    conversationHeight > 0
+        ? Math.max(0, conversationHeight - headerHeight - scroller.composerHeight - 24)
+        : 0
+);
 
 $effect.pre(() =>
 {
@@ -229,7 +243,7 @@ $effect(() =>
 $effect(() =>
 {
     const visible = controller.visibleMessages;
-    untrack(() => controller.syncVisibleMessages(visible));
+    untrack(() => controller.syncVisibleMessages(visible, scroller.followingLatest));
 });
 $effect(() =>
 {
@@ -312,17 +326,23 @@ function _latestTransition(
 
 <section
     bind:this={root}
+    bind:clientHeight={conversationHeight}
+    style:--permission-max-height={permissionMaxHeight > 0 ? `${permissionMaxHeight}px` : undefined}
     style:--composer-clearance={`${scroller.composerHeight}px`}
+    style:--permission-clearance={`${view.permissions.length > 0 && permissionHeight > 0 ? permissionHeight + 8 : 0}px`}
     class="conversation"
     aria-label={presentation.text(view.title, localization.locale)}
 >
     <ConversationHeader
         {view}
         {presentation}
+        {extensionId}
+        {resourceOrigin}
         actions={controller.otherActions.filter(action => action !== controller.stopAction)}
         renaming={controller.renaming}
         renameDraft={view.rename ? controller.drafts.get(view.rename.id) ?? "" : ""}
         bind:renameButton
+        bind:height={headerHeight}
         {onBack}
         onToggleRename={() =>
         {
@@ -358,14 +378,20 @@ function _latestTransition(
         <main class="conversation-onboarding">
             <ScrollArea class="conversation-onboarding-scroll">
                 <div class="conversation-onboarding-body">
-                    <ConversationEmpty
-                        {view}
-                        {presentation}
-                        onInvokeAction={action =>
-                        {
-                            void controller.invokeAction(action);
-                        }}
-                    />
+                    {#key view.binding}
+                        <ConversationEmpty
+                            {view}
+                            {presentation}
+                            {extensionId}
+                            {resourceOrigin}
+                            active={$uiActivity.visible && $uiActivity.focused}
+                            {root}
+                            onInvokeAction={action =>
+                            {
+                                void controller.invokeAction(action);
+                            }}
+                        />
+                    {/key}
                 </div>
             </ScrollArea>
         </main>
@@ -435,6 +461,8 @@ function _latestTransition(
                         <ConversationEmpty
                             {view}
                             {presentation}
+                            {extensionId}
+                            {resourceOrigin}
                             onInvokeAction={action =>
                             {
                                 void controller.invokeAction(action);
@@ -458,6 +486,7 @@ function _latestTransition(
                                 {busy}
                                 onRead={async request => controller.lane.read(request)}
                                 onRetry={id => controller.lane.retry(id)}
+                                {onOpenLocalFile}
                             />
                         {/snippet}
                         {#snippet activityRecord(turn: ConversationTurn)}
@@ -544,7 +573,7 @@ function _latestTransition(
                 onJump={id => scroller.jumpToQuestion(id)}
             />
             <div class="latest-position">
-                {#if scroller.hasLaterMessages}
+                {#if scroller.showJumpToLatest}
                     <span class="latest-surface" transition:_latestTransition>
                         <Button
                             class="latest-message"
@@ -565,6 +594,7 @@ function _latestTransition(
                 {presentation}
                 {root}
                 motionAvailable={$motionAvailable}
+                bind:height={permissionHeight}
                 onSelectPermission={(requestId, optionId) =>
                 {
                     void controller.send({
@@ -701,7 +731,7 @@ function _latestTransition(
 </section>
 
 <style>
-.command-completions { position: absolute; inset-inline: 0; bottom: calc(100% + var(--space-2)); z-index: 10; display: flex; flex-direction: column; min-height: 0; padding: .25rem; background: var(--surface-popup); border: 1px solid var(--border-subtle); border-radius: var(--control-radius); box-shadow: var(--shadow-popup); }
+.command-completions { position: absolute; inset-inline: 0; bottom: calc(100% + var(--space-2)); z-index: var(--z-conversation-completions, 16); display: flex; flex-direction: column; min-height: 0; padding: .25rem; background: var(--surface-popup); border: 1px solid var(--border-subtle); border-radius: var(--control-radius); box-shadow: var(--shadow-popup); }
 :global(.command-completions-scroll) { flex: 0 1 auto; max-height: 10rem; }
 .command-completions-list { display: flex; flex-direction: column; }
 .command-completions button { width: 100%; text-align: start; padding: .4rem .6rem; background: transparent; border: 0; color: var(--text-primary); font: inherit; border-radius: var(--control-radius); }
@@ -712,7 +742,7 @@ function _latestTransition(
 .composer-disabled-reason { margin: 0; padding-inline: .25rem; color: var(--text-secondary); font-size: var(--font-meta); line-height: 1.4; }
 
 .transcript { grid-column: 1; grid-row: 2 / 4; margin-bottom: .5rem; position: relative; display: flex; min-width: 0; min-height: 0; background: var(--surface-window); padding-inline: 0; }
-.latest-position { position: absolute; inset-inline: 0; bottom: calc(var(--composer-clearance) + .625rem); height: 2rem; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.latest-position { position: absolute; inset-inline: 0; bottom: calc(var(--composer-clearance) + var(--permission-clearance, 0px) + .625rem); height: 2rem; display: flex; align-items: center; justify-content: center; pointer-events: none; }
 .latest-surface { display: inline-flex; border: 1px solid var(--border-subtle); border-radius: 50%; background: var(--surface-popup); box-shadow: var(--shadow-popup); }
 .latest-position :global(button) { pointer-events: auto; width: 2rem; height: 2rem; min-height: 0; padding: 0; border: 0; border-radius: 50%; color: var(--text-secondary); }
 .conversation { --composer-radius: 18px; --conversation-inset: max(4.75rem, calc((100% - 44rem) / 2)); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; width: 100%; height: 100%; min-height: 0; overflow: hidden; border-radius: var(--radius-window); background: var(--surface-window); color: var(--text-primary); }
@@ -727,10 +757,11 @@ footer { position: relative; grid-column: 1; grid-row: 3; z-index: 1; flex-shrin
 .message-log :global(article[data-role="assistant"] + article[data-role="user"]) { margin-top: .75rem; }
 .messages.empty { min-height: 14rem; justify-content: center; }
 .conversation-onboarding { grid-row: 2 / 4; min-height: 0; display: flex; flex-direction: column; }
-:global(.conversation-onboarding-scroll) { flex: 1; min-height: 0; }
-.conversation-onboarding-body { box-sizing: border-box; flex: 1 0 auto; display: flex; flex-direction: column; padding: 2rem 1.25rem 5rem; }
-.conversation-onboarding :global(.conversation-empty) { flex-shrink: 0; width: min(100%, 22rem); margin: auto; }
-.messages :global(.text-document) { font-family: inherit; font-size: var(--font-row); line-height: 1.65; }
+.conversation :global(.conversation-onboarding-scroll) { flex: 1; min-height: 0; padding-inline: 0; }
+.conversation-onboarding-body { box-sizing: border-box; flex: 1 0 auto; display: flex; flex-direction: column; padding: 3.5rem 1.25rem 3rem; }
+.conversation-onboarding :global(.conversation-empty) { flex-shrink: 0; width: min(100%, 24rem); margin: 0 auto; }
+/* Scope prose typography to plain message bodies so nested code blocks keep monospace sizing. */
+.messages :global(.message-body > .text-preview > .text-document) { font-family: inherit; font-size: var(--font-row); line-height: 1.65; }
 .message-log article[data-role="system"] { position: relative; min-width: 0; padding: .25rem 0; padding-inline-start: 1.75rem; border-inline-start: 2px solid var(--border-subtle); color: var(--text-secondary); }
 .message-log article[data-role="system"][data-severity="error"] { color: var(--text-danger); border-inline-start: 2px solid currentColor; }
 .message-log .message-heading { position: absolute; inset-inline-start: .25rem; top: .25rem; display: grid; place-items: center; width: 1.125rem; height: 1.125rem; color: currentColor; }

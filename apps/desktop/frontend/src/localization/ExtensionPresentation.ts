@@ -73,6 +73,10 @@ export class ExtensionPresentation
                 {
                     this._prepare(property.description, 512);
                 }
+                if (property.placeholder)
+                {
+                    this._prepare(property.placeholder, 128);
+                }
             }
             for (const item of configuration.actions)
             {
@@ -80,6 +84,10 @@ export class ExtensionPresentation
                 if (item.buttonLabel)
                 {
                     this._prepare(item.buttonLabel, 128);
+                }
+                if (item.successLabel)
+                {
+                    this._prepare(item.successLabel, 128);
                 }
             }
             for (const group of configuration.quickMenu)

@@ -8,6 +8,7 @@ import { onDestroy } from "svelte";
 import { confirmAction } from "../ui/confirmation";
 import Button from "../components/ui/Button.svelte";
 import type { SettingsAction } from "../generated/SettingsAction";
+import SettingHint from "./SettingHint.svelte";
 import { settingsAnchor } from "./anchor";
 
 const { extensionId, iconUrl, actions, disabled, onInvoke, onError, presentation }: {
@@ -100,13 +101,19 @@ async function _invoke(item: SettingsAction): Promise<void>
         </h2>
         <div class="fields">
             {#each group.entries as item (item.action.id)}
+                {@const actionTitle = presentation.actions.text(item.action.title, localization.locale)}
                 <section
                     class="property scalar settings-search-target"
                     id={settingsAnchor(extensionId, { kind: "action", key: item.action.id })}
                 >
                     <div class="property-copy">
-                        <h3>{presentation.actions.text(item.action.title, localization.locale)}</h3>
-                        <p>{presentation.text(item.description, localization.locale)}</p>
+                        <div class="property-title">
+                            <h3 id={`title-action-${item.action.id}`}>{actionTitle}</h3>
+                            <SettingHint
+                                description={presentation.text(item.description, localization.locale)}
+                                title={actionTitle}
+                            />
+                        </div>
                     </div>
                     <div class="property-control">
                         <Button
@@ -118,7 +125,7 @@ async function _invoke(item: SettingsAction): Promise<void>
                             {
                                 item.buttonLabel
                                 ? presentation.text(item.buttonLabel, localization.locale)
-                                : presentation.actions.text(item.action.title, localization.locale)
+                                : actionTitle
                             }
                         </Button>
                     </div>

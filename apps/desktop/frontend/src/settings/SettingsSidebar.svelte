@@ -66,6 +66,18 @@ function _resultSelected(entry: SettingsSearchEntry): boolean
 {
     return entry.pageId === selection && settingsAnchor(entry.pageId, entry.target) === revealed;
 }
+
+function _entryTitleCounts(entries: SettingsSearchEntry[]): Map<string, number>
+{
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    const counts = new Map<string, number>();
+    for (const entry of entries)
+    {
+        const label = text(entry.title, entry.titleResourceScope);
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    return counts;
+}
 </script>
 
 <div class="search-field" data-state={search.query ? "filled" : "empty"}>
@@ -148,11 +160,13 @@ function _resultSelected(entry: SettingsSearchEntry): boolean
                         localization.text({ message: "settings-search-count", args: { count: search.results.length } })
                     }</span>
                     {#each groups as group (group.pageId)}
-                        <section class="result-group" aria-label={text(group.title, group.resourceScope)}>
+                        {@const titleCounts = _entryTitleCounts(group.entries)}
+                        {@const pageLabel = text(group.title, group.resourceScope)}
+                        <section class="result-group" aria-label={pageLabel}>
                             <h2>
                                 <TruncatedButton
                                     pressFeedback={false}
-                                    label={text(group.title, group.resourceScope)}
+                                    label={pageLabel}
                                     class={{ active: revealed === settingsAnchor(group.pageId, { kind: "page" }) }}
                                     aria-disabled={search.busy || undefined}
                                     onclick={() =>
@@ -167,9 +181,17 @@ function _resultSelected(entry: SettingsSearchEntry): boolean
                                 </TruncatedButton>
                             </h2>
                             {#each group.entries as entry (settingsAnchor(entry.pageId, entry.target))}
+                                {@const fieldLabel = text(entry.title, entry.titleResourceScope)}
+                                {@const groupLabel = entry.groupTitle
+                                    ? text(entry.groupTitle, entry.pageResourceScope ?? entry.titleResourceScope)
+                                    : null}
+                                {@const entryLabel =
+                                    (titleCounts.get(fieldLabel) ?? 0) > 1 && groupLabel && groupLabel !== pageLabel
+                                        ? `${groupLabel} · ${fieldLabel}`
+                                        : fieldLabel}
                                 <TruncatedButton
                                     pressFeedback={false}
-                                    label={text(entry.title, entry.titleResourceScope)}
+                                    label={entryLabel}
                                     class={["result-field", { active: _resultSelected(entry) }]}
                                     aria-current={_resultSelected(entry) ? "location" : undefined}
                                     aria-disabled={search.busy || undefined}
@@ -263,5 +285,4 @@ nav :global(button:hover:not(:disabled, [aria-disabled="true"])), nav :global(bu
 .result-group h2 { margin: 0; font: inherit; }
 .result-group :global(.result-field) { padding-left: calc(10px + var(--settings-nav-icon-size) + var(--space-2)); }
 .search-message { white-space: pre-wrap; padding: 0 10px; color: var(--text-secondary); overflow-wrap: anywhere; }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>

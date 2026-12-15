@@ -2,11 +2,16 @@
 import { MorphIcon as MorphingIcon } from "morphicons/svelte";
 import { motionAvailability } from "../motion/policy";
 
-import type { MorphHandle } from "morphicons/svelte";
-import type { IconInput } from "morphicons";
+import type { IconInput, MorphHandle, MorphOptions, SpringPreset } from "morphicons/svelte";
 import type { IconProps } from "../../types/IconProps";
 
-const { icon, size = 24, strokeWidth = 2, class: className = "" }: IconProps & { icon: IconInput; } = $props();
+const {
+    icon,
+    size = 24,
+    strokeWidth = 2,
+    spring = "smooth",
+    class: className = ""
+}: IconProps & { icon: IconInput; spring?: SpringPreset | MorphOptions; } = $props();
 const available = motionAvailability();
 let handle = $state<MorphHandle>();
 
@@ -27,7 +32,7 @@ $effect(() =>
     {size}
     {strokeWidth}
     class={className}
-    spring="smooth"
+    {spring}
     reducedMotion={$available ? "never" : "always"}
     focusable="false"
     style="display: block"

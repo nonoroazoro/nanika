@@ -4,12 +4,14 @@ import type { TableColumnLayout } from "../../markdown/TableColumnLayout";
 import { analyzeTableColumns, isTableCell, tableCellSpan } from "../../markdown/table-columns";
 import MarkdownNodes from "./MarkdownNodes.svelte";
 
-const { node, viewport, streaming, scope, source = () => "" }: {
+const { node, viewport, streaming, scope, source = () => "", onLinkFailure, onOpenLocalFile }: {
     source?: () => string;
     node: Element;
     viewport: HTMLElement | null;
     streaming: boolean;
     scope: string;
+    onLinkFailure?: (error: string | null) => void;
+    onOpenLocalFile?: (target: string) => Promise<void>;
 } = $props();
 
 const columns = $derived(analyzeTableColumns(node));
@@ -59,7 +61,15 @@ function _cells(row: Element): Array<{ cell: Element; span: number; layout: Tabl
                 data-compact={layout?.compact ? "" : undefined}
                 style:min-width={layout?.minWidthEm !== undefined ? `${layout.minWidthEm}em` : undefined}
                 style:text-align={String(cell.properties.align ?? "start")}
-            ><MarkdownNodes nodes={cell.children} {source} {viewport} {streaming} {scope} /></svelte:element>{/each}
+            ><MarkdownNodes
+                    nodes={cell.children}
+                    {source}
+                    {viewport}
+                    {streaming}
+                    {scope}
+                    {onOpenLocalFile}
+                    {onLinkFailure}
+                /></svelte:element>{/each}
     </tr>
 {/snippet}
 

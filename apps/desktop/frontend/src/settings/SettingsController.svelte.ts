@@ -34,6 +34,14 @@ import type { SettingsSnapshot } from "../generated/SettingsSnapshot";
 import type { SettingsWindowAction } from "../generated/SettingsWindowAction";
 import type { TargetPlatform } from "../generated/TargetPlatform";
 
+export interface InlinePropertyActionState
+{
+    phase: "error" | "idle" | "running" | "success";
+    error: OperationError | null;
+    generation: number;
+    instanceId: number | null;
+}
+
 type SettingsResourceRequest = Extract<LocalizationResourceRequest, { surface: "settings"; }>;
 
 interface SettingsRevealHandler
@@ -72,6 +80,12 @@ export class SettingsController
 
     private readonly _bridge: SettingsHostBridge;
     private readonly _applications = new SettingsApplications();
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    private readonly _extensionOps = new Map<string, Promise<void>>();
+    private readonly _inlineActions = new SvelteMap<string, InlinePropertyActionState>();
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    private readonly _inlineActionTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    private _retryAbort: AbortController | null = null;
     private _onClearHighlight: (() => void) | undefined;
     private _onReveal: ((page: string, target: SettingsSearchTarget, anchor: string) => boolean) | undefined;
 
@@ -105,11 +119,7 @@ export class SettingsController
         this.presentationLoader = new PresentationLoader(async request => this._bridge.readResources(request));
         this.startup = new StartupSettings(
             async () => this._bridge.readStartup(),
-            async enabled => this._bridge.setStartup(enabled),
-            error =>
-            {
-                this.notify(error);
-            }
+            async enabled => this._bridge.setStartup(enabled)
         );
         this.search = new SettingsSearchState(async query => this._bridge.search(query));
     }
@@ -192,6 +202,8 @@ export class SettingsController
     mount(options: SettingsRevealHandler = {}): () => void
     {
         this._disposed = false;
+        this._retryAbort?.abort();
+        this._retryAbort = new AbortController();
         this._onReveal = options.onReveal;
         this._onClearHighlight = options.onClearHighlight;
         this._prepare();
@@ -210,6 +222,9 @@ export class SettingsController
         return () =>
         {
             this._disposed = true;
+            this._retryAbort?.abort();
+            this._retryAbort = null;
+            this._disposeInlineActions();
             stopActivity();
             this.presentationLoader.cancel();
         };
@@ -273,12 +288,7 @@ export class SettingsController
             this._maximized = this._snapshot.maximized;
             this._host = new SettingsState<LauncherSettings>(
                 { values: loaded.general, saved: loaded.general, effective: loaded.general, error: null },
-                async request => this._bridge.saveHost(request),
-                undefined,
-                error =>
-                {
-                    this.notify(error);
-                }
+                async request => this._bridge.saveHost(request)
             );
             // Snapshot replies and Channel updates share the same ordering rules.
             // A delayed progress message must not replace a terminal result during loading.
@@ -400,6 +410,7 @@ export class SettingsController
                     ...updates.get(extension.id)
                 }))
             };
+            this._reconcileInlineActions();
         });
         if (!accepted)
         {
@@ -416,6 +427,7 @@ export class SettingsController
      */
     async setEnabled(id: string, enabled: boolean): Promise<void>
     {
+        this._notification = null;
         this.toggling.set(id, Date.now());
         try
         {
@@ -452,6 +464,7 @@ export class SettingsController
         if (this._selection !== page)
         {
             this._revealed = null;
+            this._notification = null;
         }
         this._selection = page;
         const revision = ++this._navigationRevision;
@@ -475,7 +488,7 @@ export class SettingsController
     }
 
     /**
-     * Surface a Settings notification banner/toast.
+     * Surface a Settings notification banner.
      * @param error Structured Settings or host error
      */
     notify(error: SettingsError): void
@@ -484,7 +497,7 @@ export class SettingsController
     }
 
     /**
-     * Dismiss the active notification toast.
+     * Dismiss the active notification banner.
      */
     clearNotification(): void
     {
@@ -545,7 +558,230 @@ export class SettingsController
      */
     async invokeAction(request: SettingsActionRequest): Promise<void>
     {
-        await this._bridge.invokeAction(request);
+        await this._serializeExtensionOp(request.extensionId, async () =>
+            _retryPendingOperation(
+                async () => this._bridge.invokeAction(request),
+                this._retryAbort?.signal
+            ));
+    }
+
+    /**
+     * Read controller-owned inline property action state for an extension field.
+     * @param extensionId Extension identifier
+     * @param propertyKey Property schema key
+     */
+    inlinePropertyAction(extensionId: string, propertyKey: string): InlinePropertyActionState | undefined
+    {
+        return this._inlineActions.get(this._inlineActionKey(extensionId, propertyKey));
+    }
+
+    /**
+     * Clear transient inline property action status (e.g. after editing the property value).
+     * @param extensionId Extension identifier
+     * @param propertyKey Property schema key
+     */
+    clearInlinePropertyAction(extensionId: string, propertyKey: string): void
+    {
+        const mapKey = this._inlineActionKey(extensionId, propertyKey);
+        this._clearInlineActionTimer(mapKey);
+        const current = this._inlineActions.get(mapKey);
+        if (!current)
+        {
+            return;
+        }
+        if (current.phase === "running")
+        {
+            this._inlineActions.set(mapKey, {
+                phase: "idle",
+                error: null,
+                generation: current.generation + 1,
+                instanceId: current.instanceId
+            });
+        }
+        else
+        {
+            this._inlineActions.delete(mapKey);
+        }
+    }
+
+    /**
+     * Flush pending property edits, validate current extension authority, and run an inline property action.
+     * @param extensionId Extension identifier
+     * @param propertyKey Property schema key
+     * @param actionId Settings action identifier
+     */
+    async invokeInlinePropertyAction(extensionId: string, propertyKey: string, actionId: string): Promise<void>
+    {
+        const mapKey = this._inlineActionKey(extensionId, propertyKey);
+        const existing = this._inlineActions.get(mapKey);
+        if (existing?.phase === "running")
+        {
+            return;
+        }
+        const extension = this.extensions.find(item => item.id === extensionId);
+        const state = this._states[extensionId];
+        if (!extension || !state || !extension.enabled || extension.pending || extension.instanceId === null)
+        {
+            return;
+        }
+        const targetInstanceId = extension.instanceId;
+        const generation = (existing?.generation ?? 0) + 1;
+        this._clearInlineActionTimer(mapKey);
+        this._inlineActions.set(mapKey, {
+            phase: "running",
+            error: null,
+            generation,
+            instanceId: targetInstanceId
+        });
+
+        const isCurrent = (): boolean =>
+        {
+            if (this._disposed || this._inlineActions.get(mapKey)?.generation !== generation)
+            {
+                return false;
+            }
+            const latest = this.extensions.find(item => item.id === extensionId);
+            return Boolean(
+                latest && latest.enabled && !latest.pending && latest.instanceId === targetInstanceId
+            );
+        };
+
+        try
+        {
+            const settled = await state.flushAll(propertyKey);
+            if (!settled || !isCurrent())
+            {
+                if (this._inlineActions.get(mapKey)?.generation === generation)
+                {
+                    this._inlineActions.delete(mapKey);
+                }
+                return;
+            }
+            await this.invokeAction({
+                extensionId,
+                instanceId: targetInstanceId,
+                actionId,
+                confirmed: false
+            });
+            if (!isCurrent())
+            {
+                if (this._inlineActions.get(mapKey)?.generation === generation)
+                {
+                    this._inlineActions.delete(mapKey);
+                }
+                return;
+            }
+            this._inlineActions.set(mapKey, {
+                phase: "success",
+                error: null,
+                generation,
+                instanceId: targetInstanceId
+            });
+            this._inlineActionTimers.set(
+                mapKey,
+                setTimeout(() =>
+                {
+                    this._inlineActionTimers.delete(mapKey);
+                    const latest = this._inlineActions.get(mapKey);
+                    if (!this._disposed && latest?.generation === generation && latest.phase === "success")
+                    {
+                        this._inlineActions.delete(mapKey);
+                    }
+                }, 2000)
+            );
+        }
+        catch (error)
+        {
+            if (!isCurrent())
+            {
+                if (this._inlineActions.get(mapKey)?.generation === generation)
+                {
+                    this._inlineActions.delete(mapKey);
+                }
+                return;
+            }
+            this._inlineActions.set(mapKey, {
+                phase: "error",
+                error: operationFailure(error, "invocationUnconfirmed"),
+                generation,
+                instanceId: targetInstanceId
+            });
+        }
+    }
+
+    private _inlineActionKey(extensionId: string, propertyKey: string): string
+    {
+        return `${extensionId}\0${propertyKey}`;
+    }
+
+    private _clearInlineActionTimer(mapKey: string): void
+    {
+        const timer = this._inlineActionTimers.get(mapKey);
+        if (timer !== undefined)
+        {
+            clearTimeout(timer);
+            this._inlineActionTimers.delete(mapKey);
+        }
+    }
+
+    private _reconcileInlineActions(): void
+    {
+        for (const [mapKey, entry] of Array.from(this._inlineActions.entries()))
+        {
+            const separator = mapKey.indexOf("\0");
+            const extensionId = separator >= 0 ? mapKey.slice(0, separator) : mapKey;
+            const latest = this.extensions.find(item => item.id === extensionId);
+            if (
+                !latest || !latest.enabled || latest.instanceId === null
+                || latest.instanceId !== entry.instanceId
+            )
+            {
+                this._clearInlineActionTimer(mapKey);
+                this._inlineActions.delete(mapKey);
+            }
+        }
+    }
+
+    private _disposeInlineActions(): void
+    {
+        for (const timer of this._inlineActionTimers.values())
+        {
+            clearTimeout(timer);
+        }
+        this._inlineActionTimers.clear();
+        for (const [mapKey, entry] of Array.from(this._inlineActions.entries()))
+        {
+            if (entry.phase === "running")
+            {
+                this._inlineActions.set(mapKey, {
+                    ...entry,
+                    phase: "idle",
+                    generation: entry.generation + 1
+                });
+            }
+        }
+    }
+
+    private async _serializeExtensionOp<T>(extensionId: string, operation: () => Promise<T>): Promise<T>
+    {
+        const previous = this._extensionOps.get(extensionId) ?? Promise.resolve();
+        const run = previous.then(operation);
+        const queued = run.then(
+            () => undefined,
+            () => undefined
+        );
+        this._extensionOps.set(extensionId, queued);
+        try
+        {
+            return await run;
+        }
+        finally
+        {
+            if (this._extensionOps.get(extensionId) === queued)
+            {
+                this._extensionOps.delete(extensionId);
+            }
+        }
     }
 
     private _prepare(): void
@@ -739,15 +975,20 @@ export class SettingsController
             configuration,
             previous && previous.status !== "running" ? previous.error : null,
             async change =>
-                this._applications.completion(await this._bridge.save({ extensionId: extension.id, ...change })),
-            error =>
-            {
-                this.notify(error);
-            }
+                this._serializeExtensionOp(extension.id, async () =>
+                    _retryPendingOperation(async () =>
+                    {
+                        const update = await this._bridge.save({ extensionId: extension.id, ...change });
+                        return this._applications.completion(update);
+                    }, this._retryAbort?.signal))
         );
         if (application?.result.status === "running")
         {
-            state.resumeConfiguration(application.key, this._applications.completion(application));
+            const resumed = this._serializeExtensionOp(
+                extension.id,
+                async () => this._applications.completion(application)
+            );
+            state.resumeConfiguration(application.key, resumed);
         }
         else if (application?.result.status === "completed")
         {
@@ -763,8 +1004,64 @@ export class SettingsController
         this._selection = "general";
         this._navigationRevision++;
         this._revealed = null;
+        this._notification = null;
         this._onClearHighlight?.();
         this.search.update("");
         void this.ready();
     }
+}
+
+function _isOperationPendingError(error: unknown): boolean
+{
+    const parsed = settingsFailure(error);
+    if ("kind" in parsed && parsed.kind === "host")
+    {
+        return parsed.code === "operationPending";
+    }
+    if ("cause" in parsed && parsed.cause.kind === "host")
+    {
+        return parsed.cause.code === "operationPending";
+    }
+    return false;
+}
+
+async function _retryPendingOperation<T>(operation: () => Promise<T>, signal?: AbortSignal): Promise<T>
+{
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++)
+    {
+        if (signal?.aborted)
+        {
+            throw new DOMException("Settings operation aborted.", "AbortError");
+        }
+        try
+        {
+            return await operation();
+        }
+        catch (error)
+        {
+            if (attempt === maxAttempts || signal?.aborted || !_isOperationPendingError(error))
+            {
+                throw error;
+            }
+            await new Promise<void>((resolve, reject) =>
+            {
+                let timer: ReturnType<typeof setTimeout> | undefined;
+                const onAbort = (): void =>
+                {
+                    clearTimeout(timer);
+                    timer = undefined;
+                    reject(new DOMException("Settings operation aborted.", "AbortError"));
+                };
+                timer = setTimeout(() =>
+                {
+                    timer = undefined;
+                    signal?.removeEventListener("abort", onAbort);
+                    resolve();
+                }, 200);
+                signal?.addEventListener("abort", onAbort, { once: true });
+            });
+        }
+    }
+    throw new Error("Settings operation retry limit exhausted.");
 }

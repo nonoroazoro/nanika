@@ -1,7 +1,7 @@
 <script lang="ts">
 import { styleMotion } from "../motion/style";
 import { createAttachmentKey } from "svelte/attachments";
-import { onDestroy } from "svelte";
+import { onDestroy, untrack } from "svelte";
 import { uiActivity } from "../../ui/activity";
 import { setScrollMetricRegistry } from "./scroll-metric";
 
@@ -150,62 +150,66 @@ function _trackMetrics(rail: HTMLDivElement): { paddingStart: number; usable: nu
 
 function _syncThumb(): void
 {
-    const owner = viewport;
-    const rail = track;
-    if (!owner || !rail)
+    // Read viewport, track, and thumb imperatively so ResizeObserver and ScrollMetricRegistry callers never subscribe to thumb mount toggles.
+    untrack(() =>
     {
-        return;
-    }
-    const { usable: trackHeight } = _trackMetrics(rail);
-    if (trackHeight <= 0)
-    {
-        hasOverflow = false;
-        return;
-    }
-    const metric = metricProvider?.read() ?? null;
-    if (metric)
-    {
-        if (!metric.overflow)
+        const owner = viewport;
+        const rail = track;
+        if (!owner || !rail)
+        {
+            return;
+        }
+        const { usable: trackHeight } = _trackMetrics(rail);
+        if (trackHeight <= 0)
+        {
+            hasOverflow = false;
+            return;
+        }
+        const metric = metricProvider?.read() ?? null;
+        if (metric)
+        {
+            if (!metric.overflow)
+            {
+                hasOverflow = false;
+                return;
+            }
+            hasOverflow = true;
+            const effectiveTotal = Math.max(metric.total, metric.viewport + 1);
+            const nextHeight = Math.min(
+                trackHeight,
+                Math.max(MIN_THUMB_HEIGHT, trackHeight * (metric.viewport / effectiveTotal))
+            );
+            const denominator = metric.top + Math.max(0, metric.total - metric.bottom);
+            const progress = denominator > 0 ? Math.max(0, Math.min(1, metric.top / denominator)) : 0;
+            thumbHeight = nextHeight;
+            thumbTop = progress * Math.max(0, trackHeight - nextHeight);
+            if (thumb)
+            {
+                thumb.style.transform = `translate3d(0, ${thumbTop}px, 0)`;
+            }
+            return;
+        }
+        const scrollHeight = owner.scrollHeight;
+        const clientHeight = owner.clientHeight;
+        if (scrollHeight <= clientHeight + 1)
         {
             hasOverflow = false;
             return;
         }
         hasOverflow = true;
-        const effectiveTotal = Math.max(metric.total, metric.viewport + 1);
         const nextHeight = Math.min(
             trackHeight,
-            Math.max(MIN_THUMB_HEIGHT, trackHeight * (metric.viewport / effectiveTotal))
+            Math.max(MIN_THUMB_HEIGHT, trackHeight * (clientHeight / scrollHeight))
         );
-        const denominator = metric.top + Math.max(0, metric.total - metric.bottom);
-        const progress = denominator > 0 ? Math.max(0, Math.min(1, metric.top / denominator)) : 0;
+        const maxScroll = Math.max(1, scrollHeight - clientHeight);
+        const progress = Math.max(0, Math.min(1, owner.scrollTop / maxScroll));
         thumbHeight = nextHeight;
         thumbTop = progress * Math.max(0, trackHeight - nextHeight);
         if (thumb)
         {
             thumb.style.transform = `translate3d(0, ${thumbTop}px, 0)`;
         }
-        return;
-    }
-    const scrollHeight = owner.scrollHeight;
-    const clientHeight = owner.clientHeight;
-    if (scrollHeight <= clientHeight + 1)
-    {
-        hasOverflow = false;
-        return;
-    }
-    hasOverflow = true;
-    const nextHeight = Math.min(
-        trackHeight,
-        Math.max(MIN_THUMB_HEIGHT, trackHeight * (clientHeight / scrollHeight))
-    );
-    const maxScroll = Math.max(1, scrollHeight - clientHeight);
-    const progress = Math.max(0, Math.min(1, owner.scrollTop / maxScroll));
-    thumbHeight = nextHeight;
-    thumbTop = progress * Math.max(0, trackHeight - nextHeight);
-    if (thumb)
-    {
-        thumb.style.transform = `translate3d(0, ${thumbTop}px, 0)`;
-    }
+    });
 }
 
 function _applyDrag(pointerY: number, trackHeight: number): void

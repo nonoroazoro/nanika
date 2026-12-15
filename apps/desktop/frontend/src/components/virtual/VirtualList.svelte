@@ -1,13 +1,21 @@
 <script lang="ts" generics="Item">
 import { flushSync, onDestroy, untrack } from "svelte";
 import { Spring } from "svelte/motion";
+import { SvelteMap } from "svelte/reactivity";
 import { motionAvailability } from "../motion/policy";
 import { getScrollMetricRegistry } from "../ui/scroll-metric";
 import type { Snippet } from "svelte";
 import type { TransitionConfig } from "svelte/transition";
 import type { ScrollMetric } from "../ui/ScrollMetric";
+import { documentOffset } from "../../ui/layout-offset";
 import type { VirtualCollection } from "./VirtualCollection";
 import { VirtualLayout } from "./VirtualLayout";
+import {
+    computeVisibleWindow,
+    selectStagedCommitKeys,
+    shouldFlushStagedForViewport,
+    shouldStageRow
+} from "./virtual-staging";
 const {
     collection,
     itemKey,
@@ -18,6 +26,7 @@ const {
     anchorMeasurements = true,
     ownsScrollMetric = false,
     overscan = 800,
+    virtualizeAbove = 0,
     children,
     onRange,
     onVersion,
@@ -32,6 +41,7 @@ const {
     anchorMeasurements?: boolean;
     ownsScrollMetric?: boolean;
     overscan?: number;
+    virtualizeAbove?: number;
     children: Snippet<[Item, number]>;
     onRange?: (items: Item[]) => void;
     onVersion?: () => void;
@@ -69,7 +79,7 @@ $effect(() =>
         // Growing output must never pull that position backward or cancel elastic overscroll.
         if (next > viewport.scrollTop)
         {
-            viewport.scrollTop = next;
+            _writeScrollTop(next);
         }
     }
 });
@@ -96,12 +106,24 @@ const layout = new VirtualLayout();
 // Only structural source edits animate. Recycling a row while scrolling must remain immediate.
 // eslint-disable-next-line svelte/prefer-svelte-reactivity -- Transition bookkeeping must not invalidate rendering effects.
 const transitioning = new Set<string>();
+const stagedSlots = new SvelteMap<string, number>();
+// eslint-disable-next-line svelte/prefer-svelte-reactivity -- Staged heights commit in batches without reactive overhead.
+const stagedMeasured = new Map<string, number>();
+// eslint-disable-next-line svelte/prefer-svelte-reactivity -- Mounted key snapshot is internal to window transitions.
+let previousMountedKeys = new Set<string>();
 let start = $state(0);
 let end = $state(0);
 let before = $state(0);
 let after = $state(0);
 let observer: ResizeObserver | undefined;
 let frame = 0;
+let measurementPending = false;
+let followPending = false;
+let scrollActive = false;
+let idleTimer: ReturnType<typeof setTimeout> | undefined;
+let loadingQueued = false;
+let committingStaged = false;
+let programmaticScrollTarget: number | null = null;
 let layoutVersion = $state(0);
 const visible = $derived.by(() =>
 {
@@ -130,6 +152,14 @@ $effect(() =>
             {
                 transitioning.clear();
                 followReady = false;
+                stagedSlots.clear();
+                stagedMeasured.clear();
+                previousMountedKeys.clear();
+                clearTimeout(idleTimer);
+                idleTimer = undefined;
+                scrollActive = false;
+                loadingQueued = false;
+                programmaticScrollTarget = null;
             }
             else if (rowMotion)
             {
@@ -151,7 +181,10 @@ $effect(() =>
                 layout.splice(index, removed, measured);
             }
             layoutVersion++;
-            _update();
+            if (_update() && !committingStaged)
+            {
+                _commitStaged(true);
+            }
             if (ownsScrollMetric)
             {
                 metricRegistry?.notify();
@@ -208,55 +241,37 @@ $effect(() =>
     {
         return;
     }
-    let measurementPending = false;
-    let followPending = false;
+    let effectActive = true;
     let contentFrame = 0;
-    const scheduleUpdate = (follow: boolean) =>
+    const onScroll = () =>
     {
-        followPending = followPending || follow;
-        cancelAnimationFrame(frame);
-        frame = requestAnimationFrame(() =>
+        if (programmaticScrollTarget !== null)
         {
-            const shouldFollow = followPending;
-            followPending = false;
-            // Flush spacer geometry before this frame paints.
-            flushSync(() =>
+            const target = programmaticScrollTarget;
+            programmaticScrollTarget = null;
+            const maxScroll = Math.max(0, owner.scrollHeight - owner.clientHeight);
+            if (
+                Math.abs(owner.scrollTop - target) <= 1 || (target >= maxScroll - 1 && owner.scrollTop >= maxScroll - 1)
+            )
             {
-                if (measurementPending)
-                {
-                    layoutVersion++;
-                }
-                measurementPending = false;
-                _update();
-            });
-            if (shouldFollow && following)
-            {
-                untrack(_follow);
+                _scheduleUpdate(false);
+                return;
             }
-            if (ownsScrollMetric)
-            {
-                metricRegistry?.notify();
-            }
-        });
+        }
+        scrollActive = true;
+        _armIdleCommit();
+        _scheduleUpdate(false);
     };
-    const measureRow = (rowContent: HTMLElement): boolean =>
+    const onWheel = () =>
     {
-        if (rowContent.querySelector('[data-source-loading="true"]'))
-        {
-            return false;
-        }
-        const key = rowContent.dataset.measureKey;
-        if (!key || transitioning.has(key))
-        {
-            return false;
-        }
-        const height = rowContent.getBoundingClientRect().height;
-        const delta = layout.measure(key, height);
-        return delta !== 0;
+        scrollActive = true;
+        _armIdleCommit();
     };
-    const onScroll = () => scheduleUpdate(false);
+    const onScrollEnd = () => _commitStaged(false);
     owner.addEventListener("scroll", onScroll, { passive: true });
-    const resize = new ResizeObserver(() => scheduleUpdate(true));
+    owner.addEventListener("wheel", onWheel, { passive: true });
+    owner.addEventListener("scrollend", onScrollEnd, { passive: true });
+    const resize = new ResizeObserver(() => _scheduleUpdate(true));
     resize.observe(owner);
     if (ownsScrollMetric && owner.firstElementChild)
     {
@@ -264,38 +279,69 @@ $effect(() =>
         // without changing viewport.clientHeight; follow bottom and refresh the scroll metric here.
         resize.observe(owner.firstElementChild, { box: "border-box" });
     }
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- Coalesced loading targets outside reactive graph.
+    const pendingLoadingTargets = new Set<HTMLElement>();
     // Worker results and async loading gates can settle without a container resize.
-    // Batch into the next animation frame so streaming commits never thrash layout synchronously.
+    // Flush loading completions in a microtask so measurement compensation runs before paint.
     const contentChanges = new MutationObserver(records =>
     {
-        const completedLoading = records.some(record =>
-            record.type === "attributes" && record.attributeName === "data-source-loading"
-        );
-        cancelAnimationFrame(contentFrame);
-        contentFrame = requestAnimationFrame(() =>
+        let sawLoadingChange = false;
+        for (const record of records)
         {
-            if (completedLoading)
+            if (record.type === "attributes" && record.attributeName === "data-source-loading")
             {
-                let changed = false;
-                for (const rowElement of element.children)
+                sawLoadingChange = true;
+                const targetElement = record.target instanceof Element
+                    ? record.target
+                    : record.target.parentElement;
+                const rowContent = targetElement?.closest<HTMLElement>(".virtual-row-content");
+                if (rowContent && element.contains(rowContent))
                 {
-                    const rowContent = rowElement.firstElementChild;
-                    if (rowContent instanceof HTMLElement && measureRow(rowContent))
+                    pendingLoadingTargets.add(rowContent);
+                }
+            }
+        }
+        if (sawLoadingChange)
+        {
+            if (!loadingQueued)
+            {
+                loadingQueued = true;
+                queueMicrotask(() =>
+                {
+                    loadingQueued = false;
+                    if (!effectActive || !root)
                     {
-                        changed = true;
+                        pendingLoadingTargets.clear();
+                        return;
                     }
-                }
-                if (changed)
-                {
-                    measurementPending = true;
-                    scheduleUpdate(true);
-                }
+                    const targets: Array<{ element: HTMLElement; }> = [];
+                    for (const rowContent of pendingLoadingTargets)
+                    {
+                        if (rowContent.isConnected)
+                        {
+                            targets.push({ element: rowContent });
+                        }
+                    }
+                    pendingLoadingTargets.clear();
+                    if (targets.length > 0)
+                    {
+                        _measureRows(targets);
+                    }
+                });
             }
-            if (following)
+            return;
+        }
+        if (following)
+        {
+            cancelAnimationFrame(contentFrame);
+            contentFrame = requestAnimationFrame(() =>
             {
-                untrack(_follow);
-            }
-        });
+                if (effectActive && following)
+                {
+                    untrack(_follow);
+                }
+            });
+        }
     });
     contentChanges.observe(element, {
         childList: true,
@@ -306,48 +352,9 @@ $effect(() =>
     });
     observer = new ResizeObserver(entries =>
     {
-        const top = _top();
-        const anchor = layout.at(top);
-        let immediateCompensation = 0;
-        for (const entry of entries)
-        {
-            const rowContent = entry.target as HTMLElement;
-            if (rowContent.querySelector('[data-source-loading="true"]'))
-            {
-                continue;
-            }
-            const key = rowContent.dataset.measureKey!;
-            if (transitioning.has(key))
-            {
-                continue;
-            }
-            const height = entry.borderBoxSize[0]?.blockSize ?? entry.target.getBoundingClientRect().height;
-            const index = layout.index(key);
-            const delta = layout.measure(key, height);
-            measurementPending = measurementPending || delta !== 0;
-            if (index < anchor)
-            {
-                immediateCompensation += delta;
-            }
-        }
-        // Apply above-anchor scroll compensation before paint so both visible messages
-        // and the immutable scroll metric stay locked on the exact same frame.
-        if (following)
-        {
-            untrack(_follow);
-        }
-        else if (anchorMeasurements && immediateCompensation !== 0)
-        {
-            owner.scrollTop += immediateCompensation;
-        }
-        if (measurementPending)
-        {
-            if (ownsScrollMetric)
-            {
-                metricRegistry?.notify();
-            }
-            scheduleUpdate(true);
-        }
+        _measureRows(entries.map(entry => ({
+            element: entry.target as HTMLElement
+        })));
     });
     for (const rowElement of root?.children ?? [])
     {
@@ -359,14 +366,267 @@ $effect(() =>
     untrack(_update);
     return () =>
     {
+        effectActive = false;
         owner.removeEventListener("scroll", onScroll);
+        owner.removeEventListener("wheel", onWheel);
+        owner.removeEventListener("scrollend", onScrollEnd);
+        clearTimeout(idleTimer);
+        idleTimer = undefined;
+        stagedSlots.clear();
+        stagedMeasured.clear();
+        pendingLoadingTargets.clear();
+        previousMountedKeys.clear();
+        scrollActive = false;
+        loadingQueued = false;
+        programmaticScrollTarget = null;
         resize.disconnect();
         contentChanges.disconnect();
         observer?.disconnect();
         cancelAnimationFrame(frame);
         cancelAnimationFrame(contentFrame);
+        measurementPending = false;
+        followPending = false;
     };
 });
+function _writeScrollTop(next: number): void
+{
+    if (!viewport)
+    {
+        return;
+    }
+    const maxScroll = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+    const clamped = Math.max(0, Math.min(maxScroll, next));
+    if (Math.abs(viewport.scrollTop - clamped) < 0.25)
+    {
+        return;
+    }
+    programmaticScrollTarget = clamped;
+    viewport.scrollTop = clamped;
+}
+function _shouldVirtualize(): boolean
+{
+    return virtualizeAbove <= 0 || collection.length > virtualizeAbove;
+}
+function _armIdleCommit(): void
+{
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => _commitStaged(false), 120);
+}
+function _commitStaged(forceAll: boolean): void
+{
+    clearTimeout(idleTimer);
+    idleTimer = undefined;
+    if (!forceAll)
+    {
+        scrollActive = false;
+    }
+    if (committingStaged || stagedSlots.size === 0 || !viewport || !root)
+    {
+        return;
+    }
+    const commitKeys = selectStagedCommitKeys(stagedSlots.keys(), stagedMeasured, forceAll, following);
+    if (commitKeys.length === 0)
+    {
+        return;
+    }
+    committingStaged = true;
+    try
+    {
+        const top = _top();
+        const anchor = layout.at(top);
+        let totalCompensation = 0;
+        let changed = false;
+        for (const key of commitKeys)
+        {
+            stagedSlots.delete(key);
+            const measured = stagedMeasured.get(key);
+            stagedMeasured.delete(key);
+            if (measured === undefined)
+            {
+                continue;
+            }
+            const index = layout.index(key);
+            const rowOffset = layout.offset(index);
+            const delta = layout.measure(key, measured, true);
+            if (delta !== 0)
+            {
+                changed = true;
+                if (index < anchor || (index === anchor && rowOffset < top - 1))
+                {
+                    totalCompensation += delta;
+                }
+            }
+        }
+        flushSync(() =>
+        {
+            if (changed)
+            {
+                layoutVersion++;
+            }
+        });
+        if (following)
+        {
+            untrack(_follow);
+        }
+        else if (anchorMeasurements && totalCompensation !== 0)
+        {
+            _writeScrollTop(viewport.scrollTop + totalCompensation);
+        }
+        flushSync(() =>
+        {
+            _update();
+        });
+        if (ownsScrollMetric)
+        {
+            metricRegistry?.notify();
+        }
+    }
+    finally
+    {
+        committingStaged = false;
+    }
+}
+function _scheduleUpdate(follow: boolean): void
+{
+    followPending = followPending || follow;
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() =>
+    {
+        const shouldFollow = followPending;
+        followPending = false;
+        let needsCommit = false;
+        // Flush spacer geometry before this frame paints.
+        flushSync(() =>
+        {
+            if (measurementPending)
+            {
+                layoutVersion++;
+            }
+            measurementPending = false;
+            needsCommit = _update();
+        });
+        if (needsCommit && !committingStaged)
+        {
+            _commitStaged(true);
+        }
+        // Synchronously measure newly mounted non-staged rows so frame 0 paints compensated.
+        if (!following && anchorMeasurements && root)
+        {
+            const unmeasured: Array<{ element: HTMLElement; loading?: boolean; }> = [];
+            for (const rowElement of root.children)
+            {
+                const rowContent = rowElement.firstElementChild;
+                if (!(rowContent instanceof HTMLElement))
+                {
+                    continue;
+                }
+                const key = rowContent.dataset.measureKey;
+                if (
+                    !key || stagedSlots.has(key) || transitioning.has(key) || layout.isMeasured(key)
+                    || rowContent.querySelector('[data-source-loading="true"]')
+                )
+                {
+                    continue;
+                }
+                unmeasured.push({ element: rowContent, loading: false });
+            }
+            if (unmeasured.length > 0)
+            {
+                _measureRows(unmeasured);
+            }
+        }
+        if (shouldFollow && following)
+        {
+            untrack(_follow);
+        }
+        if (ownsScrollMetric)
+        {
+            metricRegistry?.notify();
+        }
+    });
+}
+function _measureRows(targets: Iterable<{ element: HTMLElement; height?: number; loading?: boolean; }>): void
+{
+    if (!viewport || !root)
+    {
+        return;
+    }
+    const top = _top();
+    const anchor = layout.at(top);
+    const scaleY = viewport.offsetHeight > 0
+        ? viewport.getBoundingClientRect().height / viewport.offsetHeight
+        : 1;
+    const invScaleY = Math.abs(scaleY - 1) > 0.001 && scaleY > 0.1 ? 1 / scaleY : 1;
+    let immediateCompensation = 0;
+    let changed = false;
+    let shouldCommitStaged = false;
+    for (const { element: rowContent, height: observedHeight, loading: knownLoading } of targets)
+    {
+        const key = rowContent.dataset.measureKey;
+        if (!key || transitioning.has(key))
+        {
+            continue;
+        }
+        const loading = knownLoading ?? Boolean(rowContent.querySelector('[data-source-loading="true"]'));
+        const height = observedHeight ?? rowContent.getBoundingClientRect().height * invScaleY;
+        if (stagedSlots.has(key))
+        {
+            // Keep staged rows isolated from layout/scrollTop until scroll becomes idle.
+            if (!loading && Number.isFinite(height) && height > 0)
+            {
+                stagedMeasured.set(key, height);
+                if (!scrollActive)
+                {
+                    shouldCommitStaged = true;
+                }
+            }
+            continue;
+        }
+        if (loading && height <= layout.height(key) + 0.5)
+        {
+            continue;
+        }
+        const index = layout.index(key);
+        const wasMeasured = layout.isMeasured(key);
+        if (wasMeasured && Math.abs(height - layout.height(key)) < 0.25)
+        {
+            continue;
+        }
+        const rowOffset = layout.offset(index);
+        const delta = layout.measure(key, height, !loading);
+        if (delta !== 0)
+        {
+            changed = true;
+            if (index < anchor || (index === anchor && rowOffset < top - 1 && !wasMeasured))
+            {
+                immediateCompensation += delta;
+            }
+        }
+    }
+    // Apply above-anchor scroll compensation before paint so both visible messages
+    // and the immutable scroll metric stay locked on the exact same frame.
+    if (following)
+    {
+        untrack(_follow);
+    }
+    else if (anchorMeasurements && immediateCompensation !== 0)
+    {
+        _writeScrollTop(viewport.scrollTop + immediateCompensation);
+    }
+    if (shouldCommitStaged)
+    {
+        _commitStaged(false);
+    }
+    if (changed)
+    {
+        measurementPending = true;
+        if (ownsScrollMetric)
+        {
+            metricRegistry?.notify();
+        }
+        _scheduleUpdate(true);
+    }
+}
 function _transition(element: HTMLElement, item: Item): TransitionConfig
 {
     return transitioning.has(itemKey(item)) ? rowMotion?.(element, item) ?? { duration: 0 } : { duration: 0 };
@@ -393,7 +653,7 @@ function _follow(): void
     }
     if (!smoothFollow || !$motion || !followReady)
     {
-        viewport.scrollTop = target;
+        _writeScrollTop(target);
         void followPosition.set(target, { instant: true });
         followReady = true;
     }
@@ -401,22 +661,6 @@ function _follow(): void
     {
         followPosition.target = target;
     }
-}
-function _layoutTop(element: HTMLElement): number
-{
-    let y = 0;
-    let current: HTMLElement | null = element;
-    while (current)
-    {
-        y += current.offsetTop;
-        const parent = current.offsetParent as HTMLElement | null;
-        if (parent)
-        {
-            y += parent.clientTop;
-        }
-        current = parent;
-    }
-    return y;
 }
 function _top(): number
 {
@@ -426,7 +670,7 @@ function _top(): number
     }
     // Compute in unscaled CSS layout pixels so ancestor transform scales (e.g. popover enter motion)
     // never distort virtual window indices or scroll anchoring.
-    return viewport.scrollTop - (_layoutTop(root) - _layoutTop(viewport) - viewport.clientTop);
+    return viewport.scrollTop - (documentOffset(root).y - documentOffset(viewport).y - viewport.clientTop);
 }
 function _pixelToMetric(
     pixel: number,
@@ -493,20 +737,108 @@ function _scrollTopForMetric(targetMetric: number): number
     }
     return Math.max(0, Math.min(maxScroll, topPad + layout.offsetAtMetric(targetMetric - topPad)));
 }
-function _update(): void
+function _update(): boolean
 {
     if (!viewport)
     {
-        return;
+        return false;
     }
+    if (!_shouldVirtualize())
+    {
+        start = 0;
+        end = collection.length;
+        before = 0;
+        after = 0;
+        // eslint-disable-next-line svelte/prefer-svelte-reactivity -- Internal mounted key cache outside reactive graph.
+        const nextMounted = new Set<string>();
+        for (let i = 0; i < collection.length; i++)
+        {
+            const item = collection.at(i);
+            if (item)
+            {
+                nextMounted.add(itemKey(item));
+            }
+        }
+        previousMountedKeys = nextMounted;
+        if (stagedSlots.size > 0)
+        {
+            stagedSlots.clear();
+            stagedMeasured.clear();
+        }
+        return false;
+    }
+    const topPad = root ? documentOffset(root).y - documentOffset(viewport).y - viewport.clientTop : 0;
+    const trailing = root && viewport.scrollHeight > viewport.clientHeight + 1
+        ? Math.max(0, viewport.scrollHeight - topPad - root.offsetHeight)
+        : 0;
     const top = following && (!smoothFollow || !followReady)
-        ? Math.max(0, layout.total - viewport.clientHeight)
+        ? Math.max(0, layout.total + trailing - viewport.clientHeight)
         : Math.max(0, _top());
     const buffer = Math.max(overscan, viewport.clientHeight);
-    start = layout.at(Math.max(0, top - buffer));
-    end = Math.min(collection.length, layout.at(top + viewport.clientHeight + buffer) + 1);
-    before = layout.offset(start);
-    after = Math.max(0, layout.total - layout.offset(end));
+    const { start: nextStart, end: nextEnd } = computeVisibleWindow({
+        totalItems: collection.length,
+        top,
+        viewportHeight: viewport.clientHeight,
+        buffer,
+        hysteresis: 400,
+        previousStart: start,
+        previousEnd: end,
+        hasPrevious: previousMountedKeys.size > 0,
+        indexAtOffset: offset => layout.at(offset)
+    });
+    const nextBefore = layout.offset(nextStart);
+    const nextAfter = Math.max(0, layout.total - layout.offset(nextEnd));
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- Temporary mounted key snapshot outside reactive graph.
+    const nextMountedKeys = new Set<string>();
+    for (let i = nextStart; i < nextEnd; i++)
+    {
+        const item = collection.at(i);
+        if (!item)
+        {
+            continue;
+        }
+        const key = itemKey(item);
+        nextMountedKeys.add(key);
+        const rowHeight = layout.height(key);
+        if (
+            shouldStageRow({
+                following,
+                anchorMeasurements,
+                scrollActive,
+                wasMounted: previousMountedKeys.has(key),
+                isMeasured: layout.isMeasured(key),
+                alreadyStaged: stagedSlots.has(key),
+                rowBottom: layout.offset(i) + rowHeight,
+                viewportTop: top
+            })
+        )
+        {
+            stagedSlots.set(key, rowHeight);
+        }
+    }
+    for (const stagedKey of stagedSlots.keys())
+    {
+        if (!nextMountedKeys.has(stagedKey))
+        {
+            stagedSlots.delete(stagedKey);
+            stagedMeasured.delete(stagedKey);
+        }
+    }
+    start = nextStart;
+    end = nextEnd;
+    before = nextBefore;
+    after = nextAfter;
+    previousMountedKeys = nextMountedKeys;
+    const needsStagedCommit = stagedSlots.size > 0 && shouldFlushStagedForViewport(
+        stagedSlots.entries(),
+        stagedKey =>
+        {
+            const index = layout.index(stagedKey);
+            return index >= 0 ? layout.offset(index) : null;
+        },
+        top,
+        following
+    );
     if (transitioning.size)
     {
         // eslint-disable-next-line svelte/prefer-svelte-reactivity -- Temporary membership lookup inside non-reactive pruning.
@@ -527,6 +859,14 @@ function _update(): void
             }
         }
     }
+    return needsStagedCommit;
+}
+/**
+ * Programmatically scroll the viewport while preserving VirtualList's scroll-owner handshake.
+ */
+export function scrollToOffset(top: number): void
+{
+    _writeScrollTop(top);
 }
 /**
  * Resolve a native message destination even when its row is outside the viewport.
@@ -536,6 +876,10 @@ export function destination(key: string): number | null
     if (!viewport || !root)
     {
         return null;
+    }
+    if (stagedSlots.size > 0)
+    {
+        _commitStaged(true);
     }
     const index = layout.index(key);
     if (index < 0)
@@ -560,46 +904,62 @@ export function ensureVisible(index: number, inset = 0, center = false): void
     {
         return;
     }
-    const top = viewport.scrollTop - _top() + layout.offset(index);
-    const bottom = top + layout.offset(index + 1) - layout.offset(index);
+    if (stagedSlots.size > 0)
+    {
+        _commitStaged(true);
+    }
+    const targetItem = collection.at(index);
+    let top = viewport.scrollTop - _top() + layout.offset(index);
+    let bottom = top + layout.offset(index + 1) - layout.offset(index);
+    if (targetItem !== undefined)
+    {
+        const targetKey = itemKey(targetItem);
+        for (const child of root.children)
+        {
+            if (child instanceof HTMLElement && child.dataset.rowKey === targetKey && child.offsetHeight > 0)
+            {
+                top = documentOffset(child).y - documentOffset(viewport).y - viewport.clientTop;
+                bottom = top + child.offsetHeight;
+                break;
+            }
+        }
+    }
     if (center)
     {
-        viewport.scrollTop = Math.max(0, top - (viewport.clientHeight + inset) / 2 + (bottom - top) / 2);
+        _writeScrollTop(Math.max(0, top - (viewport.clientHeight + inset) / 2 + (bottom - top) / 2));
     }
     else if (top < viewport.scrollTop + inset)
     {
-        viewport.scrollTop = Math.max(0, top - inset);
+        _writeScrollTop(Math.max(0, top - inset));
     }
     else if (bottom > viewport.scrollTop + viewport.clientHeight)
     {
-        viewport.scrollTop = bottom - viewport.clientHeight;
+        _writeScrollTop(bottom - viewport.clientHeight);
     }
-    _update();
+    if (_update() && !committingStaged)
+    {
+        _commitStaged(true);
+    }
 }
 </script>
 <div bind:this={root} class="virtual-list">
     <div aria-hidden="true" style:height={`${before}px`}></div>
     {#each renderedRows as { item, key, height, index } (key)}
+        {@const stagedHeight = stagedSlots.get(key)}
         <div
             class="virtual-row"
+            class:staged={stagedHeight !== undefined}
             data-row-key={key}
             style:--virtual-placeholder-height={`${height}px`}
+            style:--virtual-staged-height={stagedHeight !== undefined ? `${stagedHeight}px` : undefined}
             transition:_transition={item}
             onintroend={event =>
             {
                 transitioning.delete(key);
                 const rowContent = event.currentTarget.firstElementChild;
-                if (rowContent instanceof HTMLElement && !rowContent.querySelector('[data-source-loading="true"]'))
+                if (rowContent instanceof HTMLElement)
                 {
-                    if (layout.measure(key, rowContent.getBoundingClientRect().height) !== 0)
-                    {
-                        layoutVersion++;
-                        _update();
-                        if (ownsScrollMetric)
-                        {
-                            metricRegistry?.notify();
-                        }
-                    }
+                    _measureRows([{ element: rowContent }]);
                 }
                 if (following)
                 {
@@ -620,5 +980,6 @@ export function ensureVisible(index: number, inset = 0, center = false): void
 /* Estimates reserve space only until content arrives, never override rendered geometry. */
 .virtual-row:has(:global([data-source-loading="true"])) { min-height: var(--virtual-placeholder-height); }
 .virtual-row { display: grid; grid-template-rows: 1fr; }
+.virtual-row.staged { display: block; height: var(--virtual-staged-height); overflow: hidden; }
 .virtual-row-content { display: flow-root; min-width: 0; min-height: 0; }
 </style>

@@ -96,6 +96,8 @@ function controlLauncherKeyboard(event: KeyboardEvent): void
                         view={conversation}
                         routeId={currentRoute.routeId}
                         revision={currentRoute.revision}
+                        extensionId={currentRoute.extensionId}
+                        resourceOrigin={session.application?.resourceOrigin ?? ""}
                         authority={session.navigation.conversationInput}
                         draftStore={session.conversationDrafts}
                         presentation={session.viewTexts!}
@@ -111,6 +113,7 @@ function controlLauncherKeyboard(event: KeyboardEvent): void
                             routeId: currentRoute.routeId,
                             binding: conversation.binding
                         })}
+                        onOpenLocalFile={target => session.openLocalFile(target)}
                         onListenDrop={activeBridge.subscribeComposerDrops}
                         onBack={() =>
                         {

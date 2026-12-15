@@ -23,6 +23,6 @@ export const conversationView: ConversationView = {
         id: "permission-1",
         description: "Read this file?",
         details: null,
-        options: [{ id: "allow", title: "Allow once" }]
+        options: [{ id: "allow", title: "Allow once", tone: "allow" }]
     }]
 };

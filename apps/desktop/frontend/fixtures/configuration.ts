@@ -41,6 +41,7 @@ export function configurationProperty(
         platforms: [],
         group: null,
         order: 0,
+        advanced: false,
         ...overrides
     };
 }

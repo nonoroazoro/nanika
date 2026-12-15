@@ -120,7 +120,11 @@ test("clamps animation progress when motion duration is zero and settles hidden 
             viewport: () => viewport,
             virtualRows: () => ({
                 destination: () => 500,
-                questionAt: () => "q-1"
+                questionAt: () => "q-1",
+                scrollToOffset: top =>
+                {
+                    viewport.scrollTop = top;
+                }
             }),
             visible: () => visible
         });
@@ -157,6 +161,7 @@ test("normalizes transient latest jump mode to following across binding switches
     });
     vi.stubGlobal("cancelAnimationFrame", vi.fn());
     vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "220ms" }));
+    vi.stubGlobal("document", { activeElement: null });
 
     try
     {
@@ -180,6 +185,90 @@ test("normalizes transient latest jump mode to following across binding switches
         scroller.switchBinding("1:session-b");
         scroller.switchBinding("1:session-a");
         expect(scroller.scrollMode).toEqual({ kind: "following" });
+
+        scroller.dispose();
+    }
+    finally
+    {
+        vi.unstubAllGlobals();
+    }
+});
+
+test("suppresses jump-to-latest button while following despite transient transcript growth", () =>
+{
+    const scheduledFrames: Array<(now: number) => void> = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: (now: number) => void) =>
+    {
+        scheduledFrames.push(cb);
+        return scheduledFrames.length;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "220ms" }));
+    vi.stubGlobal("document", { activeElement: null });
+
+    try
+    {
+        let scrollHeight = 800;
+        let currentScrollTop = 400;
+        const viewport = {
+            clientHeight: 400,
+            get scrollHeight()
+            {
+                return scrollHeight;
+            },
+            get scrollTop()
+            {
+                return currentScrollTop;
+            },
+            set scrollTop(value: number)
+            {
+                const max = Math.max(0, scrollHeight - 400);
+                currentScrollTop = Math.max(0, Math.min(value, max));
+            },
+            closest: () => null,
+            focus: vi.fn(),
+            getBoundingClientRect:
+                () => ({ top: 0, bottom: 400, left: 0, right: 400, width: 400, height: 400 } as DOMRect)
+        } as unknown as HTMLDivElement;
+
+        const scroller = new ConversationScroller({
+            anchors: () => [],
+            messageById: () => undefined,
+            messagesElement: () => undefined,
+            motionAvailable: () => true,
+            root: () => undefined,
+            viewport: () => viewport,
+            virtualRows: () => undefined,
+            visible: () => true
+        });
+
+        // 1. Growing transcript in following mode keeps showJumpToLatest false even before spring catches up.
+        scrollHeight = 1000;
+        scroller.handleScroll();
+        expect(scroller.hasLaterMessages).toBe(true);
+        expect(scroller.showJumpToLatest).toBe(false);
+
+        // 2. Calling jumpToLatest() while already following stays in following and never flashes.
+        scroller.jumpToLatest();
+        expect(scroller.scrollMode).toEqual({ kind: "following" });
+        expect(scroller.showJumpToLatest).toBe(false);
+
+        // 3. Explicit user scroll up transfers ownership to reading and immediately shows the button.
+        scroller.pauseFollowing(false);
+        expect(scroller.scrollMode).toEqual({ kind: "reading" });
+        expect(scroller.showJumpToLatest).toBe(true);
+
+        // 4. Clicking jump-to-latest enters latest (keeps button visible mid-scroll) and hides once at bottom.
+        scroller.jumpToLatest();
+        expect(scroller.scrollMode).toEqual({ kind: "latest" });
+        expect(scroller.showJumpToLatest).toBe(true);
+        const start = performance.now();
+        scheduledFrames.shift()?.(start + 100);
+        expect(scroller.scrollMode).toEqual({ kind: "latest" });
+        expect(scroller.showJumpToLatest).toBe(true);
+        scheduledFrames.shift()?.(start + 300);
+        expect(scroller.scrollMode).toEqual({ kind: "following" });
+        expect(scroller.showJumpToLatest).toBe(false);
 
         scroller.dispose();
     }

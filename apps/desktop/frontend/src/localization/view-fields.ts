@@ -75,10 +75,19 @@ function _conversationFields(view: ConversationView): PresentationField[]
     ];
     if (view.setup)
     {
-        fields.push(
-            { value: view.setup.title, maximum: 256 },
-            { value: view.setup.description, maximum: 512 }
-        );
+        fields.push({ value: view.setup.title, maximum: 256 });
+        if (view.setup.recentLoading !== undefined)
+        {
+            fields.push({ value: view.setup.recentLoading, maximum: 128 });
+        }
+        if (view.setup.recentSection)
+        {
+            fields.push({ value: view.setup.recentSection.title, maximum: 128 });
+            for (const item of view.setup.recentSection.items)
+            {
+                fields.push({ value: item.title, maximum: 256 });
+            }
+        }
     }
     for (const select of view.selects)
     {

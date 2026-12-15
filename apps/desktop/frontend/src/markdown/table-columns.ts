@@ -1,6 +1,5 @@
 import type { Element, ElementContent } from "hast";
-
-import { markdownPlainText } from "./plain-text";
+import type {} from "mdast-util-to-hast";
 
 import type { TableColumnLayout } from "./TableColumnLayout";
 
@@ -11,6 +10,11 @@ const COMPACT_COLUMN_UNITS = 14;
 const MAX_WEIGHT_UNITS = 160;
 const MIN_WRAPPING_WIDTH_EM = 8.5;
 const MAX_MIN_WIDTH_EM = 12;
+const INLINE_CODE_EXTRA_UNITS = 1.5;
+const CELL_HORIZONTAL_PADDING_EM = 1.6;
+const ESTIMATED_CONTAINER_EM = 46;
+const WEIGHTED_TABLE_MIN_EM = 52;
+const WEIGHTED_RATIO_MIN = 1.75;
 
 /**
  * Compute per-column wrapping, minimum width, and sublinear proportional weights
@@ -51,27 +55,48 @@ export function analyzeTableColumns(table: Element): TableColumnLayout[]
     const compactCount = compactFlags.filter(Boolean).length;
     const nonCompactCount = widths.length - compactCount;
 
-    let reservedCompact = 0;
+    let estimatedTableEm = 0;
+    let minNonCompact = Number.POSITIVE_INFINITY;
+    let maxNonCompact = 0;
     for (let index = 0; index < widths.length; index++)
     {
-        if (compactFlags[index])
+        const width = widths[index] ?? 0;
+        estimatedTableEm = Number.isFinite(width)
+            ? estimatedTableEm + (width * 0.5) + CELL_HORIZONTAL_PADDING_EM
+            : Number.POSITIVE_INFINITY;
+        if (!compactFlags[index])
         {
-            reservedCompact += Math.min(18, Math.max(6, Math.round((widths[index] ?? 0) * 1.1)));
+            const bounded = _boundedWeightWidth(width);
+            minNonCompact = Math.min(minNonCompact, bounded);
+            maxNonCompact = Math.max(maxNonCompact, bounded);
+        }
+    }
+
+    // Apply sublinear % weights only when a table overflows typical chat width and
+    // non-compact columns are imbalanced enough that auto-layout would crush the narrower one.
+    const shouldWeight = nonCompactCount >= 2
+        && estimatedTableEm > WEIGHTED_TABLE_MIN_EM
+        && minNonCompact > 0
+        && Number.isFinite(minNonCompact)
+        && (maxNonCompact / minNonCompact) >= WEIGHTED_RATIO_MIN;
+
+    let reservedCompact = 0;
+    if (shouldWeight)
+    {
+        for (let index = 0; index < widths.length; index++)
+        {
+            if (compactFlags[index])
+            {
+                const columnEm = ((widths[index] ?? 0) * 0.5) + CELL_HORIZONTAL_PADDING_EM;
+                reservedCompact += Math.min(20, Math.max(7, Math.round((columnEm / ESTIMATED_CONTAINER_EM) * 100)));
+            }
         }
     }
     const targetShare = compactCount === 0 ? 100 : Math.max(50, 100 - reservedCompact);
 
-    const scores = widths.map((width, index) =>
-    {
-        if (compactFlags[index])
-        {
-            return 0;
-        }
-        const bounded = Number.isFinite(width)
-            ? Math.min(Math.max(width, COMPACT_COLUMN_UNITS + 1), MAX_WEIGHT_UNITS)
-            : MAX_WEIGHT_UNITS;
-        return Math.sqrt(bounded);
-    });
+    const scores = shouldWeight
+        ? widths.map((width, index) => (compactFlags[index] ? 0 : Math.sqrt(_boundedWeightWidth(width))))
+        : [];
     const totalScore = scores.reduce((sum, score) => sum + score, 0);
 
     return widths.map((width, index) =>
@@ -82,7 +107,7 @@ export function analyzeTableColumns(table: Element): TableColumnLayout[]
         }
         const minWidthEm = _wrappingMinWidthEm(width);
         const score = scores[index] ?? 0;
-        const weightPercent = nonCompactCount >= 2 && totalScore > 0
+        const weightPercent = shouldWeight && totalScore > 0
             ? Math.round((score / totalScore) * targetShare * 10) / 10
             : undefined;
         return {
@@ -91,16 +116,6 @@ export function analyzeTableColumns(table: Element): TableColumnLayout[]
             ...(weightPercent !== undefined ? { weightPercent } : {})
         };
     });
-}
-
-/**
- * Identify columns whose content is short enough to keep on a single line
- * without forcing adjacent prose columns to steal their natural width.
- * @param table Parsed HAST table element
- */
-export function compactTableColumns(table: Element): boolean[]
-{
-    return analyzeTableColumns(table).map(column => column.compact);
 }
 
 /**
@@ -170,14 +185,56 @@ function _hasBlockMedia(cell: Element): boolean
 
 function _cellDisplayWidth(cell: Element): number
 {
-    const raw = markdownPlainText(cell);
+    const lines: Array<{ codeCount: number; parts: string[]; }> = [{ codeCount: 0, parts: [] }];
+    _collectCellLines(cell.children, lines);
     let widest = 0;
-    for (const segment of raw.split("\n"))
+    for (const line of lines)
     {
-        const normalized = segment.trim().replace(/\s+/gu, " ");
-        widest = Math.max(widest, _displayWidth(normalized));
+        const normalized = line.parts.join("").trim().replace(/\s+/gu, " ");
+        const width = _displayWidth(normalized) + (line.codeCount * INLINE_CODE_EXTRA_UNITS);
+        widest = Math.max(widest, width);
     }
     return widest;
+}
+
+function _collectCellLines(children: ElementContent[], lines: Array<{ codeCount: number; parts: string[]; }>): void
+{
+    for (const child of children)
+    {
+        if (child.type === "text" || child.type === "raw")
+        {
+            _appendLineText(lines, child.value);
+            continue;
+        }
+        if (child.type !== "element")
+        {
+            continue;
+        }
+        if (child.tagName === "br")
+        {
+            lines.push({ codeCount: 0, parts: [] });
+            continue;
+        }
+        if (child.tagName === "code")
+        {
+            const current = lines[lines.length - 1];
+            if (current)
+            {
+                current.codeCount++;
+            }
+        }
+        _collectCellLines(child.children, lines);
+    }
+}
+
+function _appendLineText(lines: Array<{ codeCount: number; parts: string[]; }>, value: string): void
+{
+    const segments = value.split("\n");
+    lines[lines.length - 1]?.parts.push(segments[0] ?? "");
+    for (let index = 1; index < segments.length; index++)
+    {
+        lines.push({ codeCount: 0, parts: [segments[index] ?? ""] });
+    }
 }
 
 function _displayWidth(text: string): number
@@ -205,6 +262,13 @@ function _isWideCodePoint(code: number): boolean
         || (code >= 0x20000 && code <= 0x3FFFD);
 }
 
+function _boundedWeightWidth(width: number): number
+{
+    return Number.isFinite(width)
+        ? Math.min(Math.max(width, COMPACT_COLUMN_UNITS + 1), MAX_WEIGHT_UNITS)
+        : MAX_WEIGHT_UNITS;
+}
+
 function _wrappingMinWidthEm(width: number): number | undefined
 {
     if (width === 0)
@@ -215,6 +279,9 @@ function _wrappingMinWidthEm(width: number): number | undefined
     {
         return MAX_MIN_WIDTH_EM;
     }
-    return Math.round(Math.min(MAX_MIN_WIDTH_EM, Math.max(MIN_WRAPPING_WIDTH_EM, ((width * 0.5) + 1.6) * 0.7)) * 10)
-        / 10;
+    const clamped = Math.min(
+        MAX_MIN_WIDTH_EM,
+        Math.max(MIN_WRAPPING_WIDTH_EM, ((width * 0.5) + CELL_HORIZONTAL_PADDING_EM) * 0.7)
+    );
+    return Math.round(clamped * 10) / 10;
 }

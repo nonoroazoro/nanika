@@ -26,7 +26,8 @@ const {
     revision,
     busy,
     onRead,
-    onRetry
+    onRetry,
+    onOpenLocalFile
 }: {
     message: ConversationMessage;
     result: TextChunk | Error | undefined;
@@ -40,6 +41,7 @@ const {
     busy: boolean;
     onRead: (request: TextRead) => Promise<TextChunk>;
     onRetry: (messageId: string) => void;
+    onOpenLocalFile?: (target: string) => Promise<void>;
 } = $props();
 
 const messagePresentation = $derived(
@@ -89,6 +91,7 @@ const showMessage = $derived(
                     {viewport}
                     {revision}
                     {onRead}
+                    {onOpenLocalFile}
                 />
             {:else if snapshot}
                 <TextPreview

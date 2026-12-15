@@ -6,11 +6,13 @@ import { integerError } from "./integerValue";
 import type { ConfigurationSchema } from "../generated/ConfigurationSchema";
 import type { JsonValue } from "../generated/serde_json/JsonValue";
 
-const { schema, value, label, id, onChange }: {
+const { schema, value, label, id, errorId, invalid = false, onChange }: {
     schema: ConfigurationSchema;
     value: JsonValue | undefined;
     label: string;
     id: string;
+    errorId?: string;
+    invalid?: boolean;
     onChange: (value: JsonValue) => void;
 } = $props();
 let input = $state<HTMLInputElement>();
@@ -27,7 +29,8 @@ $effect(() => input?.setCustomValidity(validationErrorText(error, message => loc
     autocomplete="off"
     spellcheck={false}
     aria-label={label}
-    aria-invalid={error !== null ? true : undefined}
+    aria-describedby={errorId}
+    aria-invalid={invalid || error !== null ? true : undefined}
     required
     value={typeof value === "number" || typeof value === "string" ? String(value) : ""}
     oninput={event =>
@@ -42,5 +45,4 @@ $effect(() => input?.setCustomValidity(validationErrorText(error, message => loc
 
 <style>
 :global(.integer-setting) { width: var(--settings-control-width); text-align: right; font-variant-numeric: tabular-nums; }
-:global(.integer-setting[aria-invalid="true"]) { border-color: var(--border-danger); }
 </style>

@@ -16,9 +16,7 @@ test("activation refresh observes OS changes and shares concurrent reads", async
             reads++;
             return status;
         },
-        async () => status,
-        () =>
-        {}
+        async () => status
     );
     await startup.refresh();
     assert.equal(startup.status, "requiresApproval");
@@ -47,8 +45,7 @@ test("focus return during native write reads only after the operation settles", 
         events.push("write");
         status = await pending;
         return status;
-    }, () =>
-    {});
+    });
     await startup.refresh();
     const write = startup.settings.change("enabled", true);
     const refresh = startup.refresh();
@@ -72,9 +69,7 @@ test("a failed read can recover on the next explicit activation without poisonin
             }
             return "disabled";
         },
-        async () => "enabled",
-        () =>
-        {}
+        async () => "enabled"
     );
     await assert.rejects(startup.refresh(), error =>
     {
@@ -102,7 +97,6 @@ test("a failed startup write retains its code and uses the confirmed status with
         code: "startupWriteUnconfirmed",
         detail: "SMAppService original diagnostic"
     } as const;
-    const notifications: unknown[] = [];
     let reads = 0;
     let writes = 0;
     const startup = new StartupSettings(async () =>
@@ -113,9 +107,6 @@ test("a failed startup write retains its code and uses the confirmed status with
     {
         writes++;
         throw Object.assign(new Error("Fixture startup failure"), failure);
-    }, error =>
-    {
-        notifications.push(error);
     });
     await startup.refresh();
     await startup.settings.change("enabled", true);
@@ -125,7 +116,6 @@ test("a failed startup write retains its code and uses the confirmed status with
     assert.equal(startup.readError, null);
     assert.deepEqual(startup.settings.effective, { enabled: false });
     assert.deepEqual(startup.settings.errors.get("enabled"), failure);
-    assert.deepEqual(notifications, [failure]);
 });
 
 test("failed status recovery preserves both causes and the draft until an explicit retry", async () =>
@@ -149,8 +139,7 @@ test("failed status recovery preserves both causes and the draft until an explic
             throw Object.assign(new Error("Fixture startup failure"), writeFailure);
         }
         return "enabled";
-    }, () =>
-    {});
+    });
     await startup.refresh();
     reject = true;
     await startup.settings.change("enabled", true);

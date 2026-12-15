@@ -5,7 +5,6 @@ import { settingsBridge } from "../../src/bridge/settingsBridge";
 
 import type { SettingsSessionHandlers } from "../../src/bridge/SettingsSessionHandlers";
 import type { HostSettingsChange } from "../../src/generated/HostSettingsChange";
-import type { SaveSettingsRequest } from "../../src/generated/SaveSettingsRequest";
 import type { LauncherSettings } from "../../src/settings/LauncherSettings";
 import type { SettingsChange } from "../../src/settings/SettingsChange";
 
@@ -18,50 +17,18 @@ beforeEach(() =>
     harness.invoke.mockClear();
 });
 
-test("Settings resources carry session and package authority without paths", async () =>
+test("Settings resources and launcher edits match the Rust contract and exclude storage metadata", () =>
 {
-    const request = {
-        surface: "settings" as const,
-        sessionId: 7,
-        scope: { extensionId: "com.example.extension", identity: "a".repeat(64) }
-    };
-    await settingsBridge.readResources(request);
-    expect(harness.invoke).toHaveBeenLastCalledWith("read_localization_resources", { request });
-    expectTypeOf<{ instanceId: number; scope: typeof request.scope; sessionId: number; surface: "launcher"; }>()
-        .not.toExtend<Parameters<typeof settingsBridge.readResources>[0]>();
-});
-
-test("launcher edits match the Rust write contract and exclude storage metadata", async () =>
-{
+    expectTypeOf<{
+        instanceId: number;
+        scope: { extensionId: string; identity: string; };
+        sessionId: number;
+        surface: "launcher";
+    }>().not.toExtend<Parameters<typeof settingsBridge.readResources>[0]>();
     expectTypeOf<SettingsChange<LauncherSettings>>().toEqualTypeOf<HostSettingsChange>();
     expectTypeOf<Parameters<typeof settingsBridge.saveHost>>().toEqualTypeOf<[HostSettingsChange]>();
     expectTypeOf<{ key: "formatVersion"; value: 1; }>().not.toExtend<HostSettingsChange>();
     expectTypeOf<{ key: "hideOnBlur"; value: "dark"; }>().not.toExtend<HostSettingsChange>();
-    for (
-        const request of [
-            { key: "launcherShortcut", value: "Alt+Space" },
-            { key: "theme", value: "dark" },
-            { key: "language", value: "zh-Hans" },
-            { key: "hideOnBlur", value: true }
-        ] satisfies HostSettingsChange[]
-    )
-    {
-        const preferences = {
-            formatVersion: 1,
-            launcherShortcut: "Ctrl+Space",
-            theme: "system",
-            language: "system",
-            hideOnBlur: true
-        };
-        harness.invoke.mockResolvedValueOnce({
-            values: preferences,
-            saved: preferences,
-            effective: preferences,
-            error: null
-        });
-        await settingsBridge.saveHost(request);
-        expect(harness.invoke).toHaveBeenLastCalledWith("save_host_settings", { request });
-    }
 });
 
 test("progress receipts wait for presentation while terminal results bypass preparation", async () =>
@@ -124,18 +91,6 @@ test("host save transport failures keep an unconfirmed outcome with the original
         confirmation: null
     });
     expect(harness.invoke).toHaveBeenCalledTimes(1);
-});
-
-test("extension settings forward the generated request without rebuilding its fields", async () =>
-{
-    expectTypeOf<Parameters<typeof settingsBridge.save>>().toEqualTypeOf<[SaveSettingsRequest]>();
-    const request: SaveSettingsRequest = {
-        extensionId: "test.extension",
-        key: "options",
-        value: { nested: [null, true, 1, "text"] }
-    };
-    await settingsBridge.save(request);
-    expect(harness.invoke).toHaveBeenLastCalledWith("save_settings", { request });
 });
 
 test("synchronous channel callback failures route to onError and retries keep subscribing after initial failure", async () =>

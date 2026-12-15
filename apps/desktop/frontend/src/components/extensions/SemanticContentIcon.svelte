@@ -17,15 +17,15 @@ const icons: Record<"files" | "image" | "text", string> = { files: fileIcon, ima
     <img src={icons[kind]} alt="" aria-hidden="true" />
 {:else}
     <span class="semantic-icon" class:chat={kind === "chat"} aria-hidden="true">
-        {#if kind === "chat"}<MessageCircleIcon size={19} strokeWidth={1.7} />
-        {:else if kind === "terminal"}<TerminalIcon size={19} strokeWidth={1.7} />
-        {:else if kind === "back"}<ChevronLeftIcon size={19} strokeWidth={1.7} />
-        {:else}<ArrowRightIcon size={19} strokeWidth={1.7} />{/if}
+        {#if kind === "chat"}<MessageCircleIcon size="72%" strokeWidth={1.7} />
+        {:else if kind === "terminal"}<TerminalIcon size="72%" strokeWidth={1.7} />
+        {:else if kind === "back"}<ChevronLeftIcon size="72%" strokeWidth={1.7} />
+        {:else}<ArrowRightIcon size="72%" strokeWidth={1.7} />{/if}
     </span>
 {/if}
 
 <style>
 img { display: block; width: var(--icon-size); height: var(--icon-size); object-fit: contain; filter: saturate(var(--icon-saturation)); }
-.semantic-icon { display: grid; width: var(--icon-size); height: var(--icon-size); place-items: center; border-radius: 8px; background: var(--control-surface); color: var(--text-secondary); filter: saturate(var(--icon-saturation)); }
+.semantic-icon { display: grid; width: var(--icon-size); height: var(--icon-size); place-items: center; border-radius: 22%; color: var(--text-secondary); filter: saturate(var(--icon-saturation)); }
 .semantic-icon.chat { color: var(--accent); }
 </style>

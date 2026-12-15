@@ -12,13 +12,13 @@ test("configuration failure codes retain transaction meaning and original detail
     const failures: Array<[ConfigurationSaveError, string, string]> = [
         [
             { code: "rejected", cause: { kind: "host", code: "operationPending", detail: "busy" } },
-            "not accepted",
-            "未被接受"
+            "rejected",
+            "被拒绝"
         ],
         [
             { code: "unconfirmed", cause: { kind: "host", code: "configurationUnconfirmed", detail: "lost receipt" } },
-            "unclear",
-            "无法确认"
+            "Could not confirm",
+            "未确认"
         ],
         [{ code: "saveFailed", detail: "disk full" }, "was not applied", "尚未应用"],
         [{ code: "appliedButNotSaved", detail: "disk full" }, "took effect", "已生效"],
@@ -89,7 +89,7 @@ test("command rejection decoding never infers a transaction result from prose or
         const text = settingsErrorText(settingsFailure(message), locale, value =>
             resources.format(locale, value, "macos", 2048));
         expect(text).toContain(message);
-        expect(text).toContain(locale === "en" ? "could not be confirmed" : "无法确认");
+        expect(text).toContain(locale === "en" ? "outcome unconfirmed" : "结果未确认");
     }
 });
 

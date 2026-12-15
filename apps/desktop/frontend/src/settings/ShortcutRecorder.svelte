@@ -19,9 +19,10 @@ const helpMotion = styleMotion({
     duration: "--motion-enter"
 });
 
-const { value, registeredValue, onChange, onRecordShortcut, onListenShortcut }: {
+const { value, registeredValue, describedBy, onChange, onRecordShortcut, onListenShortcut }: {
     value: string;
     registeredValue: string;
+    describedBy?: string;
     onChange: (value: string) => void;
     onRecordShortcut: SettingsHostBridge["recordShortcut"];
     onListenShortcut: SettingsHostBridge["listenShortcut"];
@@ -186,7 +187,7 @@ onDestroy(() =>
         class={{ recording }}
         aria-label={localization.text({ message: "settings-shortcut-label" })}
         aria-pressed={recording}
-        aria-describedby={error ? "shortcut-help" : undefined}
+        aria-describedby={[error ? "shortcut-help" : null, describedBy].filter(Boolean).join(" ") || undefined}
         onclick={toggleRecording}
         onblur={cancel}
         onkeydown={capture}

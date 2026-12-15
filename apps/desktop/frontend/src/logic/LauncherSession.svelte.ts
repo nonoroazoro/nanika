@@ -907,6 +907,20 @@ export class LauncherSession implements LauncherMenuHost
     }
 
     /**
+     * Open or reveal a validated local file link within the active launcher session.
+     * @param target Local file URL or absolute filesystem path
+     */
+    async openLocalFile(target: string): Promise<void>
+    {
+        const sessionId = this._application?.sessionId ?? null;
+        if (sessionId === null)
+        {
+            throw new Error("Cannot open local file without an active launcher session.");
+        }
+        await this._bridge.openLocalFile({ sessionId, target });
+    }
+
+    /**
      * Record a recoverable launcher menu or command operation failure.
      * @param error Rejection or error value
      */

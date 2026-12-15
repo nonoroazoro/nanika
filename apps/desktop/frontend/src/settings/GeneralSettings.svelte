@@ -7,11 +7,14 @@ import MonitorIcon from "../components/icons/MonitorIcon.svelte";
 import SunIcon from "../components/icons/SunIcon.svelte";
 import MoonIcon from "../components/icons/MoonIcon.svelte";
 import ShortcutRecorder from "./ShortcutRecorder.svelte";
+import SettingErrorIndicator from "./SettingErrorIndicator.svelte";
+import SettingHint from "./SettingHint.svelte";
 import SettingsField from "./SettingsField.svelte";
 import type { SettingsState } from "./SettingsState.svelte";
 import type { LauncherSettings } from "./LauncherSettings";
 import type { StartupSettings } from "./StartupSettings.svelte";
 import { operationErrorText } from "../localization/operation-errors";
+import { settingsErrorText } from "./error-presentation";
 import Button from "../components/ui/Button.svelte";
 
 import type { SettingsHostBridge } from "../bridge/SettingsHostBridge";
@@ -50,13 +53,32 @@ const startupStatusMessage = $derived.by(() =>
                 <div class="group settings-search-target">
                     {#each section.fields as field (field.key)}
                         {@const fieldId = settingsAnchor("general", { kind: "field", key: field.key })}
+                        {@const fieldTitle = localization.text(field.title)}
+                        {@const rowError = field.key === "launchAtLogin"
+                        ? startup.settings.errors.get("enabled")
+                        : settings.errors.get(field.key as keyof LauncherSettings)}
+                        {@const rowErrorId = rowError ? `${fieldId}/error` : undefined}
                         <div
                             class="row settings-search-target"
                             id={fieldId}
                         >
                             <div class="row-copy">
-                                <span>{localization.text(field.title)}</span>
-                                {#if field.description}<p>{localization.text(field.description)}</p>{/if}
+                                <div class="row-title">
+                                    <span id={`${fieldId}/title`}>{fieldTitle}</span>
+                                    {#if field.description}
+                                        <SettingHint
+                                            description={localization.text(field.description)}
+                                            title={fieldTitle}
+                                        />
+                                    {/if}
+                                    {#if rowError}
+                                        <SettingErrorIndicator
+                                            id={rowErrorId}
+                                            title={fieldTitle}
+                                            message={settingsErrorText(rowError, localization.locale, value => localization.text(value))}
+                                        />
+                                    {/if}
+                                </div>
                                 {#if field.key === "launchAtLogin" && startupStatusMessage}<p>
                                         {startupStatusMessage}
                                     </p>{/if}
@@ -83,6 +105,7 @@ const startupStatusMessage = $derived.by(() =>
                                 >
                                     <Switch
                                         label={localization.text(field.title)}
+                                        describedBy={rowErrorId}
                                         checked={startup.settings.values.enabled}
                                         disabled={startup.status === null}
                                         onChange={checked =>
@@ -102,6 +125,7 @@ const startupStatusMessage = $derived.by(() =>
                                         <ShortcutRecorder
                                             value={settings.values.launcherShortcut}
                                             registeredValue={settings.saved.launcherShortcut}
+                                            describedBy={rowErrorId}
                                             onChange={value => settings.change("launcherShortcut", value)}
                                             {onRecordShortcut}
                                             {onListenShortcut}
@@ -109,12 +133,14 @@ const startupStatusMessage = $derived.by(() =>
                                     {:else if field.key === "hideOnBlur"}
                                         <Switch
                                             label={localization.text(field.title)}
+                                            describedBy={rowErrorId}
                                             checked={settings.values.hideOnBlur}
                                             onChange={checked => settings.change("hideOnBlur", checked)}
                                         />
                                     {:else if field.key === "language"}
                                         <Select
                                             label={localization.text(field.title)}
+                                            describedBy={rowErrorId}
                                             value={settings.values.language}
                                             pending={settings.phase.has("language")}
                                             options={[{ value: "system", label: localization.text({ message: "settings-language-system" }) }, {
@@ -126,6 +152,7 @@ const startupStatusMessage = $derived.by(() =>
                                     {:else if field.key === "theme"}
                                         <SegmentedControl
                                             label={localization.text(field.title)}
+                                            describedBy={rowErrorId}
                                             value={settings.values.theme}
                                             pending={settings.phase.has("theme")}
                                             options={[
@@ -168,6 +195,8 @@ section { margin-bottom: var(--settings-group-gap); }
 .row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--settings-row-padding); font-size: var(--settings-label-size); line-height: var(--settings-label-line-height); }
 .row + .row { border-top: 1px solid var(--border-subtle); }
 .row-copy { min-width: 0; }
+.row-title { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.row-title > span { min-width: 0; }
 .row-copy .startup-error { color: var(--text-danger); white-space: pre-wrap; overflow-wrap: anywhere; }
 .row-copy p { margin: 4px 0 0; color: var(--text-secondary); font-size: var(--settings-description-size); line-height: var(--settings-description-line-height); }
 @media (width < 800px) { .general-page { padding: var(--space-4) var(--space-4) var(--space-6); } }

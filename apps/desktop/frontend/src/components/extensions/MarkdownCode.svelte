@@ -98,7 +98,8 @@ async function _copy(): Promise<void>
 @media (prefers-reduced-motion: reduce) { .copy-label > span { transition: none; } }
 .code-heading { display: flex; align-items: center; justify-content: space-between; min-height: 2.25rem; padding: .25rem .65rem; color: var(--text-secondary); font-size: var(--font-meta); }
 .code-content { margin: 0; padding: .75rem 1rem 1rem; overflow-x: auto; white-space: normal; font: .875rem/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; tab-size: 4; }
-.code-content :global(.text-document) { white-space: pre; overflow-wrap: normal; }
+.code-content :global(.text-document) { white-space: pre; overflow-wrap: normal; font-family: inherit; font-size: inherit; line-height: inherit; min-width: 100%; width: max-content; }
+.code-content :global(.syntax-source-segment) { min-width: 100%; width: max-content; }
 p { padding: .5rem 1rem; }
 .code-error { margin: 0; color: var(--text-danger); font-size: var(--font-meta); }
 </style>

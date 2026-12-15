@@ -13,7 +13,7 @@ import { operationErrorText, operationFailure } from "../../localization/operati
 import Button from "../ui/Button.svelte";
 import MarkdownNodes from "./MarkdownNodes.svelte";
 
-const { document, value, streaming, scope, viewport, revision, onRead }: {
+const { document, value, streaming, scope, viewport, revision, onRead, onOpenLocalFile }: {
     document: TextDocument;
     value: string;
     streaming: boolean;
@@ -21,13 +21,14 @@ const { document, value, streaming, scope, viewport, revision, onRead }: {
     viewport: HTMLElement | null;
     revision: number;
     onRead: (request: TextRead) => Promise<TextChunk>;
+    onOpenLocalFile?: (target: string) => Promise<void>;
 } = $props();
 let model = $state.raw<TextDocumentModel | null>(null);
 let source = $state("");
 let complete = $state(false);
 let nodes = $state.raw<RootContent[]>([]);
 let failure = $state<string | null>(null);
-let catchingUp = $state(false);
+let linkFailure = $state<string | null>(null);
 let revoked = $state<{ key: string; revision: number; } | null>(null);
 const owner = {};
 const readSource = () => source;
@@ -47,6 +48,7 @@ onMount(() =>
             model = null;
             complete = false;
             failure = null;
+            linkFailure = null;
             markdownParser.release(owner);
         }
     })
@@ -63,6 +65,7 @@ $effect(() =>
         const current = new TextDocumentModel(document, value);
         model = current;
         failure = null;
+        linkFailure = null;
         _publish(current);
         return () =>
         {
@@ -90,6 +93,12 @@ $effect(() =>
         markdownParser.release(owner);
         return;
     }
+    if (text.length === 0)
+    {
+        nodes = [];
+        markdownParser.release(owner);
+        return;
+    }
     markdownParser.submit(owner, text, incomplete, next =>
     {
         nodes = next;
@@ -98,10 +107,15 @@ $effect(() =>
 
 function _publish(current: TextDocumentModel): void
 {
-    const next = current.chunks.join("");
     complete = current.complete;
-    catchingUp = !current.complete && next.length < source.length;
-    if (!catchingUp)
+    if (!streaming && !current.complete)
+    {
+        // Completed multi-chunk messages defer Markdown publication until all chunks arrive
+        // so data-source-loading stays true without expanding DOM mid-load.
+        return;
+    }
+    const next = current.chunks.join("");
+    if (current.complete || next.length >= source.length)
     {
         source = next;
     }
@@ -133,6 +147,10 @@ async function _read(): Promise<number | null>
                 localization.locale,
                 key => localization.text(key)
             );
+            if (current.chunks.length > 0)
+            {
+                source = current.chunks.join("");
+            }
         }
         return null;
     }
@@ -147,12 +165,37 @@ async function _catchUp(current: TextDocumentModel): Promise<void>
         }
     }
 }
+$effect(() =>
+{
+    if (!linkFailure)
+    {
+        return;
+    }
+    const timer = setTimeout(() =>
+    {
+        linkFailure = null;
+    }, 5000);
+    return () => clearTimeout(timer);
+});
+
+function _setLinkFailure(error: string | null): void
+{
+    linkFailure = error;
+}
 </script>
 <div
     class="markdown-body"
     data-source-loading={!failure && (!complete || source.length > 0 && nodes.length === 0) ? "true" : undefined}
 >
-    <MarkdownNodes {nodes} source={readSource} {viewport} {streaming} {scope} />
+    <MarkdownNodes
+        {nodes}
+        source={readSource}
+        {viewport}
+        {streaming}
+        {scope}
+        {onOpenLocalFile}
+        onLinkFailure={_setLinkFailure}
+    />
     {#if failure}
         <p class="markdown-error" role="status">{failure}</p>
         <Button
@@ -163,6 +206,11 @@ async function _catchUp(current: TextDocumentModel): Promise<void>
                 failure = null;
             }}
         >{localization.text({ message: "action-retry" })}</Button>
+    {/if}
+    {#if linkFailure}
+        <p class="markdown-error" role="status" title={linkFailure}>
+            {localization.text({ message: "conversation-link-open-failed" })}
+        </p>
     {/if}
 </div>
 <style>
@@ -188,12 +236,12 @@ async function _catchUp(current: TextDocumentModel): Promise<void>
 .markdown-body :global(:not(pre) > code) { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .88em; padding: .12em .3em; border-radius: 4px; background: var(--surface-hovered); }
 .markdown-body :global(.table-scroll) { max-width: 100%; overflow-x: auto; margin-block: .9em; }
 /* Preserve word widths in intrinsic column sizing; wide tables scroll in their wrapper. */
-.markdown-body :global(table) { border-collapse: collapse; min-width: 50%; overflow-wrap: normal; word-break: normal; font-size: .94em; }
+.markdown-body :global(table) { border-collapse: collapse; min-width: 50%; overflow-wrap: normal; word-break: normal; font-size: .94em; font-variant-numeric: tabular-nums; }
 .markdown-body :global(table[data-weighted]) { width: 100%; }
 .markdown-body :global(th), .markdown-body :global(td) { padding: .45em .8em; border-bottom: 1px solid var(--border-subtle); text-align: start; }
-.markdown-body :global(td) { vertical-align: top; }
+.markdown-body :global(td) { vertical-align: top; line-height: 1.5; }
 .markdown-body :global(th[data-compact]), .markdown-body :global(td[data-compact]) { white-space: nowrap; }
-.markdown-body :global(th) { font-weight: 600; background: var(--surface-hovered); }
+.markdown-body :global(th) { font-weight: 600; line-height: 1.4; vertical-align: bottom; text-wrap: balance; background: var(--surface-hovered); }
 .markdown-body :global(hr) { border: 0; border-top: 1px solid var(--border-subtle); margin-block: 1.2em; }
 .markdown-body :global(> :first-child) { margin-top: 0; }
 .markdown-body :global(> :last-child) { margin-bottom: 0; }

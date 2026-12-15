@@ -7,7 +7,6 @@ import { prepareSetting } from "../../src/settings/validation.ts";
 
 import type { ConfigurationSchema } from "../../src/generated/ConfigurationSchema";
 import type { JsonValue } from "../../src/generated/serde_json/JsonValue";
-import type { SettingsError } from "../../src/settings/SettingsError";
 import type { SettingsResult } from "../../src/settings/SettingsResult";
 
 function _result<T>(values: T): SettingsResult<T>
@@ -39,7 +38,7 @@ test("one operation per field, isolated patches, and independent editing", async
     });
     const untouched = state.values.nested;
     const first = state.change("enabled", true);
-    await state.change("enabled", false);
+    await Promise.resolve();
     state.edit("title", "After");
     assert.equal(state.phase.get("title"), undefined);
     assert.equal(state.values.title, "After");
@@ -79,11 +78,7 @@ test("terminal backend facts determine saved and effective state independently",
     )
     {
         const gate = _gate<SettingsResult<{ enabled: boolean; }>>();
-        const notifications: SettingsError[] = [];
-        const state = new SettingsState(_result({ enabled: false }), async () => gate.promise, undefined, error =>
-        {
-            notifications.push(error);
-        });
+        const state = new SettingsState(_result({ enabled: false }), async () => gate.promise);
         const operation = state.change("enabled", true);
         await Promise.resolve();
         assert.equal(state.phase.get("enabled"), "running");
@@ -94,7 +89,7 @@ test("terminal backend facts determine saved and effective state independently",
         assert.deepEqual(state.saved, result.saved);
         assert.deepEqual(state.values, result.values);
         assert.deepEqual(state.effective, result.effective);
-        assert.deepEqual(notifications, [result.error]);
+        assert.deepEqual(state.errors.get("enabled"), result.error);
     }
 });
 
@@ -114,23 +109,27 @@ test("invalid edits never submit or retry on navigation", async () =>
     assert.equal(state.saved.limit, 1);
 });
 
-test("reopened operation blocks repeated activation and serializes later edits", async () =>
+test("reopened operation coalesces edits on the active key and serializes later edits", async () =>
 {
     const gate = _gate<SettingsResult<{ enabled: boolean; title: string; }>>();
     const writes: unknown[] = [];
     const state = new SettingsState(_result({ enabled: false, title: "Before" }), async ({ key, value }) =>
     {
         writes.push({ key, value });
-        return _result({ enabled: true, title: "After" });
+        const saved = key === "enabled"
+            ? { enabled: value, title: "Before" }
+            : { enabled: true, title: typeof value === "string" ? value : "Before" };
+        return _result(saved);
     });
     state.resume("enabled", gate.promise);
-    await state.change("enabled", false);
-    const second = state.change("title", "After");
+    const second = state.change("enabled", false);
+    const third = state.change("title", "After");
     assert.equal(writes.length, 0);
     gate.resolve(_result({ enabled: true, title: "Before" }));
-    await second;
-    assert.deepEqual(writes, [{ key: "title", value: "After" }]);
-    assert.equal(state.values.enabled, true);
+    await Promise.all([second, third]);
+    assert.equal(await state.flushAll("enabled"), true);
+    assert.deepEqual(writes, [{ key: "title", value: "After" }, { key: "enabled", value: false }]);
+    assert.equal(state.values.enabled, false);
 });
 
 test("transport failure clears pending, reports uncertainty, and leaves later edits usable", async () =>
@@ -190,7 +189,6 @@ test("an explicit unchanged edit retries failed application, but navigation does
 
 test("unrelated completion preserves invalid drafts without retrying their validation", async () =>
 {
-    const notifications: SettingsError[] = [];
     const state = new SettingsState(
         _result({ limit: 10, enabled: false }),
         async () => _result({ limit: 10, enabled: true }),
@@ -199,11 +197,7 @@ test("unrelated completion preserves invalid drafts without retrying their valid
             value
         ) => (key === "limit" && value === 0
             ? { error: { code: "integerMinimum", constraint: 1, path: [] } }
-            : { value }),
-        error =>
-        {
-            notifications.push(error);
-        }
+            : { value })
     );
     await state.change("limit", 0);
     await state.change("enabled", true);
@@ -211,7 +205,7 @@ test("unrelated completion preserves invalid drafts without retrying their valid
     await state.commit("limit");
     assert.equal(state.values.limit, 0);
     assert.equal(state.saved.limit, 10);
-    assert.deepEqual(notifications, [{ code: "integerMinimum", constraint: 1, path: [] }]);
+    assert.deepEqual(state.errors.get("limit"), { code: "integerMinimum", constraint: 1, path: [] });
 });
 
 test("schema-valid prototype names remain editable and field-local", async () =>
@@ -380,4 +374,65 @@ test("lifecycle observations follow accepted writes and preserve uncommitted dra
     assert.equal(state.effective, null);
     assert.equal(state.saved.enabled, true);
     assert.equal(state.values.title, "Draft");
+});
+
+test("mid-flight same-key edit auto-commits after active write without overwriting draft, and flush returns settled validity", async () =>
+{
+    const firstGate = _gate<SettingsResult<{ proxy: string; }>>();
+    const writes: string[] = [];
+    let current = { proxy: "" };
+    const state = new SettingsState(_result(current), async ({ value }) =>
+    {
+        writes.push(value);
+        if (writes.length === 1)
+        {
+            const result = await firstGate.promise;
+            current = result.saved;
+            return result;
+        }
+        current = { proxy: value };
+        return _result(current);
+    }, (key, value) => (value === "bad" ? { error: { code: "unknownSetting", path: [key] } } : { value }));
+
+    const firstCommit = state.change("proxy", "http://127.0.0.1:8888");
+    await Promise.resolve();
+    state.edit("proxy", "http://127.0.0.1:7890");
+    assert.equal(state.values.proxy, "http://127.0.0.1:7890");
+    firstGate.resolve(_result({ proxy: "http://127.0.0.1:8888" }));
+    await firstCommit;
+    assert.equal(state.values.proxy, "http://127.0.0.1:7890");
+    assert.equal(await state.flushAll("proxy"), true);
+    assert.deepEqual(writes, ["http://127.0.0.1:8888", "http://127.0.0.1:7890"]);
+
+    state.edit("proxy", "bad");
+    assert.equal(await state.flushAll("proxy"), false);
+    assert.equal(state.errors.has("proxy"), true);
+});
+
+test("flushAll settles all uncommitted and running writes before returning validity", async () =>
+{
+    const gate = _gate<SettingsResult<{ override: string; proxy: string; }>>();
+    const writes: string[] = [];
+    let current = { proxy: "", override: "" };
+    const state = new SettingsState(_result(current), async ({ key, value }) =>
+    {
+        writes.push(`${key}=${value}`);
+        if (writes.length === 1)
+        {
+            const result = await gate.promise;
+            current = result.saved;
+            return result;
+        }
+        current = { ...current, [key]: value };
+        return _result(current);
+    });
+
+    const first = state.change("override", "http://127.0.0.1:8888");
+    await Promise.resolve();
+    state.edit("proxy", "http://127.0.0.1:7890");
+    const flushing = state.flushAll("proxy");
+    gate.resolve(_result({ proxy: "", override: "http://127.0.0.1:8888" }));
+    assert.equal(await flushing, true);
+    await first;
+    assert.deepEqual(writes, ["override=http://127.0.0.1:8888", "proxy=http://127.0.0.1:7890"]);
 });

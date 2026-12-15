@@ -2,8 +2,10 @@
 import { fitIcon } from "morphicons";
 import MorphIcon from "../icons/MorphIcon.svelte";
 
-const fallback = fitIcon("M13 8H8v6a3 3 0 1 0 0 6v4h6a3 3 0 1 1 6 0h4v-6a3 3 0 1 0 0-6V8h-5a3 3 0 1 0-6 0Z", 32);
-const { src }: { src: string | null; } = $props();
+import type { Snippet } from "svelte";
+
+const placeholderIcon = fitIcon("M13 8H8v6a3 3 0 1 0 0 6v4h6a3 3 0 1 1 6 0h4v-6a3 3 0 1 0 0-6V8h-5a3 3 0 1 0-6 0Z", 32);
+const { src, fallback }: { src: string | null; fallback?: Snippet; } = $props();
 let failed = $state<string | null>(null);
 let loaded = $state<string | null>(null);
 let element = $state<HTMLImageElement>();
@@ -42,8 +44,10 @@ $effect(() =>
             failed = src;
         }}
     />
+{:else if fallback}
+    {@render fallback()}
 {:else}
-    <span class="fallback"><MorphIcon icon={fallback} size="100%" strokeWidth={1.125} /></span>
+    <span class="fallback"><MorphIcon icon={placeholderIcon} size="100%" strokeWidth={1.125} /></span>
 {/if}
 
 <style>

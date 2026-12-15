@@ -69,3 +69,26 @@ test("immutable scroll metric stays invariant while unmeasured rows load above a
     expect(layout.offsetAtMetric(0)).toBe(0);
     expect(layout.offsetAtMetric(layout.metricTotal)).toBe(layout.total);
 });
+
+test("provisional measurements update offsets without falsely marking rows measured", () =>
+{
+    const layout = new VirtualLayout();
+    layout.reset([
+        { key: "a", height: 100 },
+        { key: "b", height: 120 }
+    ]);
+    expect(layout.isMeasured("a")).toBe(false);
+    expect(layout.allMeasured).toBe(false);
+
+    expect(layout.measure("a", 240, false)).toBe(140);
+    expect(layout.isMeasured("a")).toBe(false);
+    expect(layout.allMeasured).toBe(false);
+    expect(layout.offset(1)).toBe(240);
+    expect(layout.total).toBe(360);
+
+    expect(layout.measure("a", 260, true)).toBe(20);
+    expect(layout.isMeasured("a")).toBe(true);
+    expect(layout.allMeasured).toBe(false);
+    expect(layout.measure("b", 120, true)).toBe(0);
+    expect(layout.allMeasured).toBe(true);
+});

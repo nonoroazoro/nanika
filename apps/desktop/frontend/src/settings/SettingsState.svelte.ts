@@ -24,7 +24,6 @@ export class SettingsState<T extends object>
     private readonly _write: (change: SettingsChange<T>) => Promise<SettingsResult<T>>;
 
     private readonly _prepare: (key: keyof T, draft: T[keyof T]) => SettingsEditResult<T[keyof T]>;
-    private readonly _notify: (error: SettingsError) => void;
     private _pending = Promise.resolve();
     private readonly _uncommitted = new SvelteSet<keyof T>();
     private readonly _drafts = new SvelteSet<keyof T>();
@@ -36,9 +35,7 @@ export class SettingsState<T extends object>
     constructor(
         initial: SettingsResult<T>,
         write: (change: SettingsChange<T>) => Promise<SettingsResult<T>>,
-        prepare: (key: keyof T, draft: T[keyof T]) => SettingsEditResult<T[keyof T]> = (_key, value) => ({ value }),
-        notify: (error: SettingsError) => void = () =>
-        {}
+        prepare: (key: keyof T, draft: T[keyof T]) => SettingsEditResult<T[keyof T]> = (_key, value) => ({ value })
     )
     {
         this.values = structuredClone(initial.values);
@@ -54,15 +51,10 @@ export class SettingsState<T extends object>
         this.effective = structuredClone(initial.effective);
         this._write = write;
         this._prepare = prepare;
-        this._notify = notify;
     }
 
     edit<K extends keyof T>(key: K, value: T[K]): void
     {
-        if (this.phase.get(key))
-        {
-            return;
-        }
         this.values[key] = value;
         this._uncommitted.add(key);
         this._drafts.add(key);
@@ -116,6 +108,27 @@ export class SettingsState<T extends object>
         const change = { key, value } as SettingsChange<T>;
         this._pending = this._pending.then(async () => this._run(key, async () => this._write(change)));
         await this._pending;
+    }
+
+    /**
+     * Commit and await all pending property writes so configuration state is settled.
+     * @param requiredKey Optional property key whose validation error aborts follow-up actions
+     */
+    async flushAll(requiredKey?: keyof T): Promise<boolean>
+    {
+        while (this.phase.size > 0 || this._uncommitted.size > 0)
+        {
+            const uncommitted = [...this._uncommitted];
+            for (const key of uncommitted)
+            {
+                if (!this.phase.has(key))
+                {
+                    await this.commit(key);
+                }
+            }
+            await this._pending;
+        }
+        return requiredKey !== undefined ? !this.errors.has(requiredKey) : this.errors.size === 0;
     }
 
     /**
@@ -192,7 +205,10 @@ export class SettingsState<T extends object>
             if (result.error)
             {
                 this._failed.add(key);
-                this._failure(key, result.error);
+                if (!this._uncommitted.has(key))
+                {
+                    this._failure(key, result.error);
+                }
             }
         }
         catch (error)
@@ -207,13 +223,20 @@ export class SettingsState<T extends object>
                 this.effective = null;
             }
             this._failed.add(key);
-            this._failure(key, failure);
+            if (!this._uncommitted.has(key))
+            {
+                this._failure(key, failure);
+            }
         }
         finally
         {
             this.phase.delete(key);
             this.progress.delete(key);
             this.startedAt.delete(key);
+            if (this._uncommitted.has(key))
+            {
+                void this.commit(key);
+            }
         }
     }
 
@@ -224,9 +247,10 @@ export class SettingsState<T extends object>
         this._confirmed = result.values;
         for (const field of Object.keys(result.values) as Array<keyof T>)
         {
-            // Invalid drafts remain owned by the user after their commit attempt.
+            // Invalid drafts and edits made mid-flight remain owned by the user.
             if (
-                (field === completed || (!this.phase.has(field) && !this._drafts.has(field)))
+                ((field === completed && !this._uncommitted.has(field))
+                    || (!this.phase.has(field) && !this._drafts.has(field)))
                 && JSON.stringify(this.values[field]) !== JSON.stringify(result.values[field])
             )
             {
@@ -239,6 +263,5 @@ export class SettingsState<T extends object>
     {
         this.errors.set(key, error);
         console.error("Settings operation failed", error);
-        this._notify(error);
     }
 }

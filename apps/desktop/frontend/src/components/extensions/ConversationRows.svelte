@@ -46,12 +46,16 @@ function _estimate(row: ConversationRow): number
     {
         return 36;
     }
-    const lines = Math.max(row.message.document.lineCount, Math.ceil(row.message.document.utf16Length / 75));
+    const lines = Math.max(row.message.document.lineCount, Math.ceil(row.message.document.utf16Length / 48));
     return Math.max(80, Math.min(100_000, (lines * 24) + 64));
 }
 export function destination(key: string): number | null
 {
     return list?.destination(key) ?? null;
+}
+export function scrollToOffset(top: number): void
+{
+    list?.scrollToOffset(top);
 }
 export function questionAt(inset = 32): string | null
 {
@@ -76,6 +80,7 @@ export function questionAt(inset = 32): string | null
     smoothFollow={smoothFollow && !compact}
     anchorMeasurements={!compact || !following}
     ownsScrollMetric={!compact}
+    virtualizeAbove={compact ? 0 : 60}
     {onRange}
     rowMotion={(element, row) =>
     {

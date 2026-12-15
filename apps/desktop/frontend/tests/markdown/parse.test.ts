@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { codeSource } from "../../src/markdown/code-source";
 import { parseMarkdown } from "../../src/markdown/parse";
-import { markdownUrl } from "../../src/markdown/url";
+import { markdownLink, markdownUrl } from "../../src/markdown/url";
 import { TextDocumentModel } from "../../src/text/TextDocumentModel";
 
 describe("message Markdown", () =>
@@ -83,5 +83,126 @@ describe("message Markdown", () =>
             await model.readNext(async request => ({ ...request, value: source.chunks[request.index] ?? "" }));
         }
         expect(model.chunks.join("")).toBe(text);
+    });
+    it("classifies safe external and local file links while rejecting unsafe targets", () =>
+    {
+        expect(markdownLink("https://example.com/path")).toEqual({
+            kind: "external",
+            href: "https://example.com/path"
+        });
+        expect(markdownLink("http://127.0.0.1:8080")).toEqual({
+            kind: "external",
+            href: "http://127.0.0.1:8080/"
+        });
+        expect(markdownLink("mailto:user@example.com")).toEqual({
+            kind: "external",
+            href: "mailto:user@example.com"
+        });
+
+        expect(markdownLink("file:///Users/Zoro/notes.md")).toEqual({
+            kind: "local",
+            href: "file:///Users/Zoro/notes.md",
+            target: "file:///Users/Zoro/notes.md",
+            displayPath: "/Users/Zoro/notes.md"
+        });
+        expect(markdownLink("file://localhost/Users/Zoro/notes.md#L10-L20")).toEqual({
+            kind: "local",
+            href: "file:///Users/Zoro/notes.md#L10-L20",
+            target: "file:///Users/Zoro/notes.md#L10-L20",
+            displayPath: "/Users/Zoro/notes.md#L10-L20"
+        });
+        expect(markdownLink("file:///Users/Zoro/%E4%B8%AD%E6%96%87%20%E7%AC%94%E8%AE%B0.md")).toEqual({
+            kind: "local",
+            href: "file:///Users/Zoro/%E4%B8%AD%E6%96%87%20%E7%AC%94%E8%AE%B0.md",
+            target: "file:///Users/Zoro/%E4%B8%AD%E6%96%87%20%E7%AC%94%E8%AE%B0.md",
+            displayPath: "/Users/Zoro/中文 笔记.md"
+        });
+        expect(markdownLink("/Users/Zoro/notes.md#L10-L20")).toEqual({
+            kind: "local",
+            href: "file:///Users/Zoro/notes.md#L10-L20",
+            target: "/Users/Zoro/notes.md#L10-L20",
+            displayPath: "/Users/Zoro/notes.md#L10-L20"
+        });
+        expect(markdownLink("/Users/Zoro/src/app.rs:42:10")).toEqual({
+            kind: "local",
+            href: "file:///Users/Zoro/src/app.rs%3A42%3A10",
+            target: "/Users/Zoro/src/app.rs:42:10",
+            displayPath: "/Users/Zoro/src/app.rs:42:10"
+        });
+        expect(markdownLink("/Users/Zoro/foo?bar.md")).toEqual({
+            kind: "local",
+            href: "file:///Users/Zoro/foo%3Fbar.md",
+            target: "/Users/Zoro/foo?bar.md",
+            displayPath: "/Users/Zoro/foo?bar.md"
+        });
+        expect(markdownLink("/Users/Zoro/100% done.pdf")).toEqual({
+            kind: "local",
+            href: "file:///Users/Zoro/100%25%20done.pdf",
+            target: "/Users/Zoro/100% done.pdf",
+            displayPath: "/Users/Zoro/100% done.pdf"
+        });
+        expect(markdownLink("C:\\Users\\Zoro\\doc.md")).toEqual({
+            kind: "local",
+            href: "file:///C:/Users/Zoro/doc.md",
+            target: "C:\\Users\\Zoro\\doc.md",
+            displayPath: "C:/Users/Zoro/doc.md"
+        });
+        expect(markdownLink("C:/Users/Zoro/doc.md")).toEqual({
+            kind: "local",
+            href: "file:///C:/Users/Zoro/doc.md",
+            target: "C:/Users/Zoro/doc.md",
+            displayPath: "C:/Users/Zoro/doc.md"
+        });
+
+        for (
+            const bad of [
+                "",
+                "/",
+                "file://evil.example/share/a.md",
+                "file://user:secret@localhost/Users/Zoro/a.md",
+                "file:///Users/Zoro/work/../../etc/passwd",
+                "file:///Users/Zoro/%2e%2e/etc/passwd",
+                "/Users/Zoro/work/../../etc/passwd",
+                "/Users/Zoro/work/..#L10",
+                "/Users/Zoro/doc#../secret",
+                "/Users/Zoro/proj#2/missing.md",
+                "file:///C:/",
+                "C:\\Users\\Zoro\\..\\..\\Windows\\win.ini",
+                "C:\\Users\\Zoro\\..#L10",
+                "/#L10",
+                "C:\\#L10",
+                "//evil.com/x",
+                "\\\\server\\share\\x",
+                "./a.md",
+                "../a.md",
+                "a.md",
+                "#anchor",
+                "javascript:alert(1)",
+                "data:text/html,x",
+                "streamdown:incomplete-link",
+                "/Users/Zoro/\na.md"
+            ]
+        )
+        {
+            expect(markdownLink(bad)).toBeNull();
+        }
+
+        const parsed = parseMarkdown(
+            "[poe2_1.0.0_patch_notes_zh.md](file:///Users/Zoro/poe2_1.0.0_patch_notes_zh.md)",
+            false
+        );
+        const paragraph = parsed[0];
+        expect(paragraph?.type).toBe("element");
+        const linkNode = paragraph?.type === "element" ? paragraph.children[0] : undefined;
+        expect(linkNode?.type).toBe("element");
+        const href = linkNode?.type === "element" && typeof linkNode.properties.href === "string"
+            ? linkNode.properties.href
+            : "";
+        expect(markdownLink(href)).toEqual({
+            kind: "local",
+            href: "file:///Users/Zoro/poe2_1.0.0_patch_notes_zh.md",
+            target: "file:///Users/Zoro/poe2_1.0.0_patch_notes_zh.md",
+            displayPath: "/Users/Zoro/poe2_1.0.0_patch_notes_zh.md"
+        });
     });
 });

@@ -358,8 +358,9 @@ export class ConversationController
     /**
      * Prune offscreen document snapshots and schedule visible body reads.
      * @param visible Currently mounted message list
+     * @param prioritizeEnd Whether to load newest visible messages first
      */
-    syncVisibleMessages(visible: ConversationMessage[]): void
+    syncVisibleMessages(visible: ConversationMessage[], prioritizeEnd = false): void
     {
         this._messageIdentities = Object.fromEntries(
             visible.map(
@@ -384,7 +385,7 @@ export class ConversationController
                 this.content.delete(key);
             }
         }
-        this.lane.replace(visible);
+        this.lane.replace(prioritizeEnd ? [...visible].reverse() : visible);
     }
 
     /**

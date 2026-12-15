@@ -95,6 +95,7 @@ export const tauriBridge: NanikaBridge = {
             (part): part is Extract<ConversationPromptPart, { kind: "file"; }> => part.kind === "file"
         );
     },
+    openLocalFile: async request => invokeCommand("open_local_file", { request }),
     subscribeComposerDrops: listener =>
     {
         _composerDropListeners.add(listener);

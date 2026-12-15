@@ -17,10 +17,11 @@ const thumbMotion = styleMotion({
     ease: "ease-out"
 });
 
-const { checked, label, id, disabled = false, busy = false, onChange }: {
+const { checked, label, id, describedBy, disabled = false, busy = false, onChange }: {
     checked: boolean;
     label: string;
     id?: string;
+    describedBy?: string;
     disabled?: boolean;
     busy?: boolean;
     onChange: (checked: boolean) => void;
@@ -33,6 +34,7 @@ const { checked, label, id, disabled = false, busy = false, onChange }: {
     disabled={disabled || busy}
     aria-busy={busy || undefined}
     aria-label={label}
+    aria-describedby={describedBy}
     class="ui-switch"
     {...{ [motionKey]: buttonMotion }}
 >

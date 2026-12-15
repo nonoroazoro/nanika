@@ -574,6 +574,7 @@ function _stubBridge(overrides: Partial<NanikaBridge>): NanikaBridge
         invokeCandidate: vi.fn().mockResolvedValue(1),
         viewEvent: vi.fn().mockResolvedValue({ viewRevision: 1, navigationRevision: 1 }),
         pickComposerFiles: vi.fn().mockResolvedValue([]),
+        openLocalFile: vi.fn().mockResolvedValue(undefined),
         subscribeComposerDrops: vi.fn(() => () =>
         {}),
         dismissLauncher: vi.fn().mockResolvedValue(undefined),

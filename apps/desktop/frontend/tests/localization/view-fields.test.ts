@@ -103,3 +103,44 @@ test("conversation loading labels use bounded admitted resources", () =>
     expect(() => new TextPresentation(resources, "macos", viewFields({ kind: "conversation", conversation: loading })))
         .toThrow();
 });
+
+test("conversation setup recent section labels are prepared within bounds", () =>
+{
+    const setupConversation = structuredClone(conversationView);
+    const resources = new ResourceSet(clipboardResources);
+    setupConversation.setup = {
+        title: { message: "content-text" },
+        primaryActionId: "start",
+        secondaryActionIds: [],
+        recentSection: {
+            title: { message: "view-empty-title" },
+            items: [{
+                actionId: "setup-recent-0-0",
+                title: { message: "content-text" }
+            }]
+        }
+    };
+    const prepared = new TextPresentation(
+        resources,
+        "macos",
+        viewFields({ kind: "conversation", conversation: setupConversation })
+    );
+    expect(prepared.text({ message: "view-empty-title" }, "zh-Hans")).toBe("暂无剪贴板历史");
+    if (!setupConversation.setup.recentSection)
+    {
+        throw new Error("Expected recentSection");
+    }
+    setupConversation.setup.recentSection.title = "x".repeat(129);
+    const overTitle = viewFields({ kind: "conversation", conversation: setupConversation });
+    expect(() => new TextPresentation(resources, "macos", overTitle)).toThrow();
+
+    setupConversation.setup.recentSection = undefined;
+    setupConversation.setup.recentLoading = { message: "view-empty-title" };
+    const validLoading = viewFields({ kind: "conversation", conversation: setupConversation });
+    const preparedLoading = new TextPresentation(resources, "macos", validLoading);
+    expect(preparedLoading.text({ message: "view-empty-title" }, "zh-Hans")).toBe("暂无剪贴板历史");
+
+    setupConversation.setup.recentLoading = "x".repeat(129);
+    const overLoading = viewFields({ kind: "conversation", conversation: setupConversation });
+    expect(() => new TextPresentation(resources, "macos", overLoading)).toThrow();
+});

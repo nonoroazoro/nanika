@@ -23,6 +23,12 @@ test("automatic saves reject incomplete numbers and oversized UTF-8 text", () =>
         constraint: 4,
         path: ["name"]
     });
+    assert.deepEqual(settingsError({ name: { ...text, maxLength: 5 } }, { name: "你好" }), {
+        code: "textBytes",
+        constraint: 5,
+        path: ["name"]
+    });
+    assert.equal(settingsError({ name: { ...text, maxLength: 6 } }, { name: "你好" }), null);
     assert.notEqual(settingsError({ limit: integer }, { limit: null }), null);
 });
 

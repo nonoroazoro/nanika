@@ -1,8 +1,82 @@
 .extension-page .fields { display: grid; gap: 0; min-width: 0; margin: 0 0 var(--settings-group-gap); border: 1px solid var(--border-subtle); border-radius: var(--radius-row); padding: 0; background: var(--surface-form); }
 .extension-page .property { min-width: 0; padding: var(--settings-row-padding); }
 .extension-page .property + .property { border-top: 1px solid var(--border-subtle); }
-.extension-page .property.scalar { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(50%); align-items: center; gap: var(--space-4); }
+.extension-page .property.scalar { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(50%); align-items: center; gap: var(--space-2) var(--space-4); }
+.extension-page .property.scalar.string-field { grid-template-columns: minmax(0, 1fr) minmax(10rem, min(18rem, 46%)); }
 .extension-page .property-control { min-width: 0; }
-.extension-page .property :is(h2, h3) { margin: 0; font-size: var(--settings-label-size); line-height: var(--settings-label-line-height); font-weight: 400; }
-.extension-page .property-copy p { color: var(--text-secondary); font-size: var(--settings-description-size); line-height: var(--settings-description-line-height); margin: 4px 0 0; }
+.extension-page .property-input-row { position: relative; min-width: 0; }
+.extension-page .property-input-row input { padding-inline-end: 2.25rem; }
+.extension-page .property-input-row .inline-action-slot { position: absolute; inset-block: 0; inset-inline-end: 3px; z-index: 1; display: grid; place-items: center; }
+.extension-page .property-inline-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.extension-page .property-inline-row .inline-action-slot { flex-shrink: 0; display: grid; place-items: center; }
+.extension-page .property-title { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
+.extension-page .property :is(h2, h3) { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--settings-label-size); line-height: var(--settings-label-line-height); font-weight: 400; }
 .extension-page .property:not(.scalar):not(.directory) .property-control { margin-top: var(--space-2); }
+
+.setting-tooltip {
+    position: relative;
+    pointer-events: none;
+    z-index: 20;
+    max-width: min(280px, calc(100vw - 24px));
+    padding: 7px 10px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--control-radius);
+    background: var(--surface-popup);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-popup);
+    font-size: var(--settings-description-size);
+    line-height: var(--settings-description-line-height);
+    overflow-wrap: anywhere;
+    transform-origin: var(--bits-tooltip-content-transform-origin, center bottom);
+}
+
+.setting-tooltip[data-state="delayed-open"] {
+    animation: setting-tooltip-enter 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.setting-tooltip[data-state="instant-open"] {
+    animation: none;
+}
+
+.setting-tooltip.is-error {
+    pointer-events: auto;
+    max-width: min(320px, calc(100vw - 24px));
+    max-height: 30vh;
+    overflow: auto;
+    overscroll-behavior: contain;
+    white-space: pre-wrap;
+    -webkit-user-select: text;
+    user-select: text;
+    border-color: color-mix(in srgb, var(--text-danger) 35%, var(--border-subtle));
+    color: var(--text-danger);
+}
+
+.setting-tooltip.is-success {
+    border-color: color-mix(in srgb, var(--text-success) 35%, var(--border-subtle));
+    color: var(--text-success);
+}
+
+@keyframes setting-tooltip-enter {
+    from {
+        opacity: 0;
+        transform: scale(0.95);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+:root[data-ui-active="false"] .setting-tooltip {
+    animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .setting-tooltip {
+        animation: none;
+    }
+}
+
+@media (width < 640px) {
+    .extension-page .property.scalar.string-field { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+}

@@ -94,7 +94,7 @@ export class VirtualLayout
         this.reset(next);
     }
 
-    measure(key: string, height: number): number
+    measure(key: string, height: number, finalize = true): number
     {
         const index = this._positions.get(key);
         if (index === undefined || !Number.isFinite(height) || height <= 0)
@@ -103,9 +103,17 @@ export class VirtualLayout
         }
         const delta = height - (this._values[index] ?? 0);
         this._values[index] = height;
-        this._heights.set(key, height);
+        if (finalize)
+        {
+            this._heights.set(key, height);
+        }
         this._add(index, delta);
         return delta;
+    }
+
+    isMeasured(key: string): boolean
+    {
+        return this._heights.has(key);
     }
 
     height(key: string): number

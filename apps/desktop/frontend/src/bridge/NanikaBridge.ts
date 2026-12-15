@@ -9,6 +9,7 @@ import type { ConversationPromptPart } from "../generated/ConversationPromptPart
 import type { InvokeCandidateRequest } from "../generated/InvokeCandidateRequest";
 import type { LifecycleFailure } from "../generated/LifecycleFailure";
 import type { LocalizationResourceRequest } from "../generated/LocalizationResourceRequest";
+import type { OpenLocalFileRequest } from "../generated/OpenLocalFileRequest";
 import type { PickComposerFilesRequest } from "../generated/PickComposerFilesRequest";
 import type { PreparedResources } from "../generated/PreparedResources";
 import type { PublishQueryRequest } from "../generated/PublishQueryRequest";
@@ -54,6 +55,7 @@ export interface NanikaBridge
     pickComposerFiles(
         request: PickComposerFilesRequest
     ): Promise<Array<Extract<ConversationPromptPart, { kind: "file"; }>>>;
+    openLocalFile(request: OpenLocalFileRequest): Promise<void>;
     subscribeComposerDrops(listener: (event: ComposerDropEvent) => void): () => void;
     dismissLauncher(): Promise<void>;
     openSettings(extensionId?: string): Promise<void>;

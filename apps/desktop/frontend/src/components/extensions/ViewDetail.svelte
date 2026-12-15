@@ -184,7 +184,10 @@ const previewKey = $derived(
                 {@const value = presentation.text(entry.value, localization.locale)}
                 <div>
                     <dt>{presentation.text(entry.title, localization.locale)}</dt>
-                    <dd>
+                    <dd class:with-tone={Boolean(entry.tone)}>
+                        {#if entry.tone}
+                            <span class="metadata-tone" data-tone={entry.tone} aria-hidden="true"></span>
+                        {/if}
                         <span>{value}</span>
                         {#if entry.copyable}
                             <CopyButton read={() => Promise.resolve(value)} revision={value} />
@@ -223,7 +226,9 @@ dl { margin-top: var(--space-6); font-size: var(--font-meta); }
 dl div { display: grid; grid-template-columns: minmax(5.5rem, 32%) minmax(0, 1fr); gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--border-subtle); }
 dt { min-width: 0; overflow-wrap: anywhere; color: var(--text-secondary); }
 dd { min-width: 0; margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; -webkit-user-select: text; user-select: text; }
+dd.with-tone { display: inline-flex; align-items: flex-start; gap: 0.45rem; }
 dd :global(.copy-control) { margin-inline-start: var(--space-1); }
+dd.with-tone :global(.copy-control) { margin-inline-start: 0; }
 .file-paths { display: grid; gap: var(--space-2); -webkit-user-select: text; user-select: text; }
 .file-paths span { display: block; overflow-wrap: anywhere; white-space: pre-wrap; }
 .remaining-files { color: var(--text-secondary); }

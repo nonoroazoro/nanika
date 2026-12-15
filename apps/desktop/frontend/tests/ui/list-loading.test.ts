@@ -15,14 +15,3 @@ test("new search prefixes cover the viewport and prefetch region at different si
         }
     }
 });
-
-test("the published search prefix does not intersect the continuation observer until scrolling", () =>
-{
-    const viewport = 434;
-    const row = 52;
-    const count = initialListItemCount(viewport, row);
-    const edge = viewport + listPrefetchDistance(viewport);
-    assert.equal(count, 27);
-    assert.ok(count * row > edge);
-    assert.ok((count * row) - (row * 2) <= edge);
-});

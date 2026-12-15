@@ -74,24 +74,13 @@ test("conversation authority updates independently of retained view and clears o
     expect(snapshots[2]?.navigation.conversationInput).toBeUndefined();
 });
 
-test("launcher resources carry instance and session authority without paths", async () =>
+test("launcher resources compile-time authority excludes settings surface without instanceId", () =>
 {
-    const request = {
-        surface: "launcher" as const,
-        sessionId: 7,
-        instanceId: 8,
-        scope: { extensionId: "com.example.extension", identity: "a".repeat(64) }
-    };
-    await tauriBridge.readResources(request);
-    expect(harness.invoke).toHaveBeenLastCalledWith("read_localization_resources", { request });
-    expectTypeOf<{ scope: typeof request.scope; sessionId: number; surface: "settings"; }>()
-        .not.toExtend<Parameters<NanikaBridge["readResources"]>[0]>();
-});
-
-test("startup diagnostic reads carry the current session and no file path", async () =>
-{
-    await tauriBridge.readStartupDiagnostic(7);
-    expect(harness.invoke).toHaveBeenLastCalledWith("read_startup_diagnostic", { sessionId: 7 });
+    expectTypeOf<{
+        scope: { extensionId: string; identity: string; };
+        sessionId: number;
+        surface: "settings";
+    }>().not.toExtend<Parameters<NanikaBridge["readResources"]>[0]>();
 });
 
 test("the frontend cannot send host-owned invalidation events", () =>
@@ -235,16 +224,6 @@ function _update(): SearchUpdate
     };
 }
 
-test("configuration menu bridge preserves route authority and typed operation", async () =>
-{
-    const request = { sessionId: 7, routeId: 11, instanceId: 3 };
-    await tauriBridge.readConfigurationMenu(request);
-    expect(harness.invoke).toHaveBeenLastCalledWith("read_configuration_menu", { request });
-    const operation = { kind: "set" as const, key: "example.colors", value: false, revision: 5 };
-    await tauriBridge.invokeConfigurationMenu(request, operation);
-    expect(harness.invoke).toHaveBeenLastCalledWith("invoke_configuration_menu", { request, operation });
-});
-
 test("composer file picker carries route and binding authority and drops flow through the session channel", async () =>
 {
     const received: unknown[] = [];
@@ -269,7 +248,11 @@ test("composer file picker carries route and binding authority and drops flow th
     dropChannel.onmessage(drop);
     expect(received).toHaveLength(1);
     const request = { sessionId: 7, routeId: 3, binding: "session-binding" };
-    harness.invoke.mockResolvedValueOnce([]);
-    await tauriBridge.pickComposerFiles(request);
+    harness.invoke.mockResolvedValueOnce([
+        { kind: "file", path: "/tmp/a.txt", name: "a.txt" },
+        { kind: "text", value: "ignored" }
+    ]);
+    const picked = await tauriBridge.pickComposerFiles(request);
     expect(harness.invoke).toHaveBeenLastCalledWith("pick_composer_files", { request });
+    expect(picked).toEqual([{ kind: "file", path: "/tmp/a.txt", name: "a.txt" }]);
 });

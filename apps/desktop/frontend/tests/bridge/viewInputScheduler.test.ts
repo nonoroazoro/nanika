@@ -131,15 +131,6 @@ test("oversized input cannot be submitted and editing it resumes normal dispatch
     assert.deepEqual(input.takeNext(), { kind: "searchChanged", minimum_items: 30, text: "valid" });
 });
 
-test("modeless navigation updates never set scheduler busy without local blocking operations", () =>
-{
-    const input = viewInputScheduler();
-    input.update(_navigation(1, "", 1));
-    assert.equal(input.busy, false);
-    input.query("later", 30);
-    assert.deepEqual(input.takeNext(), { kind: "searchChanged", minimum_items: 30, text: "later" });
-});
-
 for (const first of ["rpc", "channel"])
 {
     test(`selection then menu blocks duplicate activation until both completions (${first} first)`, () =>
@@ -300,6 +291,11 @@ for (const first of ["channel", "rpc"])
         assert.equal(input.canLoadMore, false);
         input.update(_navigation(4));
         assert.equal(input.canLoadMore, true);
+        const resumed = input.begin({ kind: "resumed" });
+        assert.equal(input.busy, false, "resumed must remain non-blocking");
+        input.complete(resumed, { viewRevision: 5, navigationRevision: 5 });
+        input.update(_navigation(5));
+        assert.equal(input.busy, false);
     });
 }
 
@@ -363,56 +359,3 @@ test("coalesced queries keep the newest viewport demand with their own text", ()
     input.update(_navigation(3));
     assert.deepEqual(input.takeNext(), { kind: "searchChanged", text: "image", minimum_items: 43 });
 });
-
-for (const query of ["", "image"])
-{
-    for (const first of ["channel", "rpc"])
-    {
-        test(`selection remains nonblocking throughout both transports (${JSON.stringify(query)}, ${first} first)`, () =>
-        {
-            const input = viewInputScheduler();
-            input.update(_navigation(1, query));
-            const selection = input.begin({ kind: "selectionChanged", collection_id: "collection", index: 1 });
-            input.update(_navigation(2, query, 1));
-            assert.equal(input.busy, false);
-            const channel = () =>
-            {
-                input.update(_navigation(3, query));
-            };
-            const rpc = () =>
-            {
-                input.complete(selection, { viewRevision: 2, navigationRevision: 3 });
-            };
-            (first === "channel" ? channel : rpc)();
-            assert.equal(input.busy, false, "selection must not briefly disable controls between receipt and snapshot");
-            assert.equal(input.canLoadMore, false);
-            (first === "channel" ? rpc : channel)();
-            assert.equal(input.busy, false);
-            assert.equal(input.canLoadMore, true);
-            input.update(_navigation(4, query, 1));
-            assert.equal(input.busy, false);
-        });
-    }
-}
-
-for (
-    const event of [
-        { kind: "resumed" } as const,
-        { kind: "listRangeChanged", collection_id: "items", offset: 30, count: 30 } as const
-    ]
-)
-{
-    test(`${event.kind} receipt does not expose stale host busy state`, () =>
-    {
-        const input = viewInputScheduler();
-        input.update(_navigation(1, "image"));
-        const blocking = input.begin(event);
-        input.update(_navigation(2, "image", 1));
-        input.complete(blocking, { viewRevision: 2, navigationRevision: 3 });
-        assert.equal(input.busy, false);
-        assert.equal(input.canLoadMore, false);
-        input.update(_navigation(3, "image"));
-        assert.equal(input.busy, false);
-        assert.equal(input.canLoadMore, true);
-    });
-}

@@ -18,6 +18,7 @@ let {
     ref = $bindable<HTMLDivElement | null>(null),
     value,
     label,
+    describedBy,
     options,
     disabled = false,
     pending = false,
@@ -30,6 +31,7 @@ let {
     ref?: HTMLDivElement | null;
     value: T;
     label: string;
+    describedBy?: string;
     options: SegmentedOption<T>[];
     disabled?: boolean;
     pending?: boolean;
@@ -107,8 +109,9 @@ function _place(
 {
     const bounds = owner.getBoundingClientRect();
     const rect = target.getBoundingClientRect();
-    const x = Math.round((rect.left - bounds.left - owner.clientLeft + owner.scrollLeft) * 2) / 2;
-    const width = Math.round(rect.width * 2) / 2;
+    const scale = owner.offsetWidth > 0 && bounds.width > 0 ? bounds.width / owner.offsetWidth : 1;
+    const x = Math.round(((rect.left - bounds.left) / scale - owner.clientLeft + owner.scrollLeft) * 2) / 2;
+    const width = Math.round((rect.width / scale) * 2) / 2;
     const next = {
         transform: `translate3d(${x}px, 0px, 0px)`,
         width: `${width}px`
@@ -146,6 +149,7 @@ function _setTooltipOpen(optionValue: T, next: boolean): void
         {disabled}
         readonly={pending}
         aria-label={label}
+        aria-describedby={describedBy}
         aria-busy={pending || undefined}
         data-ready={ready ? "" : undefined}
         data-compact={compact ? "" : undefined}

@@ -1,7 +1,6 @@
 import { SettingsState } from "./SettingsState.svelte";
 import { operationFailure } from "../localization/operation-errors";
 
-import type { SettingsError } from "./SettingsError";
 import type { SettingsResult } from "./SettingsResult";
 import type { OperationError } from "../generated/OperationError";
 import type { StartupStatus } from "../generated/StartupStatus";
@@ -19,8 +18,7 @@ export class StartupSettings
 
     constructor(
         read: () => Promise<StartupStatus>,
-        write: (enabled: boolean) => Promise<StartupStatus>,
-        notify: (error: SettingsError) => void
+        write: (enabled: boolean) => Promise<StartupStatus>
     )
     {
         this._read = read;
@@ -49,9 +47,7 @@ export class StartupSettings
                         throw Object.assign(new Error("Startup change could not be confirmed."), error);
                     }
                 }
-            },
-            undefined,
-            notify
+            }
         );
     }
 

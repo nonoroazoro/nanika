@@ -19,8 +19,7 @@ export class ExtensionSettingsState extends SettingsState<Record<string, JsonVal
     constructor(
         configuration: NonNullable<ExtensionSettings["configuration"]>,
         error: SettingsError | null,
-        write: (change: Omit<SaveSettingsRequest, "extensionId">) => Promise<ConfigurationSaveOutcome>,
-        notify: (error: SettingsError) => void
+        write: (change: Omit<SaveSettingsRequest, "extensionId">) => Promise<ConfigurationSaveOutcome>
     )
     {
         let latest: Omit<ConfigurationSaveOutcome, "error"> = configuration;
@@ -45,8 +44,7 @@ export class ExtensionSettingsState extends SettingsState<Record<string, JsonVal
                     throw Object.assign(new Error("Configuration write failed."), configurationFailure(failure));
                 }
             },
-            (key, draft) => prepareSetting(configuration.contribution.properties, key, draft),
-            notify
+            (key, draft) => prepareSetting(configuration.contribution.properties, key, draft)
         );
         this._accept = accept;
     }

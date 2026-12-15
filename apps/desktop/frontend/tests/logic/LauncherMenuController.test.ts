@@ -76,6 +76,7 @@ test("app and configuration menus resolve sections dynamically for any locale an
         invokeCandidate: vi.fn().mockResolvedValue(1),
         viewEvent: vi.fn().mockResolvedValue({ viewRevision: 1, navigationRevision: 1 }),
         pickComposerFiles: vi.fn().mockResolvedValue([]),
+        openLocalFile: vi.fn().mockResolvedValue(undefined),
         subscribeComposerDrops: vi.fn(() => () =>
         {}),
         dismissLauncher: vi.fn().mockResolvedValue(undefined),
@@ -196,6 +197,7 @@ test("stale context menu responses are discarded when superseded by close or foc
         invokeCandidate: vi.fn().mockResolvedValue(1),
         viewEvent: vi.fn().mockResolvedValue({ viewRevision: 1, navigationRevision: 1 }),
         pickComposerFiles: vi.fn().mockResolvedValue([]),
+        openLocalFile: vi.fn().mockResolvedValue(undefined),
         subscribeComposerDrops: vi.fn(() => () =>
         {}),
         dismissLauncher: vi.fn().mockResolvedValue(undefined),
