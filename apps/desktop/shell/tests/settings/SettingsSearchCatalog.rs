@@ -474,7 +474,8 @@ fn localized_configuration_fields_use_prepared_aliases_and_explicit_package_scop
     property.title = nanika_protocol::message("folders-title", []);
     property.group = Some(nanika_protocol::PresentationGroup {
         id: "locations".into(),
-        title: nanika_protocol::message("locations-title", [])
+        title: nanika_protocol::message("locations-title", []),
+        icon: None
     });
     extension.info.configuration_search_values.insert(
         "field:folders".into(),
@@ -504,11 +505,75 @@ fn localized_configuration_fields_use_prepared_aliases_and_explicit_package_scop
         nanika_protocol::message("folders-title", [])
     );
     assert_eq!(
+        chinese[0].group_title,
+        Some(nanika_protocol::message("locations-title", []))
+    );
+    assert_eq!(
         chinese[0]
             .title_resource_scope
             .as_ref()
             .unwrap()
             .extension_id,
         "test.applications"
+    );
+}
+
+#[test]
+fn advanced_fields_sort_last_within_group_and_inline_actions_stay_excluded_from_search() {
+    let mut extension = _extension();
+    let contribution = &mut extension.configuration.as_mut().unwrap().contribution;
+    let group = nanika_protocol::PresentationGroup {
+        id: "network".into(),
+        title: "Network".into(),
+        icon: None
+    };
+    let folders = contribution.properties.get_mut("folders").unwrap();
+    folders.title = "Network primary".into();
+    folders.group = Some(group.clone());
+    folders.advanced = false;
+    folders.order = 10;
+
+    let other = contribution.properties.get_mut("other").unwrap();
+    other.title = "Network advanced".into();
+    other.group = Some(group);
+    other.advanced = true;
+    other.order = 0;
+
+    contribution.actions.push(
+        serde_json::from_value(serde_json::json!({
+            "description": "Test inline network field.",
+            "property": "folders",
+            "action": {
+                "id": "network.test",
+                "title": "Network test action",
+                "icon": "play",
+                "style": "secondary",
+                "enabled": true,
+                "allow_default_execution": false
+            }
+        }))
+        .unwrap()
+    );
+
+    let results = SettingsSearchCatalog::new(&[extension]).search("network");
+    assert_eq!(
+        results
+            .iter()
+            .map(|entry| (&entry.target, _text(&entry.title)))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                &SettingsSearchTarget::Field {
+                    key: "folders".into()
+                },
+                "Network primary".to_owned()
+            ),
+            (
+                &SettingsSearchTarget::Field {
+                    key: "other".into()
+                },
+                "Network advanced".to_owned()
+            )
+        ]
     );
 }

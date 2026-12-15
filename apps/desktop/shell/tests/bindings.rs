@@ -12,6 +12,35 @@ pub(super) fn write(output: &Path, config: &Config) {
     action.role = Some(nanika_protocol::ActionRole::Stop);
     action.confirmation_title = Some("Confirm".into());
     _sample(&action, config, &mut samples);
+    for tone in [
+        nanika_protocol::ViewMetadataTone::Positive,
+        nanika_protocol::ViewMetadataTone::Warning,
+        nanika_protocol::ViewMetadataTone::Danger,
+        nanika_protocol::ViewMetadataTone::Muted
+    ] {
+        _sample(
+            &nanika_protocol::ViewMetadata {
+                copyable: None,
+                tone: Some(tone),
+                title: "Status".into(),
+                value: "Ready".into()
+            },
+            config,
+            &mut samples
+        );
+    }
+    _sample(
+        &nanika_protocol::ListItem {
+            id: "muted".into(),
+            title: "Disabled".into(),
+            subtitle: None,
+            icon: None,
+            muted: true,
+            actions: Vec::new()
+        },
+        config,
+        &mut samples
+    );
     for interrupted in [false, true] {
         _sample(
             &nanika_protocol::ConversationMessage {
@@ -190,6 +219,183 @@ pub(super) fn write(output: &Path, config: &Config) {
         assert_eq!(serde_json::to_value(status).unwrap(), expected);
         _sample(&status, config, &mut samples);
     }
+    let group_with_icon = nanika_protocol::PresentationGroup {
+        id: "model-group".into(),
+        title: "Model Group".into(),
+        icon: Some(nanika_protocol::ViewItemIcon::Chat)
+    };
+    _sample(&group_with_icon, config, &mut samples);
+    let group_without_icon = nanika_protocol::PresentationGroup {
+        id: "plain-group".into(),
+        title: "Plain Group".into(),
+        icon: None
+    };
+    _sample(&group_without_icon, config, &mut samples);
+    let minimal_select = nanika_protocol::ConversationSelect {
+        id: "mode".into(),
+        title: "Mode".into(),
+        selected_value: "auto".into(),
+        options: vec![nanika_protocol::ViewFilterOption {
+            value: "auto".into(),
+            title: "Auto".into(),
+            group: None
+        }],
+        summary_index: None,
+        presentation: None,
+        group: None,
+        enabled: true
+    };
+    _sample(&minimal_select, config, &mut samples);
+    let conversation_select = nanika_protocol::ConversationSelect {
+        id: "model".into(),
+        title: "Model".into(),
+        selected_value: "m1".into(),
+        options: vec![nanika_protocol::ViewFilterOption {
+            value: "m1".into(),
+            title: "Model 1".into(),
+            group: Some("Providers".into())
+        }],
+        summary_index: Some(0),
+        presentation: Some(nanika_protocol::ConversationSelectPresentation::Scale),
+        group: Some("model".into()),
+        enabled: true
+    };
+    _sample(&conversation_select, config, &mut samples);
+    let permission_option = nanika_protocol::ConversationPermissionOption {
+        id: "allow".into(),
+        title: "Allow".into(),
+        tone: nanika_protocol::ConversationPermissionOptionTone::Allow
+    };
+    _sample(&permission_option, config, &mut samples);
+    let conversation_view = nanika_protocol::ConversationView {
+        binding: "conv-1".into(),
+        title: "Chat".into(),
+        icon: Some(nanika_protocol::ViewItemIcon::Terminal),
+        setup: None,
+        summary: None,
+        metadata: Vec::new(),
+        working: false,
+        loading: None,
+        transcript: nanika_protocol::TranscriptSource {
+            id: "t-1".into(),
+            revision: 1,
+            count: 0
+        },
+        selects: vec![conversation_select],
+        composer: nanika_protocol::ConversationTextInput {
+            id: "composer".into(),
+            action_id: "send".into(),
+            placeholder: "Message".into(),
+            completions: Some(vec!["/new".into()]),
+            max_chars: nanika_protocol::MAX_COMPOSER_CHARS
+        },
+        rename: None,
+        actions: Vec::new(),
+        disabled_reason: None,
+        operation: None,
+        permissions: vec![nanika_protocol::ConversationPermission {
+            id: "perm-1".into(),
+            description: "Run command".into(),
+            details: None,
+            options: vec![permission_option]
+        }]
+    };
+    _sample(&conversation_view, config, &mut samples);
+    let setup_plain = nanika_protocol::ViewSetup {
+        title: "Start".into(),
+        primary_action_id: "start".into(),
+        secondary_action_ids: vec!["history".into()],
+        recent_loading: Some("Recent".into()),
+        recent_section: None
+    };
+    _sample(&setup_plain, config, &mut samples);
+    let setup_with_recent = nanika_protocol::ViewSetup {
+        recent_loading: None,
+        recent_section: Some(nanika_protocol::ViewSetupSection {
+            title: "Recent".into(),
+            items: vec![
+                nanika_protocol::ViewSetupItem {
+                    action_id: "setup-recent-0-0".into(),
+                    title: "Fix build failure".into()
+                },
+                nanika_protocol::ViewSetupItem {
+                    action_id: "setup-recent-0-1".into(),
+                    title: "Review PR".into()
+                },
+            ]
+        }),
+        ..setup_plain
+    };
+    _sample(&setup_with_recent, config, &mut samples);
+    let config_property = nanika_host::ConfigurationProperty {
+        title: "Proxy".into(),
+        group: Some(group_with_icon),
+        description: None,
+        default: serde_json::json!(""),
+        persistence: nanika_host::ConfigurationPersistence::BeforeApply,
+        platforms: Vec::new(),
+        order: 1,
+        advanced: true,
+        placeholder: Some("http://127.0.0.1:8888".into()),
+        schema: nanika_host::ConfigurationSchema {
+            value_type: nanika_host::ConfigurationValueType::String,
+            format: None,
+            minimum: None,
+            maximum: None,
+            multiple_of: None,
+            max_length: Some(256),
+            max_items: None,
+            items: None,
+            properties: Default::default(),
+            required: Vec::new()
+        }
+    };
+    _sample(&config_property, config, &mut samples);
+    let config_property_minimal = nanika_host::ConfigurationProperty {
+        placeholder: None,
+        group: None,
+        ..config_property
+    };
+    _sample(&config_property_minimal, config, &mut samples);
+    let settings_action = nanika_host::SettingsAction {
+        action: nanika_protocol::Action::primary("test-proxy", "Test"),
+        description: "Test proxy".into(),
+        button_label: Some("Test".into()),
+        property: Some("proxy".into()),
+        success_label: Some("OK".into())
+    };
+    _sample(&settings_action, config, &mut samples);
+    let settings_search_entry = crate::settings::SettingsSearchEntry {
+        page_id: "general".into(),
+        target: crate::settings::SettingsSearchTarget::Page,
+        title: "Proxy".into(),
+        page_title: "Chat".into(),
+        group_title: Some("Network".into()),
+        title_resource_scope: None,
+        page_resource_scope: None,
+        search_values: Vec::new()
+    };
+    _sample(&settings_search_entry, config, &mut samples);
+    let settings_snapshot = crate::settings::SettingsSnapshot {
+        session_id: 1,
+        platform: nanika_platform::target_platform(),
+        localization: Default::default(),
+        navigation: Default::default(),
+        lifecycle_revision: 1,
+        maximized: false,
+        version: "0.1.0",
+        resource_origin: crate::resource_protocol::origin().to_owned(),
+        general: nanika_config::LauncherPreferences {
+            format_version: 1,
+            launcher_shortcut: "Alt+Space".into(),
+            theme: nanika_config::ThemePreference::System,
+            language: nanika_localization::LanguagePreference::System,
+            hide_on_blur: true
+        },
+        general_sections: Vec::new(),
+        extensions: Vec::new()
+    };
+    _sample(&settings_snapshot, config, &mut samples);
     // These negative cases ensure the checker is actually using precise wire types.
     samples.push_str(concat!(
         "type HostMessage = import('./generated/LocalizedMessage').LocalizedMessage;\n",
@@ -220,6 +426,14 @@ pub(super) fn write(output: &Path, config: &Config) {
         "({ args: { sessionId: 1, revision: 2 }, result: undefined as void }) satisfies Pick<CommandContract['acknowledge_search'], 'args' | 'result'>;\n",
         "// @ts-expect-error JSON numbers are not JavaScript bigint.\n",
         "(1n) satisfies import('./generated/ApplicationSnapshot').ApplicationSnapshot['sessionId'];\n",
+        "// @ts-expect-error Optional icon omits key and never accepts null.\n",
+        "(null) satisfies import('./generated/PresentationGroup').PresentationGroup['icon'];\n",
+        "// @ts-expect-error Optional placeholder omits key and never accepts null.\n",
+        "(null) satisfies import('./generated/ConfigurationProperty').ConfigurationProperty['placeholder'];\n",
+        "// @ts-expect-error Optional recentLoading omits key and never accepts null.\n",
+        "(null) satisfies import('./generated/ViewSetup').ViewSetup['recentLoading'];\n",
+        "// @ts-expect-error Optional recentSection omits key and never accepts null.\n",
+        "(null) satisfies import('./generated/ViewSetup').ViewSetup['recentSection'];\n",
     ));
     std::fs::write(output, samples).expect("write serialization contract samples");
 }

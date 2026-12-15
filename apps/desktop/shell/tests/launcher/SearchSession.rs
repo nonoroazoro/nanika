@@ -103,6 +103,7 @@ fn list_and_detail_menus_exclude_the_same_action_as_enter_and_row_activation() {
                                 title: "Test".into(),
                                 subtitle: None,
                                 icon: None,
+                                muted: false,
                                 actions
                             }]
                         }],

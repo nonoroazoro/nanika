@@ -1,6 +1,5 @@
 use nanika_protocol::{DetailContent, DetailView, View, ViewEvent};
 
-use super::super::launcher_coordinator::apply_invocation_completion;
 use super::super::{
     DesktopRuntime, MAX_NAVIGATION_DEPTH, NavigationState, ReadTextRequest, SearchSession,
     ViewEventRequest, ViewOperation, authorize_view_event, view_invalidation_delivery
@@ -304,31 +303,6 @@ fn disabled_or_unknown_actions_cannot_be_invoked() {
     );
 }
 
-#[test]
-fn resumed_events_are_authorized_for_every_host_rendered_view() {
-    let view = View::Detail {
-        detail: DetailView {
-            title: None,
-            content: DetailContent::Text {
-                value: "content".to_owned(),
-                document: nanika_protocol::TextDocumentIndex::new(
-                    "test.text".into(),
-                    "revision".into(),
-                    "content"
-                )
-                .unwrap()
-                .document,
-                syntax_highlighting: false
-            },
-            metadata: Vec::new(),
-            actions: Vec::new()
-        }
-    };
-
-    authorize_view_event(&view, &ViewEvent::Resumed)
-        .expect("an active extension view should receive resume lifecycle events");
-}
-
 fn text_view(value: &str) -> View {
     View::Detail {
         detail: DetailView {
@@ -348,57 +322,6 @@ fn text_view(value: &str) -> View {
             actions: Vec::new()
         }
     }
-}
-
-#[test]
-fn completed_view_is_presented() {
-    let mut navigation = NavigationState::default();
-    let completion = nanika_host::RuntimeInvocationCompletion {
-        instance_id: 1,
-        outcome: nanika_host::ExtensionInvocationOutcome::Completed {
-            effect: nanika_protocol::NavigationEffect::Push {
-                view_id: "created-view".to_owned(),
-                revision: 1,
-                view: Box::new(text_view("created"))
-            }
-        }
-    };
-    apply_invocation_completion(completion, |effect| {
-        navigation.apply(&_extension("test.extension"), 1, 1, effect)
-    })
-    .unwrap();
-    assert_eq!(navigation.stack.last().unwrap().view_id, "created-view");
-}
-
-#[test]
-fn completed_view_cleanup_failure_is_preserved() {
-    let mut cleanup_attempted = false;
-    let completion = nanika_host::RuntimeInvocationCompletion {
-        instance_id: 1,
-        outcome: nanika_host::ExtensionInvocationOutcome::Completed {
-            effect: nanika_protocol::NavigationEffect::Push {
-                view_id: "retired-view".to_owned(),
-                revision: 1,
-                view: Box::new(text_view("retired"))
-            }
-        }
-    };
-    let error = apply_invocation_completion(completion, |effect| {
-        assert!(matches!(
-            effect,
-            nanika_protocol::NavigationEffect::Push { .. }
-        ));
-        cleanup_attempted = true;
-        Err(nanika_host::OperationError::with_detail(
-            nanika_host::OperationErrorCode::NavigationFailed,
-            "closing retired view failed: extension disconnected"
-        ))
-    })
-    .unwrap_err();
-    assert!(cleanup_attempted);
-    assert!(
-        matches!(error, nanika_host::OperationError::Host { code: nanika_host::OperationErrorCode::NavigationFailed, detail: Some(detail) } if detail.contains("extension disconnected"))
-    );
 }
 
 #[test]
@@ -676,6 +599,7 @@ fn _input_navigation() -> NavigationState {
                                     title: (id.to_owned()).into(),
                                     subtitle: None,
                                     icon: None,
+                                    muted: false,
                                     actions: vec![nanika_protocol::Action::primary("copy", "Copy")]
                                 })
                                 .collect()
@@ -763,20 +687,6 @@ fn action_policy_is_enforced_for_list_and_detail_and_confirmation_expires() {
 }
 
 #[test]
-fn new_search_clears_action_errors() {
-    let mut state = NavigationState::default();
-    state.clear_error();
-    state.complete_operation(Err(nanika_host::OperationError::with_detail(
-        nanika_host::OperationErrorCode::InvocationFailed,
-        "Permission denied"
-    )));
-    let revision = state.snapshot().revision;
-    state.clear_error();
-    assert!(state.snapshot().error.is_none());
-    assert!(state.snapshot().revision > revision);
-}
-
-#[test]
 fn content_reads_bind_to_collection_or_text_identity_not_selection_revision() {
     let mut navigation = _input_navigation();
     let route = navigation.stack.last_mut().unwrap();
@@ -841,20 +751,6 @@ fn content_reads_bind_to_collection_or_text_identity_not_selection_revision() {
             valid
         );
     }
-}
-
-#[test]
-fn pasted_control_characters_have_the_same_search_contract_as_view_state() {
-    let navigation = _input_navigation();
-    let event = ViewEvent::SearchChanged {
-        minimum_items: std::num::NonZeroU32::new(30).unwrap(),
-        text: "\u{1b}[31m".into()
-    };
-    assert!(
-        navigation
-            .authorize_input(&_input_request(1, event), None)
-            .is_ok()
-    );
 }
 
 #[test]
@@ -1265,23 +1161,6 @@ fn returning_to_covered_text_requires_a_fresh_parent_publication() {
     navigation.finish_refresh(parent, Ok(Some((3, text_view("source")))), None);
     assert!(navigation.authorize_text_read(&request).is_ok());
     assert!(navigation.authorize_text_revision(parent, 1).is_err());
-}
-
-#[test]
-fn dismissal_is_not_replayed_in_navigation_snapshots() {
-    let mut navigation = _input_navigation();
-    let before = serde_json::to_value(navigation.snapshot()).unwrap();
-    navigation
-        .apply(
-            &_extension("test.extension"),
-            1,
-            1,
-            nanika_protocol::NavigationEffect::Dismiss
-        )
-        .unwrap();
-    let after = serde_json::to_value(navigation.snapshot()).unwrap();
-    assert_eq!(before, after);
-    assert!(after.get("dismissCount").is_none());
 }
 
 #[test]

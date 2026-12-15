@@ -12,6 +12,7 @@ import type { InvokeCandidateRequest } from "./InvokeCandidateRequest";
 import type { LauncherPreferences } from "./LauncherPreferences";
 import type { LifecycleFailure } from "./LifecycleFailure";
 import type { LocalizationResourceRequest } from "./LocalizationResourceRequest";
+import type { OpenLocalFileRequest } from "./OpenLocalFileRequest";
 import type { PickComposerFilesRequest } from "./PickComposerFilesRequest";
 import type { PreparedResources } from "./PreparedResources";
 import type { PublishQueryRequest } from "./PublishQueryRequest";
@@ -54,6 +55,7 @@ export interface CommandContract
         result: ViewEventReceipt | null;
     };
     invoke_settings_action: { args: { request: SettingsActionRequest; }; result: void; };
+    open_local_file: { args: { request: OpenLocalFileRequest; }; result: void; };
     open_session: {
         args: { updates: CommandChannel<RootSearchSnapshot>; composerDrops: CommandChannel<ComposerDropEvent>; };
         result: ApplicationSnapshot;

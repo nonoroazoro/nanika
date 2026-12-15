@@ -269,9 +269,9 @@ fn apply_navigation_returns_extension_unavailable_when_instance_is_stale() {
             .unwrap()
             .as_nanos()
     ));
-    let paths = nanika_storage::NanikaPaths::from_roots(&root, root.join("cache"));
+    let paths = nanika_storage::NanikaPaths::from_home(&root);
     let runtime =
-        nanika_host::RuntimeService::start(&paths, &[], &paths.app_data_root().join("resources"))
+        nanika_host::RuntimeService::start(&paths, &[], &paths.data_root().join("resources"))
             .unwrap();
     let (_lifecycle, coordinator, session_id) = _setup_session(Duration::from_secs(1));
     let err = coordinator

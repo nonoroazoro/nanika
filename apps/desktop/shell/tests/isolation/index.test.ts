@@ -34,8 +34,31 @@ test("Isolation, build manifest, Rust invoke_handler and generated CommandContra
 
     for (const cmd of commands)
     {
-        const message = { cmd, payload: {} };
+        const payload = cmd === "open_local_file"
+            ? { request: { sessionId: 1, target: "/tmp/test.md" } }
+            : {};
+        const message = { cmd, payload };
         expect(hook(message)).toBe(message);
+    }
+    for (
+        const payload of [
+            null,
+            {},
+            { target: "/tmp/test.md" },
+            { request: null },
+            { request: [] },
+            { request: { sessionId: 0, target: "/tmp/test.md" } },
+            { request: { sessionId: -1, target: "/tmp/test.md" } },
+            { request: { sessionId: 1.5, target: "/tmp/test.md" } },
+            { request: { sessionId: "1", target: "/tmp/test.md" } },
+            { request: { sessionId: 1, target: "" } },
+            { request: { sessionId: 1, target: "/tmp/a\nb" } },
+            { request: { sessionId: 1, target: "a".repeat(4097) } },
+            { request: { sessionId: 1, target: "/tmp/a.md", extra: 1 } }
+        ]
+    )
+    {
+        expect(() => hook({ cmd: "open_local_file", payload })).toThrow();
     }
     expect(() => hook({ cmd: "verification_report", payload: {} })).toThrow("Blocked IPC command");
     expect(() => hook({ cmd: "unknown", payload: {} })).toThrow("Blocked IPC command");
@@ -56,7 +79,7 @@ test("both product windows can read localization through their session-authorize
     }
 });
 
-test("only the launcher can request its retained startup diagnostic", () =>
+test("only the launcher can request its retained startup diagnostic and open local files", () =>
 {
     const shell = new URL("../../", import.meta.url);
     for (const surface of ["launcher", "settings"])
@@ -65,6 +88,7 @@ test("only the launcher can request its retained startup diagnostic", () =>
             permissions: string[];
         };
         expect(capability.permissions.includes("allow-read-startup-diagnostic")).toBe(surface === "launcher");
+        expect(capability.permissions.includes("allow-open-local-file")).toBe(surface === "launcher");
     }
 });
 

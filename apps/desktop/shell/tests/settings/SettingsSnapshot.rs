@@ -9,14 +9,28 @@ fn settings_request_has_no_fixed_value_byte_quota() {
     };
     assert!(serde_json::to_vec(&request.value).unwrap().len() > 8 * 1024 * 1024);
     validate_settings_request(&request).unwrap();
-    let invalid = SaveSettingsRequest {
-        key: String::new(),
-        ..request
-    };
-    assert_eq!(
-        validate_settings_request(&invalid).unwrap_err(),
-        nanika_host::OperationError::new(nanika_host::OperationErrorCode::InvalidConfiguration)
-    );
+    for invalid in [
+        SaveSettingsRequest {
+            extension_id: "test.extension".into(),
+            key: String::new(),
+            value: serde_json::Value::Null
+        },
+        SaveSettingsRequest {
+            extension_id: "test.extension".into(),
+            key: "k".repeat(129),
+            value: serde_json::Value::Null
+        },
+        SaveSettingsRequest {
+            extension_id: "../bad".into(),
+            key: "entries".into(),
+            value: serde_json::Value::Null
+        }
+    ] {
+        assert_eq!(
+            validate_settings_request(&invalid).unwrap_err(),
+            nanika_host::OperationError::new(nanika_host::OperationErrorCode::InvalidConfiguration)
+        );
+    }
 }
 
 #[test]

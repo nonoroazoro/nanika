@@ -6,6 +6,7 @@ import type { ConversationSelect } from "./ConversationSelect";
 import type { ConversationTextInput } from "./ConversationTextInput";
 import type { LocalizedText } from "./LocalizedText";
 import type { TranscriptSource } from "./TranscriptSource";
+import type { ViewItemIcon } from "./ViewItemIcon";
 import type { ViewMetadata } from "./ViewMetadata";
 import type { ViewSetup } from "./ViewSetup";
 
@@ -16,6 +17,7 @@ import type { ViewSetup } from "./ViewSetup";
 export type ConversationView = {
     binding: string;
     title: LocalizedText;
+    icon?: ViewItemIcon;
     setup?: ViewSetup;
     /**
      * Short, ordered context kept visible while full metadata is disclosed on demand.

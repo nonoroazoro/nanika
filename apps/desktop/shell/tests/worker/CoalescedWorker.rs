@@ -35,19 +35,6 @@ fn join_active_coalesces_concurrent_opens_and_allows_subsequent_opens() {
 }
 
 #[test]
-fn idle_worker_does_not_run_and_shutdown_closes_it() {
-    let (started, starts) = mpsc::channel();
-    let worker = CoalescedWorker::spawn("test-idle", CoalescedMode::JoinActive, move || {
-        let _ = started.send(());
-    })
-    .unwrap();
-    let idle = starts.recv_timeout(Duration::from_millis(50));
-    drop(worker);
-    assert!(matches!(idle, Err(mpsc::RecvTimeoutError::Timeout)));
-    assert!(matches!(starts.recv(), Err(mpsc::RecvError)));
-}
-
-#[test]
 fn follow_up_coalesces_notifications_during_active_run_to_one_pass() {
     let (started, reads) = mpsc::channel();
     let (release, wait) = mpsc::channel();

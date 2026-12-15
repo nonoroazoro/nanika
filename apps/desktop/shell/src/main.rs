@@ -31,7 +31,7 @@ fn _activate(args: &[std::ffi::OsString]) -> Result<(), String> {
         .ok_or_else(|| "Nanika could not resolve its data directories".to_owned())?;
     nanika_platform::signal_activate(
         nanika_foundation::PROJECT_IDENTITY.bundle_id,
-        paths.app_data_root(),
+        paths.runtime_root(),
         Some(pid)
     )
     .map_err(|error| error.to_string())

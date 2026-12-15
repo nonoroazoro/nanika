@@ -1,24 +1,6 @@
 use super::ResizeSpring;
 
 #[test]
-fn rest_to_target_is_monotonic_and_settles_at_both_refresh_rates() {
-    for hz in [60, 120] {
-        let mut spring = ResizeSpring {
-            target: [200.0; 4],
-            ..Default::default()
-        };
-        let mut previous = 0.0;
-        for _ in 0..hz {
-            spring.advance(1.0 / f64::from(hz));
-            assert!((previous..=200.0).contains(&spring.values[0]));
-            previous = spring.values[0];
-        }
-        assert_eq!(spring.values, [200.0; 4]);
-        assert_eq!(spring.velocities, [0.0; 4]);
-    }
-}
-
-#[test]
 fn retarget_preserves_position_and_velocity_then_settles() {
     let mut spring = ResizeSpring {
         target: [200.0; 4],

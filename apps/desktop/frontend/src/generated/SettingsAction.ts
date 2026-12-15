@@ -12,4 +12,12 @@ export type SettingsAction = {
      * Concise button text when the adjacent Settings title already names the operation.
      */
     buttonLabel: LocalizedText | null;
+    /**
+     * Property key this action attaches to inline instead of rendering in a standalone actions card.
+     */
+    property: string | null;
+    /**
+     * Short localized label rendered inline on successful invocation.
+     */
+    successLabel: LocalizedText | null;
 };

@@ -17,7 +17,8 @@ pub(crate) enum OperationKind {
     StartupRead,
     StartupWrite,
     ShortcutRecording,
-    FilePick
+    FilePick,
+    LocalFileOpen
 }
 
 impl OperationKind {

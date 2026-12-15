@@ -17,8 +17,8 @@ window.__TAURI_ISOLATION_HOOK__ = (message) => {
   if (message?.cmd === 'plugin:__TAURI_CHANNEL__|fetch' && message.payload === null) {
     return message
   }
-  // The Rust capability restricts this to the launcher and web/email URLs.
-  // Do not admit filesystem opening or selection of an arbitrary executable.
+  // The Rust capability restricts plugin:opener|open_url to the launcher and web/email URLs.
+  // Local filesystem links route exclusively through open_local_file, which enforces safe Open vs Reveal policy in Rust.
   if (message?.cmd === 'plugin:opener|open_url') {
     const payload = message.payload
     if (!payload || typeof payload.url !== 'string' || payload.with != null
@@ -32,6 +32,37 @@ window.__TAURI_ISOLATION_HOOK__ = (message) => {
   }
   if (!message.payload || typeof message.payload !== 'object') {
     throw new Error('Blocked malformed IPC payload')
+  }
+  if (message.cmd === 'open_local_file') {
+    const keys = Object.keys(message.payload)
+    const request = message.payload.request
+    if (
+      keys.length !== 1
+      || keys[0] !== 'request'
+      || !request
+      || typeof request !== 'object'
+      || Array.isArray(request)
+    ) {
+      throw new Error('Blocked malformed local file payload')
+    }
+    const reqKeys = Object.keys(request)
+    const sessionId = request.sessionId
+    const target = request.target
+    if (
+      reqKeys.length !== 2
+      || !reqKeys.includes('sessionId')
+      || !reqKeys.includes('target')
+      || typeof sessionId !== 'number'
+      || !Number.isSafeInteger(sessionId)
+      || sessionId <= 0
+      || typeof target !== 'string'
+      || target.length === 0
+      || target.length > 4096
+      // eslint-disable-next-line no-control-regex
+      || /[\x00-\x1f\x7f]/.test(target)
+    ) {
+      throw new Error('Blocked malformed local file payload')
+    }
   }
   return message
 }

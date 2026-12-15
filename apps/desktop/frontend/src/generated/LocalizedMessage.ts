@@ -13,7 +13,6 @@ export type LocalizedMessage =
     | { message: "conversation-copy-diagnostic"; args?: Record<string, never>; }
     | { message: "conversation-diagnostic-copied"; args?: Record<string, never>; }
     | { message: "conversation-edit-title"; args?: Record<string, never>; }
-    | { message: "conversation-empty-description"; args?: Record<string, never>; }
     | { message: "conversation-empty-title"; args?: Record<string, never>; }
     | { message: "conversation-filter-questions"; args?: Record<string, never>; }
     | { message: "conversation-image-unavailable"; args?: Record<string, never>; }
@@ -162,6 +161,8 @@ export type LocalizedMessage =
     | { message: "search-input-too-long"; args: { "maximum": string | number; }; }
     | { message: "settings-about"; args?: Record<string, never>; }
     | { message: "settings-about-description"; args?: Record<string, never>; }
+    | { message: "settings-advanced"; args?: Record<string, never>; }
+    | { message: "settings-advanced-customized"; args: { "count": string | number; }; }
     | { message: "settings-app-information"; args?: Record<string, never>; }
     | { message: "settings-appearance"; args?: Record<string, never>; }
     | { message: "settings-array-add"; args?: Record<string, never>; }
@@ -173,11 +174,13 @@ export type LocalizedMessage =
     | { message: "settings-content"; args?: Record<string, never>; }
     | { message: "settings-enable-extension"; args: { "name": string | number; }; }
     | { message: "settings-enable-extension-title"; args?: Record<string, never>; }
+    | { message: "settings-error-label"; args: { "title": string | number; }; }
     | { message: "settings-extensions"; args?: Record<string, never>; }
     | { message: "settings-folder-add"; args?: Record<string, never>; }
     | { message: "settings-folder-remove"; args?: Record<string, never>; }
     | { message: "settings-general"; args?: Record<string, never>; }
     | { message: "settings-hide-on-blur"; args?: Record<string, never>; }
+    | { message: "settings-hint-label"; args: { "title": string | number; }; }
     | { message: "settings-language"; args?: Record<string, never>; }
     | { message: "settings-language-system"; args?: Record<string, never>; }
     | { message: "settings-launch-at-login"; args?: Record<string, never>; }

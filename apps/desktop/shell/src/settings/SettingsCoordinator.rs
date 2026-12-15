@@ -152,6 +152,7 @@ impl SettingsCoordinator {
             lifecycle_revision: applications.lifecycle_revision,
             maximized,
             version: env!("CARGO_PKG_VERSION"),
+            resource_origin: crate::resource_protocol::origin().to_owned(),
             session_id: applications.session_id,
             platform: nanika_platform::target_platform(),
             localization: host.localization,

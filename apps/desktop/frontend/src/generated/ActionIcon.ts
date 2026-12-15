@@ -16,4 +16,5 @@ export type ActionIcon =
     | "plus"
     | "history"
     | "pencil"
+    | "play"
     | "trash";

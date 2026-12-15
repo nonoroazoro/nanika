@@ -11,6 +11,7 @@ pub(crate) struct SettingsSnapshot {
     pub(crate) lifecycle_revision: u64,
     pub(crate) maximized: bool,
     pub(crate) version: &'static str,
+    pub(crate) resource_origin: String,
     pub(crate) general: nanika_config::LauncherPreferences,
     pub(crate) general_sections: Vec<super::GeneralSettingsSection>,
     pub(crate) extensions: Vec<ExtensionSettings>

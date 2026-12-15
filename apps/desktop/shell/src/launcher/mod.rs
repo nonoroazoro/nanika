@@ -21,6 +21,9 @@ mod extension_view_snapshot;
 mod invoke_candidate_request;
 #[path = "LauncherCoordinator.rs"]
 mod launcher_coordinator;
+#[path = "LocalFileAction.rs"]
+mod local_file_action;
+pub(crate) mod local_file_link;
 #[path = "MenuTarget.rs"]
 mod menu_target;
 #[path = "NavigationPlan.rs"]
@@ -31,6 +34,8 @@ mod navigation_route;
 mod navigation_snapshot;
 #[path = "NavigationState.rs"]
 mod navigation_state;
+#[path = "OpenLocalFileRequest.rs"]
+mod open_local_file_request;
 #[path = "PickComposerFilesRequest.rs"]
 mod pick_composer_files_request;
 #[path = "PublishQueryRequest.rs"]
@@ -75,6 +80,7 @@ use desktop_runtime::DesktopRuntime;
 pub(crate) use extension_view_snapshot::ExtensionViewSnapshot;
 pub(crate) use invoke_candidate_request::InvokeCandidateRequest;
 pub(crate) use launcher_coordinator::LauncherCoordinator;
+pub(crate) use local_file_action::LocalFileAction;
 pub(crate) use menu_target::MenuTarget;
 use navigation_plan::NavigationPlan;
 use navigation_route::NavigationRoute;
@@ -82,6 +88,7 @@ pub(crate) use navigation_snapshot::NavigationSnapshot;
 use navigation_state::NavigationState;
 #[cfg(test)]
 use navigation_state::{MAX_NAVIGATION_DEPTH, authorize_view_event};
+pub(crate) use open_local_file_request::OpenLocalFileRequest;
 pub(crate) use pick_composer_files_request::PickComposerFilesRequest;
 pub(crate) use publish_query_request::PublishQueryRequest;
 pub(crate) use read_results_request::ReadResultsRequest;

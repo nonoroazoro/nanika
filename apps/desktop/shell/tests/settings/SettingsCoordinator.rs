@@ -66,7 +66,7 @@ fn read_settings_and_directory_property_and_consolidated_save_work_end_to_end() 
             .unwrap()
             .as_nanos()
     ));
-    let paths = nanika_storage::NanikaPaths::from_roots(&root, root.join("cache"));
+    let paths = nanika_storage::NanikaPaths::from_home(&root);
     let target = nanika_platform::target_triple();
     let binary = std::env::current_exe().unwrap();
     let manifest = serde_json::json!({
@@ -110,7 +110,7 @@ fn read_settings_and_directory_property_and_consolidated_save_work_end_to_end() 
     let runtime = nanika_host::RuntimeService::start(
         &paths,
         &[&manifest],
-        &paths.app_data_root().join("resources")
+        &paths.data_root().join("resources")
     )
     .unwrap();
     let lifecycle = Arc::new(ShellLifecycle::default());

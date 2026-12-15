@@ -112,6 +112,7 @@ impl SettingsSearchCatalog {
             target,
             title: title.clone(),
             page_title: breadcrumb.first().copied().unwrap_or(title).clone(),
+            group_title: None,
             search_values: search_values.into_iter().map(TextValue::new).collect()
         });
     }
@@ -123,6 +124,7 @@ impl SettingsSearchCatalog {
             target: SettingsSearchTarget::Page,
             title: info.name.clone(),
             page_title: info.name.clone(),
+            group_title: None,
             title_resource_scope: info.resource_scope.clone(),
             page_resource_scope: info.resource_scope.clone(),
             search_values: info
@@ -135,6 +137,7 @@ impl SettingsSearchCatalog {
             info,
             SettingsSearchTarget::Enabled,
             &"Enable extension".into(),
+            None,
             &[],
             "enabled disabled"
         );
@@ -151,7 +154,7 @@ impl SettingsSearchCatalog {
                 .cmp(&right.order)
                 .then_with(|| left_key.cmp(right_key))
         });
-        // Match the renderer's first-appearance group order, then its field order.
+        // Match the renderer's first-appearance group order, then non-advanced before advanced.
         let mut property_groups: Vec<(Option<&str>, Vec<_>)> = Vec::new();
         for (key, property) in properties {
             let title = property.group.as_ref().map(|group| group.id.as_str());
@@ -164,13 +167,23 @@ impl SettingsSearchCatalog {
                 property_groups.push((title, vec![(key, property)]));
             }
         }
-        for (_, properties) in property_groups {
+        for (_, mut properties) in property_groups {
+            properties.sort_by_key(|(_, property)| property.advanced);
             for (key, property) in properties {
+                let mut breadcrumb = Vec::new();
+                if let Some(nanika_protocol::PresentationGroup {
+                    title: nanika_protocol::LocalizedText::Literal(title),
+                    ..
+                }) = &property.group
+                {
+                    breadcrumb.push(title.as_str());
+                }
                 self._extension_entry(
                     info,
                     SettingsSearchTarget::Field { key: key.clone() },
                     &property.title,
-                    &[],
+                    property.group.as_ref().map(|group| &group.title),
+                    &breadcrumb,
                     ""
                 );
             }
@@ -179,6 +192,9 @@ impl SettingsSearchCatalog {
         // default "Actions" group, then preserves declaration order within each group.
         let mut groups: Vec<(&str, Vec<_>)> = Vec::new();
         for item in &configuration.contribution.actions {
+            if item.property.is_some() {
+                continue;
+            }
             let title = item
                 .action
                 .group
@@ -207,6 +223,7 @@ impl SettingsSearchCatalog {
                         key: item.action.id.clone()
                     },
                     &item.action.title,
+                    item.action.group.as_ref().map(|group| &group.title),
                     &breadcrumb,
                     ""
                 );
@@ -219,6 +236,7 @@ impl SettingsSearchCatalog {
         info: &nanika_host::RuntimeExtensionInfo,
         target: SettingsSearchTarget,
         title: &nanika_protocol::LocalizedText,
+        group_title: Option<&nanika_protocol::LocalizedText>,
         breadcrumb: &[&str],
         keywords: &str
     ) {
@@ -278,6 +296,7 @@ impl SettingsSearchCatalog {
             target,
             title,
             page_title: info.name.clone(),
+            group_title: group_title.cloned(),
             title_resource_scope: if enabled {
                 None
             } else {

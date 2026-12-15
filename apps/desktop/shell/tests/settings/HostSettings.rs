@@ -179,7 +179,7 @@ fn commit_save_preserves_concurrent_language_refresh_and_keeps_revisions_monoton
             .unwrap()
             .as_nanos()
     ));
-    let paths = nanika_storage::NanikaPaths::from_roots(&dir, dir.join("cache"));
+    let paths = nanika_storage::NanikaPaths::from_home(&dir);
     let settings = super::HostSettings::open(&paths, std::sync::Arc::new(|_, _| {})).unwrap();
 
     // Simulate System -> SimplifiedChinese pushed by background refresh_language.
@@ -232,7 +232,7 @@ fn confirmation_read_failure_preserves_committed_preferences_and_localization() 
             .unwrap()
             .as_nanos()
     ));
-    let paths = nanika_storage::NanikaPaths::from_roots(&dir, dir.join("cache"));
+    let paths = nanika_storage::NanikaPaths::from_home(&dir);
     let settings = super::HostSettings::open(&paths, std::sync::Arc::new(|_, _| {})).unwrap();
 
     let mut updated = settings.current();

@@ -5,9 +5,9 @@ use crate::DesktopState;
 use crate::OperationKind;
 use crate::launcher::{
     ApplicationSnapshot, ComposerDropEvent, ConfigurationMenuOperation, ConfigurationMenuRequest,
-    ContextMenuRequest, InvokeCandidateRequest, PickComposerFilesRequest, PublishQueryRequest,
-    ReadResultsRequest, ReadTextRequest, RootSearchSnapshot, ViewEventReceipt, ViewEventRequest,
-    composer_files
+    ContextMenuRequest, InvokeCandidateRequest, OpenLocalFileRequest, PickComposerFilesRequest,
+    PublishQueryRequest, ReadResultsRequest, ReadTextRequest, RootSearchSnapshot, ViewEventReceipt,
+    ViewEventRequest, composer_files
 };
 use crate::localization::{LocalizationResourceRequest, host_resources};
 use crate::settings::{
@@ -106,6 +106,50 @@ pub(crate) async fn invoke_context_menu(
             .state::<DesktopState>()
             .launcher()
             .invoke_menu_action(&request, action_id, confirmed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn open_local_file(
+    window: tauri::WebviewWindow,
+    request: OpenLocalFileRequest
+) -> Result<(), OperationError> {
+    authorize_launcher(&window)?;
+    window
+        .state::<DesktopState>()
+        .launcher()
+        .verify_session(request.session_id)?;
+    let _in_flight = _LocalFileOpenSlot::acquire()?;
+    _run_op(Code::ActionUnavailable, move || {
+        use tauri_plugin_opener::OpenerExt;
+
+        let _in_flight = _in_flight;
+        let app = window.app_handle();
+        let desktop = app.state::<DesktopState>();
+        let _operation = desktop.begin_operation(OperationKind::LocalFileOpen)?;
+        desktop.launcher().verify_session(request.session_id)?;
+        if !_confirm_window_visible(&window) {
+            return Err(OperationError::new(Code::SessionUnavailable));
+        }
+        let action =
+            match crate::launcher::local_file_link::resolve_local_file_action(&request.target) {
+                Ok(action) => action,
+                Err(detail) => {
+                    tracing::debug!(error = %detail, "local file link rejected");
+                    return Err(OperationError::new(Code::ActionUnavailable));
+                }
+            };
+        match action {
+            crate::launcher::LocalFileAction::Open(path) => {
+                tauri_plugin_opener::open_path(&path, None::<&str>)
+            }
+            crate::launcher::LocalFileAction::Reveal(path) => app.opener().reveal_item_in_dir(&path)
+        }
+        .map_err(|error| {
+            tracing::debug!(error = %error, "local file opener failed");
+            OperationError::new(Code::ActionUnavailable)
+        })
     })
     .await
 }
@@ -610,6 +654,39 @@ pub(crate) async fn pick_composer_files(
 }
 
 static NEXT_SETTINGS_SESSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static ACTIVE_LOCAL_FILE_OPENS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+const MAX_CONCURRENT_LOCAL_FILE_OPENS: usize = 2;
+
+struct _LocalFileOpenSlot;
+
+impl _LocalFileOpenSlot {
+    fn acquire() -> Result<Self, OperationError> {
+        use std::sync::atomic::Ordering;
+
+        let mut current = ACTIVE_LOCAL_FILE_OPENS.load(Ordering::Acquire);
+        loop {
+            if current >= MAX_CONCURRENT_LOCAL_FILE_OPENS {
+                return Err(OperationError::new(Code::OperationPending));
+            }
+            match ACTIVE_LOCAL_FILE_OPENS.compare_exchange_weak(
+                current,
+                current + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire
+            ) {
+                Ok(_) => return Ok(Self),
+                Err(observed) => current = observed
+            }
+        }
+    }
+}
+
+impl Drop for _LocalFileOpenSlot {
+    fn drop(&mut self) {
+        ACTIVE_LOCAL_FILE_OPENS.fetch_sub(1, std::sync::atomic::Ordering::Release);
+    }
+}
 
 async fn _run_op<T: Send + 'static>(
     failure_code: Code,

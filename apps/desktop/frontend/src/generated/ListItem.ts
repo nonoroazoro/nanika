@@ -8,5 +8,6 @@ export type ListItem = {
     title: LocalizedText;
     subtitle: LocalizedText | null;
     icon: ViewItemIcon | null;
+    muted?: boolean;
     actions: Array<Action>;
 };

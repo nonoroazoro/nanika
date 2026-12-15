@@ -36,7 +36,8 @@ impl HostSettings {
         paths: &nanika_storage::NanikaPaths,
         on_shortcut: ShortcutCallback
     ) -> Result<Self, String> {
-        let store = ConfigStore::open(paths.app_data_root()).map_err(|error| error.to_string())?;
+        let store = ConfigStore::open(paths.config_root(), paths.config_backups_dir())
+            .map_err(|error| error.to_string())?;
         let mut preferences = LauncherPreferences::load(&store, DEFAULT_HOTKEY)?;
         if let Err(error) = parse(&preferences.launcher_shortcut) {
             tracing::warn!(%error, "invalid launcher shortcut; using default");

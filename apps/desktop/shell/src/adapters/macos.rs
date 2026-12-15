@@ -1,7 +1,13 @@
 pub(crate) const CUSTOM_SETTINGS_CONTROLS: bool = false;
 
-pub(crate) fn configure_windows(config: &mut tauri::utils::config::Config) {
+pub(crate) fn configure_windows(
+    config: &mut tauri::utils::config::Config,
+    _cache_root: &std::path::Path
+) {
     for window in &mut config.app.windows {
+        // Non-persistent WKWebsiteDataStore prevents macOS from writing WebKit,
+        // Cookies, and HTTPStorages caches under ~/Library.
+        window.incognito = true;
         if window.label == "settings" {
             window.transparent = true;
             window.width = 900.0;

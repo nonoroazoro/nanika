@@ -84,6 +84,8 @@ fn export() {
     crate::launcher::ContextMenuRequest::export_all(&config).expect("export ContextMenuRequest");
     crate::launcher::ViewEventRequest::export_all(&config).expect("export ViewEventRequest");
     crate::launcher::ViewEventReceipt::export_all(&config).expect("export ViewEventReceipt");
+    crate::launcher::OpenLocalFileRequest::export_all(&config)
+        .expect("export OpenLocalFileRequest");
     crate::launcher::PickComposerFilesRequest::export_all(&config)
         .expect("export PickComposerFilesRequest");
     crate::launcher::ComposerDropEvent::export_all(&config).expect("export ComposerDropEvent");
@@ -219,6 +221,7 @@ impl_dto_contract!(
     crate::launcher::InvokeCandidateRequest,
     nanika_host::LifecycleFailure,
     crate::localization::LocalizationResourceRequest,
+    crate::launcher::OpenLocalFileRequest,
     crate::launcher::PickComposerFilesRequest,
     crate::launcher::PublishQueryRequest,
     crate::launcher::ReadResultsRequest,
@@ -356,6 +359,9 @@ define_command_contracts!(
     ) -> Result<Option<crate::launcher::ViewEventReceipt>, nanika_host::OperationError>,
     async invoke_settings_action(
         request: crate::settings::SettingsActionRequest => crate::settings::SettingsActionRequest
+    ) -> Result<(), nanika_host::OperationError>,
+    async open_local_file(
+        request: crate::launcher::OpenLocalFileRequest => crate::launcher::OpenLocalFileRequest
     ) -> Result<(), nanika_host::OperationError>,
     async open_session(
         @state state: tauri::State<'_, crate::DesktopState>,
@@ -623,6 +629,7 @@ import type { InvokeCandidateRequest } from \"./InvokeCandidateRequest\";\n\
 import type { LauncherPreferences } from \"./LauncherPreferences\";\n\
 import type { LifecycleFailure } from \"./LifecycleFailure\";\n\
 import type { LocalizationResourceRequest } from \"./LocalizationResourceRequest\";\n\
+import type { OpenLocalFileRequest } from \"./OpenLocalFileRequest\";\n\
 import type { PickComposerFilesRequest } from \"./PickComposerFilesRequest\";\n\
 import type { PreparedResources } from \"./PreparedResources\";\n\
 import type { PublishQueryRequest } from \"./PublishQueryRequest\";\n\

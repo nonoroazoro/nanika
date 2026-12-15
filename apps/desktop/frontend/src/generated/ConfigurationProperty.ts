@@ -22,6 +22,8 @@ export type ConfigurationProperty = {
      */
     platforms: Array<TargetPlatform>;
     order: number;
+    advanced: boolean;
+    placeholder?: LocalizedText;
     type: ConfigurationValueType;
     format: ConfigurationStringFormat | null;
     minimum: number | null;

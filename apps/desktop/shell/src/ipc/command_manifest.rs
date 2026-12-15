@@ -10,6 +10,7 @@ macro_rules! for_each_shell_command {
             invoke_configuration_menu,
             invoke_context_menu,
             invoke_settings_action,
+            open_local_file,
             open_session,
             open_settings,
             pick_composer_files,

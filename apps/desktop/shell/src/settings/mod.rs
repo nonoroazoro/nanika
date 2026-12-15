@@ -54,7 +54,7 @@ pub(crate) use settings_navigation::SettingsNavigation;
 pub(crate) use settings_operation_error::SettingsOperationError;
 use settings_search_catalog::SettingsSearchCatalog;
 pub(crate) use settings_search_entry::SettingsSearchEntry;
-use settings_search_target::SettingsSearchTarget;
+pub(crate) use settings_search_target::SettingsSearchTarget;
 use settings_snapshot::ExtensionSettings;
 pub(crate) use settings_snapshot::{
     SaveSettingsRequest, SettingsApplicationUpdate, SettingsEvent, SettingsSaveResult,

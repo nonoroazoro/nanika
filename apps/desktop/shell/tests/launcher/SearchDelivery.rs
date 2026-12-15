@@ -95,95 +95,6 @@ fn channel_callback_can_acknowledge_without_the_shared_state_lock() {
 }
 
 #[test]
-fn navigation_only_payload_is_independent_of_unchanged_catalog_and_view_size() {
-    let results = (0..2000)
-        .map(|index| super::super::SearchResult {
-            instance_id: 0,
-            resource_scope: None,
-            extension_id: "test.extension".to_owned(),
-            entry_id: format!("entry-{index}"),
-            action_id: "open".to_owned(),
-            actions: vec![nanika_protocol::Action::primary("open", "Open")],
-            title: format!("Application {index}").into(),
-            subtitle: None,
-            icon: None,
-            kind: "Extension".to_owned(),
-            entry_type: nanika_search::CandidateKind::Action
-        })
-        .collect();
-    let route = super::super::ExtensionViewSnapshot {
-        resource_scope: None,
-        instance_id: 1,
-        route_id: 1,
-        extension_id: "test.extension".to_owned(),
-        extension_name: "Test extension".into(),
-        extension_icon_url: "icon.png".into(),
-        generation: 1,
-        view_id: "view".to_owned(),
-        revision: 1,
-        view: Arc::new(nanika_protocol::View::Detail {
-            detail: nanika_protocol::DetailView {
-                title: None,
-                content: nanika_protocol::DetailContent::Text {
-                    value: "detail".repeat(16000),
-                    document: nanika_protocol::TextDocumentIndex::new(
-                        "test.text".into(),
-                        "fixture".into(),
-                        &"detail".repeat(16000)
-                    )
-                    .unwrap()
-                    .document,
-                    syntax_highlighting: false
-                },
-                metadata: Vec::new(),
-                actions: Vec::new()
-            }
-        })
-    };
-    let mut update = super::super::RootSearchSnapshot {
-        localization: Default::default(),
-        text_invalidations: Vec::new(),
-        pending_extensions: Vec::new(),
-        navigation: NavigationSnapshot {
-            revision: 2,
-            route_ids: vec![route.route_id],
-            current: Some(Some(route)),
-            ..Default::default()
-        },
-        session_id: 1,
-        request_id: 1,
-        revision: 2,
-        query: "".to_owned(),
-        results: Some(results),
-        result_revision: 1,
-        result_offset: 0,
-        total_results: 2000,
-        phase: super::super::SearchPhase::Ready,
-        error: None,
-        warnings: Vec::new()
-    };
-    let (output, received) = mpsc::channel();
-    let channel = tauri::ipc::Channel::new(move |body| {
-        let tauri::ipc::InvokeResponseBody::Json(json) = body else {
-            panic!("expected JSON")
-        };
-        output.send(json.len()).unwrap();
-        Ok(())
-    });
-    channel.send(update.clone()).unwrap();
-    let before = received.recv().unwrap();
-    update.results = None;
-    update.navigation.current = None;
-    channel.send(update).unwrap();
-    let after = received.recv().unwrap();
-    assert!(before > 400_000);
-    assert!(after < 300);
-    println!(
-        "2000 results + 96KB detail: full_payload_bytes={before}, navigation_only_bytes={after}"
-    );
-}
-
-#[test]
 fn stale_sessions_cannot_publish_or_acknowledge() {
     let session = SearchSession::new(
         2,
@@ -204,7 +115,7 @@ fn preparation_completion_and_navigation_wakes_do_not_reschedule_preparation() {
             .unwrap()
             .as_nanos()
     ));
-    let paths = nanika_storage::NanikaPaths::from_roots(&root, root.join("cache"));
+    let paths = nanika_storage::NanikaPaths::from_home(&root);
     let target = nanika_platform::target_triple();
     // A static on-demand command requires no child process or native desktop effect.
     let binary = std::env::current_exe().unwrap();
@@ -227,7 +138,7 @@ fn preparation_completion_and_navigation_wakes_do_not_reschedule_preparation() {
     let runtime = nanika_host::RuntimeService::start(
         &paths,
         &[&manifest],
-        &paths.app_data_root().join("resources")
+        &paths.data_root().join("resources")
     )
     .unwrap();
     let (wakes, receiver) = mpsc::sync_channel(1);

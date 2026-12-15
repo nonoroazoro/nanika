@@ -14,6 +14,7 @@ export type SettingsSnapshot = {
     lifecycleRevision: number;
     maximized: boolean;
     version: string;
+    resourceOrigin: string;
     general: LauncherPreferences;
     generalSections: Array<GeneralSettingsSection>;
     extensions: Array<ExtensionSettings>;

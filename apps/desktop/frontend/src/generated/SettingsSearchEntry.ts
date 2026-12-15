@@ -8,6 +8,7 @@ export type SettingsSearchEntry = {
     target: SettingsSearchTarget;
     title: LocalizedText;
     pageTitle: LocalizedText;
+    groupTitle?: LocalizedText;
     titleResourceScope?: ExtensionResourceScope;
     pageResourceScope?: ExtensionResourceScope;
 };

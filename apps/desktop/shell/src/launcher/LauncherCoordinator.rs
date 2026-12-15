@@ -399,6 +399,22 @@ impl LauncherCoordinator {
         self.wake();
     }
 
+    pub(crate) fn verify_session(&self, session_id: u64) -> Result<(), OperationError> {
+        let state = self
+            ._shared
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if state
+            .session
+            .as_ref()
+            .is_some_and(|session| session.id == session_id)
+        {
+            Ok(())
+        } else {
+            Err(OperationError::new(Code::SessionUnavailable))
+        }
+    }
+
     pub(crate) fn has_background_work(&self) -> bool {
         self._shared
             .lock()
@@ -736,7 +752,7 @@ impl LauncherCoordinator {
                 request.invocation
             )?;
             let instance_id = completion.instance_id;
-            apply_invocation_completion(completion, |effect| {
+            _apply_invocation_completion(completion, |effect| {
                 self._apply_navigation(
                     request.session_id,
                     &runtime,
@@ -1315,7 +1331,7 @@ impl Drop for LauncherCoordinator {
     }
 }
 
-pub(crate) fn apply_invocation_completion(
+fn _apply_invocation_completion(
     completion: nanika_host::RuntimeInvocationCompletion,
     apply: impl FnOnce(nanika_protocol::NavigationEffect) -> Result<(), OperationError>
 ) -> Result<(), OperationError> {

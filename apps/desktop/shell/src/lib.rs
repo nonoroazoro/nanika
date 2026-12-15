@@ -78,7 +78,7 @@ pub fn run_with(
     mut context: tauri::Context<tauri::Wry>
 ) -> Result<(), String> {
     let identity = context.config().identifier.as_str();
-    let instance = match nanika_platform::acquire_instance(identity, paths.app_data_root())
+    let instance = match nanika_platform::acquire_instance(identity, paths.runtime_root())
         .map_err(|error| error.to_string())?
     {
         nanika_platform::InstanceRole::Primary(instance) => instance,
@@ -92,14 +92,14 @@ pub fn run_with(
                         .to_owned(),
                 );
             }
-            nanika_platform::signal_activate(identity, paths.app_data_root(), None)
+            nanika_platform::signal_activate(identity, paths.runtime_root(), None)
                 .map_err(|error| error.to_string())?;
             return Ok(());
         }
     };
     let mut instance = instance;
     let events = instance.take_events().map_err(|error| error.to_string())?;
-    let diagnostics = nanika_host::Diagnostics::initialize(&paths.app_data_root().join("logs"))?;
+    let diagnostics = nanika_host::Diagnostics::initialize(paths.logs_root())?;
     let host_settings = HostSettings::open(
         &paths,
         Arc::new(|app, recording| {
@@ -121,7 +121,7 @@ pub fn run_with(
         paths.extension_data_dir().to_path_buf()
     )?);
 
-    adapters::configure_windows(context.config_mut());
+    adapters::configure_windows(context.config_mut(), paths.cache_root());
 
     builder
         .manage(SettingsWindow::default())
