@@ -30,21 +30,21 @@ progress-finding-sources = Finding application sources
 progress-scanning-sources = Scanning application sources
 progress-updating-index = Updating application index
 
-error-apply-configuration = Application settings could not be applied. Review the details and try again.
-error-invalid-configuration = Application settings are invalid. Review the settings and correct the reported value.
-error-refresh-catalog = The application catalog could not be refreshed. Review the details and try again.
+error-apply-configuration = Could not apply application settings.
+error-invalid-configuration = Invalid application settings. Fix the highlighted values.
+error-refresh-catalog = Could not refresh the application catalog.
 
-error-read-catalog = The application catalog could not be read. Review the details and try again.
-error-action-unavailable = This application action is no longer available. Search for the application again.
-error-invalid-host-response = The host returned an unexpected response to the application action. Check whether it completed before trying again.
-error-refresh-cancelled = The application scan was cancelled.
+error-read-catalog = Could not read the application catalog.
+error-action-unavailable = Application action unavailable. Search again.
+error-invalid-host-response = Unexpected response from host. Check whether the action completed.
+error-refresh-cancelled = Application scan cancelled.
 error-unsupported-protocol = Applications does not support the requested extension protocol.
-error-not-initialized = Applications must finish initializing before handling requests.
+error-not-initialized = Applications has not initialized yet.
 error-unsupported-message = Applications received an unsupported request.
 
 error-host-service = { $outcome ->
-    [cancelled] The application action was cancelled before it was accepted.
-    [rejected] The host did not accept the application action. Review the details before trying again.
-   *[failed] The application action reported a failure. Review the details before trying again.
-    [unconfirmed] Nanika could not confirm the application action outcome. Check the application or file manager before trying again.
+    [cancelled] Application action cancelled before acceptance.
+    [rejected] Host rejected the application action.
+   *[failed] Application action failed.
+    [unconfirmed] Application action outcome unconfirmed. Check the app or file manager before retrying.
     }

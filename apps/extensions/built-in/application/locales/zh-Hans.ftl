@@ -30,21 +30,21 @@ progress-finding-sources = 正在查找应用来源
 progress-scanning-sources = 正在扫描应用来源
 progress-updating-index = 正在更新应用索引
 
-error-apply-configuration = 无法完成应用设置的更新。请检查详情后重试。
-error-invalid-configuration = 应用设置无效。请检查设置并修正报告的值。
-error-refresh-catalog = 无法刷新应用目录，请查看详情后重试。
+error-apply-configuration = 无法更新应用设置。
+error-invalid-configuration = 应用设置无效，请修正标红项。
+error-refresh-catalog = 无法刷新应用目录。
 
-error-read-catalog = 无法读取应用目录，请查看详情后重试。
-error-action-unavailable = 此应用操作已不可用，请重新搜索该应用。
-error-invalid-host-response = 宿主返回了非预期的应用操作响应，请先确认操作是否已完成，再决定是否重试。
+error-read-catalog = 无法读取应用目录。
+error-action-unavailable = 此应用操作已不可用，请重新搜索。
+error-invalid-host-response = 宿主返回了非预期响应，请核对操作是否已完成。
 error-refresh-cancelled = 应用扫描已取消。
 error-unsupported-protocol = 应用扩展不支持请求的扩展协议。
-error-not-initialized = 应用扩展必须先完成初始化才能处理请求。
+error-not-initialized = 应用扩展尚未初始化。
 error-unsupported-message = 应用扩展收到了不支持的请求。
 
 error-host-service = { $outcome ->
-    [cancelled] 应用操作已在受理前取消。
-    [rejected] 宿主未受理此应用操作，请查看详情后重试。
-   *[failed] 应用操作报告了失败，请查看详情后再决定是否重试。
-    [unconfirmed] Nanika 无法确认应用操作的结果，请先检查应用或文件管理器，再决定是否重试。
+    [cancelled] 应用操作在受理前已取消。
+    [rejected] 宿主拒绝了此应用操作。
+   *[failed] 应用操作失败。
+    [unconfirmed] 应用操作结果未确认，请先检查应用或文件管理器。
     }

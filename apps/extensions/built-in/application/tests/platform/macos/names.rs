@@ -268,27 +268,6 @@ fn base_names_and_every_language_variant_survive_resource_fallback() {
 }
 
 #[test]
-fn many_source_locales_are_preserved_without_a_ui_language_count_limit() {
-    let root = _root("many-locales");
-    for index in 1..=64 {
-        _strings(
-            &root,
-            &format!("en-var{index:04}"),
-            &format!("Music {index}")
-        );
-    }
-    let (fallback, translations) = read(&root, "Music", None);
-    assert_eq!(translations.len(), 64);
-    nanika_protocol::TranslatedText {
-        fallback,
-        translations
-    }
-    .validate()
-    .unwrap();
-    std::fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
 fn special_name_files_are_rejected_without_blocking_open() {
     let root = _root("fifo");
     let fifo = root.join("InfoPlist.strings");

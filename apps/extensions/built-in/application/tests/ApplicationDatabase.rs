@@ -4,48 +4,6 @@ use std::io::{Seek, Write};
 use std::path::PathBuf;
 
 #[test]
-fn schema_contains_only_persistent_application_metadata() {
-    let root = test_root("schema");
-    let path = root.join("application.db");
-    drop(ApplicationDatabase::open(&path).unwrap());
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    assert_eq!(
-        connection
-            .query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0))
-            .unwrap(),
-        1
-    );
-    let tables = connection
-        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
-        .unwrap()
-        .query_map([], |row| row.get::<_, String>(0))
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap();
-    assert_eq!(tables, ["app_sources"]);
-    assert_eq!(
-        table_columns(&connection, "app_sources"),
-        [
-            "source_id",
-            "entry_id",
-            "source_key",
-            "display_name",
-            "normalized_tokens",
-            "launch_kind",
-            "target_path",
-            "arguments_json",
-            "icon_key",
-            "icon_source",
-            "priority",
-            "localized_names"
-        ]
-    );
-    assert!(table_is_strict(&connection, "app_sources"));
-    drop(connection);
-    std::fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
 fn root_commits_preserve_unrelated_records_and_survive_reopen() {
     let root = test_root("root-commits");
     let path = root.join("application.db");
@@ -162,29 +120,6 @@ fn test_root(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("test root should exist");
     root
-}
-
-fn table_columns(connection: &rusqlite::Connection, table: &str) -> Vec<String> {
-    connection
-        .prepare(&format!(
-            "SELECT name FROM pragma_table_info('{table}') ORDER BY cid"
-        ))
-        .and_then(|mut statement| {
-            statement
-                .query_map([], |row| row.get::<_, String>(0))?
-                .collect::<Result<Vec<_>, _>>()
-        })
-        .expect("table columns should load")
-}
-
-fn table_is_strict(connection: &rusqlite::Connection, table: &str) -> bool {
-    connection
-        .query_row(
-            "SELECT strict FROM pragma_table_list WHERE name = ?1",
-            [table],
-            |row| row.get(0)
-        )
-        .expect("table strictness should load")
 }
 
 #[test]

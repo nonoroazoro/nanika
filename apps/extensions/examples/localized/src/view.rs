@@ -24,6 +24,7 @@ pub(crate) fn files() -> View {
             },
             metadata: vec![ViewMetadata {
                 copyable: None,
+                tone: None,
                 title: message("metadata-count", []),
                 value: message(
                     "item-count",

@@ -1,30 +1,30 @@
 extension-name = Clipboard History
-error-text-read = Clipboard text could not be loaded. Try again or reopen Clipboard History.
+error-text-read = Could not load clipboard text.
 setting-clipboard-syntax-highlighting-title = Syntax highlighting
 setting-clipboard-syntax-highlighting-description = Color recognized code and Markdown in text previews.
 group-appearance = Appearance
 setting-clipboard-max-entries-title = Maximum history entries
-setting-clipboard-max-entries-description = Maximum number of clipboard history entries retained locally.
+setting-clipboard-max-entries-description = Maximum number of clipboard history entries kept locally.
 group-history-retention = History retention
 setting-clipboard-max-age-days-title = Maximum age in days
-setting-clipboard-max-age-days-description = Maximum age of clipboard history retained locally.
+setting-clipboard-max-age-days-description = Maximum days clipboard history is kept locally.
 group-danger-zone = Danger zone
-setting-clipboard-clear-description = Permanently delete all clipboard history. This cannot be undone.
+setting-clipboard-clear-description = Permanently delete all clipboard history. Cannot be undone.
 setting-clipboard-clear-button-label = Clear
 
 action-copy = Copy to Clipboard
 action-clipboard-clear-title = Clear history
 action-clipboard-clear-confirmation-title = Clear all history?
-action-clipboard-clear-confirmation-description = All clipboard history will be permanently deleted. This cannot be undone.
+action-clipboard-clear-confirmation-description = All clipboard history will be permanently deleted. Cannot be undone.
 
-view-history-description = Search and copy previous clipboard content.
+view-history-description = Search and copy clipboard history.
 category-clipboard = Clipboard
 keyword-clipboard = clipboard
 keyword-history = history
 keyword-paste = paste
 
 view-search-placeholder = Search clipboard history
-view-empty-title = No clipboard history yet
+view-empty-title = No clipboard history
 view-empty-description = Copied content will appear here.
 view-empty-filtered-title = No matching entries
 view-empty-filtered-description = Try a different search or filter.
@@ -39,26 +39,26 @@ metadata-size = Size
 entry-image = Image { $width } × { $height }
 entry-files = { $name } and { $remaining } more
 
-error-clear-history = Clipboard history could not be cleared. Review the details before trying again.
-error-action-unavailable = This clipboard action is no longer available. Reopen Clipboard History and try again.
-error-open-history = Clipboard History could not be opened. Review the details and try again.
+error-clear-history = Could not clear clipboard history.
+error-action-unavailable = Clipboard action unavailable. Reopen Clipboard History.
+error-open-history = Could not open Clipboard History.
 
-error-update-history = Clipboard History could not be updated. Your current view is retained. Try again or reopen it.
-error-close-history = Clipboard History could not be closed. Try going back again.
-error-history-changed = Clipboard History has changed. Reopen it before continuing.
-error-history-interaction = This interaction is unavailable in Clipboard History. Reopen it and try again.
-error-copied-monitor-failed = The item was copied, but clipboard tracking could not be completed. Check the clipboard before trying again.
+error-update-history = Could not update Clipboard History; current view kept.
+error-close-history = Could not close Clipboard History.
+error-history-changed = Clipboard History changed. Reopen it.
+error-history-interaction = Action unavailable in Clipboard History. Reopen it.
+error-copied-monitor-failed = Copied, but clipboard tracking failed. Check the clipboard.
 
-error-apply-configuration = Clipboard History settings could not be applied. Review the details and try again.
-error-invalid-configuration = Clipboard History settings are invalid. Review the settings and correct the reported value.
+error-apply-configuration = Could not apply Clipboard History settings.
+error-invalid-configuration = Invalid Clipboard History settings. Fix the highlighted values.
 
 error-unsupported-protocol = Clipboard History does not support the requested extension protocol.
-error-not-initialized = Clipboard History must finish initializing before handling requests.
+error-not-initialized = Clipboard History has not initialized yet.
 error-unsupported-message = Clipboard History received an unsupported request.
 
 error-host-service = { $outcome ->
-    [cancelled] Copying the history item was cancelled before it was accepted.
-    [rejected] The host did not accept the request to copy the history item. Review the details before trying again.
-   *[failed] Copying the history item reported a failure. Review the details before trying again.
-    [unconfirmed] Nanika could not confirm whether the history item was copied. Check the clipboard before trying again.
+    [cancelled] Copy cancelled before acceptance.
+    [rejected] Host rejected the copy request.
+   *[failed] Copy failed.
+    [unconfirmed] Copy outcome unconfirmed. Check the clipboard before retrying.
     }

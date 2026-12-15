@@ -11,13 +11,13 @@ action-logout-confirmation-title = { $platform ->
     [windows] 注销？
    *[macos] 退出登录？
     }
-action-logout-confirmation-description = 当前会话将结束，已打开的应用将关闭。请先保存你的工作。
+action-logout-confirmation-description = 当前会话将结束，已打开的应用将关闭。
 action-restart-title = 重新启动
 action-restart-confirmation-title = 重新启动？
-action-restart-confirmation-description = 电脑将重新启动，已打开的应用将关闭。请先保存你的工作。
+action-restart-confirmation-description = 电脑将重新启动，已打开的应用将关闭。
 action-shutdown-title = 关机
 action-shutdown-confirmation-title = 关机？
-action-shutdown-confirmation-description = 电脑将关机，已打开的应用将关闭。请先保存你的工作。
+action-shutdown-confirmation-description = 电脑将关机，已打开的应用将关闭。
 action-trash-open-title = { $platform ->
     [windows] 打开回收站
    *[macos] 打开废纸篓
@@ -64,17 +64,17 @@ keyword-suspend = 挂起
 keyword-trash = 废纸篓
 keyword-turn-off-display = 关闭显示器
 
-error-already-initialized = 系统扩展已完成初始化。
+error-already-initialized = 系统扩展已初始化。
 error-unsupported-protocol = 系统扩展不支持请求的扩展协议。
-error-not-initialized = 系统扩展必须先完成初始化才能处理请求。
-error-busy = 有一个系统操作正在等待处理，请等待完成后重试。
-error-unknown-action = 此系统操作不可用。
-error-invalid-response = 系统服务返回了非预期的响应，请先确认操作是否已完成，再决定是否重试。
+error-not-initialized = 系统扩展尚未初始化。
+error-busy = 另一项系统操作仍在等待处理。
+error-unknown-action = 系统操作不可用。
+error-invalid-response = 系统服务返回了非预期响应，请核对操作是否已完成。
 error-unsupported-message = 系统扩展收到了不支持的请求。
 
 error-host-service = { $outcome ->
-    [cancelled] 系统操作已在受理前取消。
-    [rejected] 宿主未受理此系统操作，请查看详情后重试。
-   *[failed] 系统服务报告了失败，请查看详情后再决定是否重试。
-    [unconfirmed] Nanika 无法确认系统操作是否已提交，请先检查系统状态，再决定是否重试。
+    [cancelled] 系统操作在受理前已取消。
+    [rejected] 宿主拒绝了此系统操作。
+   *[failed] 系统操作失败。
+    [unconfirmed] 系统操作结果未确认，请先检查系统状态。
     }

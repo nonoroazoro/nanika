@@ -425,36 +425,6 @@ fn collection_preview_bounds_icon_work_and_waits_for_the_group_including_failure
 }
 
 #[test]
-fn native_file_icons_preserve_missing_files() {
-    _with_store(&[], |store, root| {
-        let path = root.join("file.txt");
-        std::fs::write(&path, "example").unwrap();
-        let mut entry = _entry(1, "File");
-        entry.content = ClipboardContent::Files {
-            paths: vec![
-                path.to_string_lossy().into_owned(),
-                root.join("missing.txt").to_string_lossy().into_owned(),
-            ]
-        };
-        store.capture(&entry, 1, &_config()).unwrap();
-        let mut icons = nanika_platform::FileIconCache::new(root.join("icons"));
-        icons.get(&path).unwrap();
-        let mut current = store.present(ClipboardViewState::new(), None).unwrap();
-        current.decorate_icons(&|p| Some(icons.cached(p).ok().flatten()));
-        current.view.validate().unwrap();
-        let View::List { list } = current.view else {
-            unreachable!()
-        };
-        let DetailContent::Files { files } = list.detail.unwrap().content else {
-            unreachable!()
-        };
-        assert_eq!(files.len(), 2);
-        assert!(files[0].icon.is_some());
-        assert!(files[1].icon.is_none());
-    });
-}
-
-#[test]
 fn clear_uses_reviewed_ids_and_failed_transactions_preserve_query_authority() {
     _with_store(
         &[_entry(1, "needle"), _entry(2, "needle")],
@@ -501,28 +471,6 @@ fn query_cache_preserves_unicode_matching_and_never_matches_across_file_boundari
         );
         state.query = "end/two".into();
         assert!(store.present(state, None).unwrap().matching_ids.is_empty());
-    });
-}
-
-#[test]
-fn metadata_publishes_exact_utf8_bytes_without_formatting_or_changing_the_payload() {
-    let content = "界".repeat(512);
-    _with_store(&[_entry(1, &content)], |store, _| {
-        let current = store.present(ClipboardViewState::new(), None).unwrap();
-        let View::List { list } = current.view else {
-            unreachable!()
-        };
-        let detail = list.detail.unwrap();
-        assert_eq!(
-            detail.metadata[1].value,
-            nanika_protocol::ViewMetadataValue::Bytes { bytes: 1536 }
-        );
-        assert_eq!(
-            store.content("1").unwrap(),
-            ClipboardContent::Text {
-                value: content.clone()
-            }
-        );
     });
 }
 

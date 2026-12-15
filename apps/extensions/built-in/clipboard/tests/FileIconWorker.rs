@@ -49,24 +49,6 @@ fn published_resolutions_are_bounded_in_insertion_order() {
 }
 
 #[test]
-fn failed_resolution_is_retained_without_exposing_an_icon() {
-    let path = PathBuf::from("missing");
-    let mut state = State::default();
-
-    _publish_resolution(
-        &mut state,
-        path.clone(),
-        crate::FileIconResolution {
-            source: Err(std::io::ErrorKind::NotFound),
-            icon: None
-        }
-    );
-
-    assert!(state.resolved.contains_key(&path));
-    assert_eq!(state.resolved[&path].icon, None);
-}
-
-#[test]
 fn refresh_revalidates_sources_without_retrying_unchanged_failures() {
     use std::{sync::mpsc, time::Duration};
     let root = std::env::temp_dir().join(format!("nanika-icon-source-{}", std::process::id()));

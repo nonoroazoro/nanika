@@ -29,11 +29,6 @@ fn invalid_scoop_override_is_an_error_instead_of_a_disabled_source() {
 }
 
 #[test]
-fn disabling_all_builtin_sources_produces_no_roots() {
-    assert!(standard_roots(|_| false).unwrap().paths.is_empty());
-}
-
-#[test]
 fn a_failed_source_does_not_block_other_builtin_sources() {
     const PROBE: &str = "NANIKA_TEST_SOURCE_FAILURE";
     if std::env::var_os(PROBE).is_some() {

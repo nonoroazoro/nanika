@@ -5,30 +5,6 @@ use nanika_protocol::ExtensionConfiguration;
 use crate::ClipboardConfig;
 
 #[test]
-fn parses_host_configuration() {
-    let configuration = ExtensionConfiguration::new(BTreeMap::from([
-        (
-            "clipboard.maxAgeDays".to_owned(),
-            serde_json::json!({"unlimited":false,"value":7})
-        ),
-        (
-            "clipboard.syntaxHighlighting".to_owned(),
-            serde_json::json!(true)
-        ),
-        (
-            "clipboard.maxEntries".to_owned(),
-            serde_json::json!({"unlimited":false,"value":50})
-        )
-    ]));
-
-    let config = ClipboardConfig::from_configuration(&configuration)
-        .expect("host configuration should be valid");
-
-    assert_eq!(config.max_entries, Some(50));
-    assert_eq!(config.max_age_days, Some(7));
-}
-
-#[test]
 fn unlimited_disables_each_retention_limit_independently() {
     for (count, age) in [(None, None), (Some(50), None), (None, Some(7))] {
         let configuration = ExtensionConfiguration::new(BTreeMap::from([

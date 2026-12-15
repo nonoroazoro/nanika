@@ -11,13 +11,13 @@ action-logout-confirmation-title = { $platform ->
     [windows] Sign out?
    *[macos] Log Out?
     }
-action-logout-confirmation-description = Your current session will end and open apps will close. Save your work before continuing.
+action-logout-confirmation-description = Your current session will end and open apps will close.
 action-restart-title = Restart
 action-restart-confirmation-title = Restart?
-action-restart-confirmation-description = Your computer will restart and open apps will close. Save your work before continuing.
+action-restart-confirmation-description = Your computer will restart and open apps will close.
 action-shutdown-title = Shut Down
 action-shutdown-confirmation-title = Shut Down?
-action-shutdown-confirmation-description = Your computer will shut down and open apps will close. Save your work before continuing.
+action-shutdown-confirmation-description = Your computer will shut down and open apps will close.
 action-trash-open-title = { $platform ->
     [windows] Open Recycle Bin
    *[macos] Open Trash
@@ -66,15 +66,15 @@ keyword-turn-off-display = turn off display
 
 error-already-initialized = System is already initialized.
 error-unsupported-protocol = System does not support the requested extension protocol.
-error-not-initialized = System must finish initializing before handling requests.
-error-busy = A system action is pending. Wait for it to finish before trying again.
-error-unknown-action = This system action is unavailable.
-error-invalid-response = The system service returned an unexpected response. Check whether the action completed before trying again.
+error-not-initialized = System has not initialized yet.
+error-busy = Another system action is pending.
+error-unknown-action = System action unavailable.
+error-invalid-response = System service returned an unexpected response. Check whether the action completed.
 error-unsupported-message = System received an unsupported request.
 
 error-host-service = { $outcome ->
-    [cancelled] The system action was cancelled before it was accepted.
-    [rejected] The host did not accept the system action. Review the details before trying again.
-   *[failed] The system service reported a failure. Review the details before trying again.
-    [unconfirmed] Nanika could not confirm whether the system action was submitted. Check the system state before trying again.
+    [cancelled] System action cancelled before acceptance.
+    [rejected] Host rejected the system action.
+   *[failed] System action failed.
+    [unconfirmed] System action outcome unconfirmed. Check the system state before retrying.
     }

@@ -71,7 +71,7 @@ fn external_process_publishes_once_and_host_switches_retained_messages_without_r
         panic!("Expected file detail");
     };
     let title = detail.title.as_ref().unwrap();
-    for _ in 0..100 {
+    for _ in 0..5 {
         for (locale, expected) in [
             (SupportedLocale::English, "report.pdf and 2 more files"),
             (

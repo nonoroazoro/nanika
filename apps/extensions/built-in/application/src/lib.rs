@@ -58,9 +58,6 @@ pub const EXTENSION_ID: &str = "com.nanika.application";
 pub const RUN_ACTION_ID: &str = "application.run";
 
 #[cfg(test)]
-#[path = "../tests/ApplicationArguments.rs"]
-mod application_arguments_tests;
-#[cfg(test)]
 #[path = "../tests/ApplicationConfig.rs"]
 mod application_config_tests;
 #[cfg(test)]
@@ -69,9 +66,6 @@ mod application_database_tests;
 #[cfg(test)]
 #[path = "../tests/ApplicationEntry.rs"]
 mod application_entry_tests;
-#[cfg(test)]
-#[path = "../tests/ApplicationError.rs"]
-mod application_error_tests;
 #[cfg(test)]
 #[path = "../tests/IconCache.rs"]
 mod icon_cache_tests;

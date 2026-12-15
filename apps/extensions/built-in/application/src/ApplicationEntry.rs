@@ -116,7 +116,8 @@ impl ApplicationEntry {
                 enabled: true,
                 group: Some(nanika_protocol::PresentationGroup {
                     id: "location".into(),
-                    title: nanika_protocol::message("group-location", [])
+                    title: nanika_protocol::message("group-location", []),
+                    icon: None
                 }),
                 confirmation_description: None,
                 confirmation_title: None
@@ -133,7 +134,8 @@ impl ApplicationEntry {
                     enabled: true,
                     group: Some(nanika_protocol::PresentationGroup {
                         id: "location".into(),
-                        title: nanika_protocol::message("group-location", [])
+                        title: nanika_protocol::message("group-location", []),
+                        icon: None
                     }),
                     confirmation_description: None,
                     confirmation_title: None

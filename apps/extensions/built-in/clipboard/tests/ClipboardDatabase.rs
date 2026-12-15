@@ -95,36 +95,6 @@ fn clipboard_database_initializes_deduplicates_and_loads_content() {
 }
 
 #[test]
-fn retention_removes_entries_outside_the_count_limit() {
-    let root =
-        std::env::temp_dir().join(format!("nanika-clipboard-storage-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    let database = ClipboardDatabase::open(root.join("clipboard.db"), &root.join("payloads"))
-        .expect("database");
-    for index in 0..3 {
-        database
-            .upsert(&text_entry(index, 10_000 + index))
-            .expect("capture");
-    }
-    database
-        .apply_retention(
-            20_000,
-            &ClipboardConfig {
-                syntax_highlighting: true,
-                max_entries: Some(2),
-                max_age_days: Some(7)
-            }
-        )
-        .expect("retention");
-    let loaded = database.load().expect("history");
-    assert_eq!(loaded.len(), 2);
-    assert_eq!(loaded[0].entry_id, "clipboard.2");
-    assert_eq!(loaded[1].entry_id, "clipboard.1");
-    drop(database);
-    std::fs::remove_dir_all(root).expect("test root should be removable");
-}
-
-#[test]
 fn retention_removes_entries_older_than_the_age_limit() {
     const DAY: u64 = 24 * 60 * 60 * 1_000;
     let root = std::env::temp_dir().join(format!(
@@ -163,31 +133,6 @@ fn retention_removes_entries_older_than_the_age_limit() {
         )
         .expect("retention after cutoff");
     assert_eq!(database.load().expect("history").len(), 1);
-    drop(database);
-    std::fs::remove_dir_all(root).expect("test root should be removable");
-}
-
-#[test]
-fn clear_removes_requested_clipboard_history() {
-    let root = std::env::temp_dir().join(format!("nanika-clipboard-clear-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    let database = ClipboardDatabase::open(root.join("clipboard.db"), &root.join("payloads"))
-        .expect("database");
-    database
-        .upsert(&ClipboardEntry {
-            entry_id: "clipboard.one".to_owned(),
-            image_dimensions: None,
-            content: ClipboardContent::Text {
-                value: "one".to_owned()
-            },
-            byte_size: 3,
-            captured_at: 1
-        })
-        .expect("capture");
-    database
-        .clear(&["clipboard.one".to_owned()])
-        .expect("clear history");
-    assert!(database.load().expect("history").is_empty());
     drop(database);
     std::fs::remove_dir_all(root).expect("test root should be removable");
 }

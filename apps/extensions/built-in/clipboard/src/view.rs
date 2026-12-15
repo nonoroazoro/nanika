@@ -88,6 +88,7 @@ fn list_item(entry: &crate::ClipboardItem) -> Result<ListItem, String> {
             crate::ClipboardSummary::Files { .. } => ViewItemIcon::Files,
             crate::ClipboardSummary::Image { .. } => ViewItemIcon::Image
         }),
+        muted: false,
         actions: vec![copy_action()]
     })
 }
@@ -148,11 +149,13 @@ fn detail_view(
         metadata: vec![
             ViewMetadata {
                 copyable: None,
+                tone: None,
                 title: nanika_protocol::message("metadata-content-type", []),
                 value: nanika_protocol::message(content_type(entry), []).into()
             },
             ViewMetadata {
                 copyable: None,
+                tone: None,
                 title: nanika_protocol::message("metadata-size", []),
                 value: nanika_protocol::ViewMetadataValue::Bytes {
                     bytes: entry.byte_size

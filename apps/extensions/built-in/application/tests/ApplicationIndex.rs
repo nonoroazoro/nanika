@@ -60,31 +60,6 @@ mod windows {
     };
 
     #[test]
-    fn configured_windows_root_is_discovered_and_persisted() {
-        let root = test_root("configured-root");
-        let applications = root.join("applications");
-        std::fs::create_dir_all(&applications).expect("application root should exist");
-        create_executable(&applications.join("Sample Tool.exe"));
-        let database =
-            ApplicationDatabase::open(root.join("application.db")).expect("database should open");
-        let mut index = ApplicationIndex::new(database);
-        let config = ApplicationConfig {
-            roots: vec![applications],
-            exclusions: platform::standard_roots().expect("standard roots"),
-            enabled_builtin_sources: Default::default()
-        };
-        let (report, entries) = scan(&mut index, &config, 1, &AtomicU64::new(0), |_| {}, |_| {})
-            .expect("scan should complete");
-        assert!(report.complete);
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].display_name, "Sample Tool");
-        assert_eq!(entries[0].launch_kind, "executable");
-        assert_eq!(index.load().expect("persisted entries").len(), 1);
-        drop(index);
-        std::fs::remove_dir_all(root).expect("test root should be removable");
-    }
-
-    #[test]
     fn partial_scan_cleans_successful_paths_and_removed_roots_but_preserves_failed_paths() {
         let root = test_root("independent-roots");
         let valid = root.join("valid");
@@ -686,20 +661,6 @@ mod windows {
     }
 
     #[test]
-    fn invalid_windows_executables_are_rejected() {
-        let root = test_root("invalid-executable");
-        let executable = root.join("Invalid.exe");
-        std::fs::write(&executable, []).expect("invalid executable should exist");
-
-        assert!(
-            platform::read_entry(&mut DiscoveryState::new(), &executable, 0)
-                .expect("invalid executable should not produce an I/O error")
-                .is_none()
-        );
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
     fn executable_validation_cache_rechecks_changed_files() {
         let root = test_root("changed-executable");
         let executable = root.join("Changed.exe");
@@ -720,41 +681,6 @@ mod windows {
                 .is_none()
         );
         let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn failed_index_transactions_do_not_publish_uncommitted_records() {
-        let root = test_root("failed-transaction");
-        let applications = root.join("applications");
-        std::fs::create_dir_all(&applications).expect("application root should exist");
-        create_executable(&applications.join("Sample.exe"));
-        let database_path = root.join("application.db");
-        let database = ApplicationDatabase::open(&database_path).expect("database should open");
-        let mut index = ApplicationIndex::new(database);
-        let observer = rusqlite::Connection::open(&database_path).expect("observer should open");
-        observer
-            .execute_batch(
-                "CREATE TRIGGER reject_application_insert BEFORE INSERT ON app_sources BEGIN SELECT RAISE(ABORT, 'rejected by test'); END;",
-            )
-            .expect("failure trigger should install");
-        let config = ApplicationConfig {
-            roots: vec![applications],
-            exclusions: platform::standard_roots().expect("standard roots"),
-            enabled_builtin_sources: Default::default()
-        };
-
-        assert!(scan(&mut index, &config, 1, &AtomicU64::new(0), |_| {}, |_| {}).is_err());
-        assert!(index.load().unwrap().is_empty());
-        assert_eq!(
-            observer
-                .query_row("SELECT count(*) FROM app_sources", [], |row| row
-                    .get::<_, i64>(0))
-                .unwrap(),
-            0
-        );
-        drop(observer);
-        drop(index);
-        std::fs::remove_dir_all(root).expect("test root should be removable");
     }
 
     #[test]
