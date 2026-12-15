@@ -1,4 +1,5 @@
 use super::*;
+use crate::codex::open_connection;
 
 #[test]
 fn native_turn_duration_takes_precedence_over_timestamp_precision() {
@@ -26,7 +27,7 @@ fn paginated_timing_requests_metadata_only_and_joins_by_native_turn_identity() {
         .map(|value| format!("{value}\n"))
         .collect::<String>();
         let mut output = Vec::new();
-        let mut connection = CodexConnection::new(
+        let mut connection = open_connection(
             futures_lite::io::Cursor::new(wire.into_bytes()),
             &mut output,
             1048576.try_into().unwrap()

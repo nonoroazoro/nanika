@@ -8,13 +8,11 @@ use crate::chat_conversation::ChatConversation;
 pub(crate) enum SessionWorkerState {
     Idle,
     PendingStart {
-        executable: Option<ResolvedExecutable>,
         initial: Option<SessionLocator>,
         restore_saved: bool
     },
     Running,
     Restarting {
-        executable: ResolvedExecutable,
         initial: Option<SessionLocator>
     },
     Retiring
@@ -39,18 +37,78 @@ impl ManagedSession {
         matches!(self.worker_state, SessionWorkerState::Restarting { .. })
     }
 
-    pub(crate) fn is_retiring(&self) -> bool {
-        matches!(self.worker_state, SessionWorkerState::Retiring)
+    pub(crate) fn is_waiting_exit(&self) -> bool {
+        matches!(
+            self.worker_state,
+            SessionWorkerState::Running
+                | SessionWorkerState::Restarting { .. }
+                | SessionWorkerState::Retiring
+        )
     }
 
     pub(crate) fn needs_executable_discovery(&self) -> bool {
-        match &self.worker_state {
+        matches!(
+            self.worker_state,
             SessionWorkerState::PendingStart {
-                executable,
-                restore_saved,
+                restore_saved: false,
                 ..
-            } => !restore_saved && executable.is_none(),
-            _ => false
+            }
+        ) && self.executable.is_none()
+    }
+
+    pub(crate) fn mark_configuration_changed(
+        &mut self,
+        configured: Option<ProviderSettings>
+    ) -> bool {
+        let changed = self.connection_settings != configured
+            || (configured.is_none() && self.executable.is_some())
+            || (configured.is_some()
+                && self.executable.is_none()
+                && (!self.is_running() || self.conversation.connection_changed));
+        let executable_changed = configured.is_none()
+            || self.connection_settings.as_ref().map(|s| &s.executable)
+                != configured.as_ref().map(|s| &s.executable);
+        if changed && executable_changed {
+            self.executable = None;
         }
+        self.conversation.connection_changed = changed;
+        changed
+    }
+
+    pub(crate) fn apply_resolved_executable(
+        &mut self,
+        executable: ResolvedExecutable,
+        settings: Option<ProviderSettings>
+    ) {
+        if let Some(selected) = &mut self.selected {
+            selected.executable = executable.candidate.canonical_path.clone();
+        }
+        if let Some(settings) = settings {
+            self.connection_settings = Some(settings);
+        }
+        self.executable = Some(executable);
+        self.conversation.connection_changed = false;
+    }
+
+    pub(crate) fn current_resumable_locator(&self) -> Option<SessionLocator> {
+        self.selected
+            .as_ref()
+            .filter(|saved| !saved.session.session_id.is_empty())
+            .map(|saved| saved.session.clone())
+    }
+
+    pub(crate) fn resumable_locator(
+        &self,
+        provider: Provider,
+        executable: &std::path::Path,
+        data_root: &std::path::Path
+    ) -> Option<SessionLocator> {
+        self.selected
+            .as_ref()
+            .filter(|saved| {
+                saved.matches(provider, executable, data_root)
+                    && !saved.session.session_id.is_empty()
+            })
+            .map(|saved| saved.session.clone())
     }
 }

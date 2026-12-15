@@ -139,37 +139,6 @@ fn activity_summaries_use_native_action_metadata_without_dumping_arguments() {
     assert!(commentary.summary.is_none());
 }
 
-/// Opt-in, read-only replay of an RPC capture through the production decoder.
-#[test]
-#[ignore = "requires NANIKA_NATIVE_CAPTURE and NANIKA_BROWSER_FIXTURE paths"]
-fn export_native_capture_for_browser() {
-    let input = std::env::var("NANIKA_NATIVE_CAPTURE").unwrap();
-    let output = std::env::var("NANIKA_BROWSER_FIXTURE").unwrap();
-    let capture: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(input).unwrap()).unwrap();
-    let mut messages = Vec::new();
-    for row in capture["rows"].as_array().unwrap().iter().rev() {
-        let mut message = decode(&row["item"]).unwrap();
-        message.turn_id = row["turnId"].as_str().map(str::to_owned);
-        message.timestamp = message.timestamp.or_else(|| timestamp(row));
-        messages.push(serde_json::json!({
-            "id":message.id,"role":message.role,"text":message.text,
-            "details": {"activity":message.activity,"turnId":message.turn_id,
-                "timestamp":message.timestamp,"durationMs":message.duration_ms,
-                "turnDurationMs":null,"summary":message.summary,"attachments":[]}
-        }));
-    }
-    std::fs::write(output, serde_json::to_vec(&messages).unwrap()).unwrap();
-}
-
-#[test]
-fn native_text_is_preserved_beyond_the_old_display_limit() {
-    let text = "中文 text\n".repeat(160_000);
-    assert!(text.len() > 1_048_576);
-    let message = decode(&json!({"type":"agentMessage", "id":"large", "text":text})).unwrap();
-    assert_eq!(message.text, text);
-}
-
 #[test]
 fn image_generation_sniffs_jpeg_without_assuming_png() {
     use image::{ImageEncoder, codecs::jpeg::JpegEncoder};

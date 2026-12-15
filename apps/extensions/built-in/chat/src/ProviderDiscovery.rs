@@ -46,6 +46,7 @@ impl ProviderDiscovery {
         let mut result = ProviderInstallation {
             provider: settings.provider,
             executable: None,
+            configured_path: settings.executable.clone(),
             detection: ProviderDetection::Disabled
         };
         if !settings.enabled {
@@ -95,7 +96,7 @@ impl ProviderDiscovery {
             should_cancel
         )?;
         // Provider-owned locations follow shell/PATH resolution and never replace an override.
-        // These paths are verified against the macOS Tinycast catalog, not Windows installers.
+        // These paths are verified against the macOS Nanika catalog, not Windows installers.
         if cfg!(target_os = "macos")
             && settings.executable.is_none()
             && resolution.installations.is_empty()
@@ -123,9 +124,9 @@ impl ProviderDiscovery {
         should_cancel: &impl Fn() -> bool
     ) -> io::Result<ProviderDetection> {
         let spec = provider.discovery_spec();
-        let version = self._output(executable, "--version", should_cancel)?;
+        let version = self._output(executable, "--version", false, should_cancel)?;
         let help = if spec.needs_help_probe {
-            Some(self._output(executable, "--help", should_cancel)?)
+            Some(self._output(executable, "--help", true, should_cancel)?)
         } else {
             None
         };
@@ -142,6 +143,7 @@ impl ProviderDiscovery {
         &self,
         executable: &ResolvedExecutable,
         argument: &str,
+        allow_stderr: bool,
         should_cancel: &impl Fn() -> bool
     ) -> io::Result<String> {
         let mut command = Command::new(&executable.candidate.launch_path);
@@ -159,7 +161,12 @@ impl ProviderDiscovery {
                 output.status
             )));
         }
-        String::from_utf8(output.stdout)
+        let bytes = if allow_stderr && output.stdout.is_empty() {
+            output.stderr
+        } else {
+            output.stdout
+        };
+        String::from_utf8(bytes)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "CLI output is not UTF-8"))
     }
 }

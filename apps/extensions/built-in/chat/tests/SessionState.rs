@@ -101,7 +101,7 @@ fn concurrent_write_retry_is_bounded_and_keeps_selection_uncommitted() {
 fn rejects_foreign_fields_and_inexact_revision_without_accepting_state() {
     for (revision, value) in [
         (0, json!({"transcript": "forbidden"})),
-        (0, json!({"preferredProvider": "claude"})),
+        (0, json!({"preferredProvider": "unknown"})),
         (
             0,
             json!({"selectedSession": {"session": {"sessionId": "a", "directory": "relative"}}})
@@ -232,17 +232,19 @@ fn failed_save_preserves_previous_locator_and_retry_reuses_desired_id() {
 fn provider_choice_is_durable_without_a_session_and_merges_a_concurrent_locator() {
     use nanika_extension_chat::Provider;
     let mut state = _loaded();
-    state.select_provider(Provider::Claude).unwrap_err();
+    state.select_provider(Provider::Claude).unwrap();
+    let (claude_id, _) = _request(&mut state);
+    let _ = state.receive(&claude_id, Response::Replaced { revision: 1 });
     state.select_provider(Provider::Codex).unwrap();
     let (id, request) = _request(&mut state);
     assert!(
-        matches!(request, Request::Replace { expected_revision: 0, value } if value == json!({"preferredProvider": "codex"}))
+        matches!(request, Request::Replace { expected_revision: 1, value } if value == json!({"preferredProvider": "codex"}))
     );
-    assert_eq!(state.preferred, None);
+    assert_eq!(state.preferred, Some(Provider::Claude));
     state.receive(
         &id,
         Response::Conflict {
-            current_revision: 1
+            current_revision: 2
         }
     );
     let (id, _) = _request(&mut state);
@@ -253,7 +255,7 @@ fn provider_choice_is_durable_without_a_session_and_merges_a_concurrent_locator(
             &id,
             Response::Read {
                 schema_version: 1,
-                revision: 1,
+                revision: 2,
                 value: json!({"selectedSession": selected, "preferredProvider": "codex"})
             }
         ),

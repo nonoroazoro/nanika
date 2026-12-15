@@ -9,7 +9,10 @@ fn permission_profiles_grant_only_requested_access_and_cancel_with_an_empty_prof
     let (request, _, choices) = super::request("thread", "item/permissions/requestApproval", json!({
         "itemId": "tool", "permissions": requested, "cwd": "/tmp/project", "reason": "Run project tooling"
     }), json!(3), sender).unwrap();
-    assert_eq!(choices.description_key, "permission-access");
+    assert_eq!(
+        choices.description,
+        message("permission-access", [("provider".into(), "Codex".into())])
+    );
     assert_eq!(
         choices.labels,
         vec![

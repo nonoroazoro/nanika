@@ -28,9 +28,16 @@ pub use provider_installation::ProviderInstallation;
 mod provider_discovery;
 pub use provider_discovery::ProviderDiscovery;
 
+pub mod antigravity;
+pub mod claude;
 pub mod codex;
+pub(crate) mod jsonrpc;
+#[path = "PendingPromptQueue.rs"]
+mod pending_prompt_queue;
 #[path = "PermissionResponder.rs"]
 mod permission_responder;
+pub(crate) use pending_prompt_queue::PendingPromptQueue;
+pub mod proxy_probe;
 pub mod session;
 pub use permission_responder::PermissionResponder;
 #[path = "ProviderAccount.rs"]
@@ -47,6 +54,9 @@ pub use session_state_change::SessionStateChange;
 #[path = "SessionState.rs"]
 mod session_state;
 pub use session_state::SessionState;
+
+pub(crate) mod adapter_support;
+pub use adapter_support::describe_permission_input;
 
 #[path = "ProviderAdapter.rs"]
 mod provider_adapter;
@@ -69,7 +79,7 @@ pub use session_launch_context::SessionLaunchContext;
 
 #[path = "ProviderMessage.rs"]
 mod provider_message;
-pub use provider_message::ProviderMessage;
+pub use provider_message::{ProviderMessage, compact_excerpt, sanitize_metadata};
 
 #[path = "MessageAttachment.rs"]
 mod message_attachment;
@@ -130,3 +140,7 @@ pub use provider_permission_option::ProviderPermissionOption;
 #[path = "ProviderPermissionDecision.rs"]
 mod provider_permission_decision;
 pub use provider_permission_decision::ProviderPermissionDecision;
+
+#[cfg(test)]
+#[path = "../tests/support/duplex.rs"]
+pub(crate) mod test_duplex;

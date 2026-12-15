@@ -15,7 +15,7 @@ use crate::session_worker::{SendCommandError, SessionWorker};
 pub(crate) struct HistoryRuntime {
     pub(crate) requests: HistoryRequests,
     _worker: Option<SessionWorker>,
-    _target: Option<(Provider, PathBuf, OsString)>,
+    _target: Option<(Provider, PathBuf, OsString, Option<String>)>,
     _closing: bool
 }
 
@@ -43,7 +43,8 @@ impl HistoryRuntime {
         process: &mut ChatProcess
     ) {
         while let Some(owner) = self.requests.peek_next_owner() {
-            let Some((provider, executable, discovery_pending)) = process.history_target_for(owner)
+            let Some((provider, executable, proxy, discovery_pending)) =
+                process.history_target_for(owner)
             else {
                 self.requests.discard_next();
                 continue;
@@ -71,7 +72,8 @@ impl HistoryRuntime {
             let desired = (
                 provider,
                 executable.candidate.launch_path.clone(),
-                executable.search_path.clone()
+                executable.search_path.clone(),
+                proxy.clone()
             );
             if self._worker.is_some() {
                 if !self._closing && self._target.as_ref() != Some(&desired) {
@@ -84,7 +86,7 @@ impl HistoryRuntime {
                     break;
                 }
             } else if !self._closing {
-                match SessionWorker::start_history(provider, executable, sender.clone()) {
+                match SessionWorker::start_history(provider, executable, proxy, sender.clone()) {
                     Ok(worker) => {
                         self._worker = Some(worker);
                         self._target = Some(desired);

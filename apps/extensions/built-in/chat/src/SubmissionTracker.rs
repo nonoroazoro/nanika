@@ -15,7 +15,10 @@ pub(crate) struct SubmissionTracker {
     _next_request: u32,
     _requests: BTreeMap<u32, (String, u32)>,
     _prompts: HashSet<u32>,
+    _native_turn_active: bool,
     _renames: HashSet<u32>,
+    _config_submissions: HashSet<(String, u32)>,
+    _pending_stop: Option<(String, NonZeroU32)>,
     _operation: Option<ConversationOperation>
 }
 
@@ -34,7 +37,10 @@ impl SubmissionTracker {
             _next_request: 0,
             _requests: BTreeMap::new(),
             _prompts: HashSet::new(),
+            _native_turn_active: false,
             _renames: HashSet::new(),
+            _config_submissions: HashSet::new(),
+            _pending_stop: None,
             _operation: None
         }
     }
@@ -54,11 +60,19 @@ impl SubmissionTracker {
     }
 
     pub(crate) fn has_active_prompts(&self) -> bool {
-        !self._prompts.is_empty()
+        !self._prompts.is_empty() || self._native_turn_active
+    }
+
+    pub(crate) fn active_prompt_count(&self) -> usize {
+        self._prompts.len() + usize::from(self._native_turn_active)
+    }
+
+    pub(crate) fn active_rename_count(&self) -> usize {
+        self._renames.len()
     }
 
     pub(crate) fn has_background_work(&self) -> bool {
-        !self._prompts.is_empty() || !self._renames.is_empty()
+        !self._prompts.is_empty() || !self._renames.is_empty() || self._native_turn_active
     }
 
     pub(crate) fn admit(&mut self, submission_id: NonZeroU32) -> Result<(), String> {
@@ -66,10 +80,34 @@ impl SubmissionTracker {
             return Err("stale submission".into());
         }
         self._submission = submission_id.get();
+        self._pending_stop = None;
         self._operation = Some(ConversationOperation {
             submission_id,
             state: ConversationOperationState::Admitted {}
         });
+        Ok(())
+    }
+
+    pub(crate) fn admit_config(&mut self, submission_id: NonZeroU32) -> Result<(), String> {
+        if submission_id.get() <= self._submission {
+            return Err("stale submission".into());
+        }
+        self._submission = submission_id.get();
+        // Keep `_pending_stop` intact so an active prompt stop still settles once the turn ends.
+        self._config_submissions
+            .insert((self._binding.clone(), submission_id.get()));
+        self._operation = Some(ConversationOperation {
+            submission_id,
+            state: ConversationOperationState::Admitted {}
+        });
+        Ok(())
+    }
+
+    pub(crate) fn start_stop(&mut self, submission_id: NonZeroU32) -> Result<(), String> {
+        self.admit(submission_id)?;
+        if self.has_active_prompts() {
+            self._pending_stop = Some((self._binding.clone(), submission_id));
+        }
         Ok(())
     }
 
@@ -90,21 +128,37 @@ impl SubmissionTracker {
         self._settle_request(request, result);
     }
 
+    pub(crate) fn start_native_turn(&mut self) {
+        self._native_turn_active = true;
+    }
+
+    pub(crate) fn complete_native_turn(&mut self, result: Result<(), &str>) {
+        self._native_turn_active = false;
+        let _ = self._settle_stop(result);
+    }
+
     pub(crate) fn complete_rename(&mut self, request: u32, result: Result<(), &str>) {
         self._renames.remove(&request);
         self._settle_request(request, result);
     }
 
-    pub(crate) fn complete_if_idle(&mut self) {
-        if !self.has_background_work()
-            && let Some(operation) = &mut self._operation
+    pub(crate) fn complete_config(&mut self) {
+        if let Some(operation) = &mut self._operation
+            && matches!(operation.state, ConversationOperationState::Admitted {})
+            && self
+                ._config_submissions
+                .remove(&(self._binding.clone(), operation.submission_id.get()))
         {
             operation.state = ConversationOperationState::Completed {};
         }
+        self.complete_if_idle();
     }
 
-    pub(crate) fn complete_all(&mut self) {
-        if let Some(operation) = &mut self._operation {
+    pub(crate) fn complete_if_idle(&mut self) {
+        if !self.has_background_work()
+            && let Some(operation) = &mut self._operation
+            && matches!(operation.state, ConversationOperationState::Admitted {})
+        {
             operation.state = ConversationOperationState::Completed {};
         }
     }
@@ -121,21 +175,21 @@ impl SubmissionTracker {
     }
 
     pub(crate) fn fail_operation(&mut self, message: impl Into<LocalizedText>) {
+        self._pending_stop = None;
         if let Some(operation) = &mut self._operation {
-            let message = match message.into() {
-                LocalizedText::Literal(text) => {
-                    LocalizedText::Literal(text.chars().take(512).collect())
-                }
-                reference => reference
+            operation.state = ConversationOperationState::Failed {
+                message: Self::_sanitize_error(message.into())
             };
-            operation.state = ConversationOperationState::Failed { message };
         }
     }
 
     pub(crate) fn clear_for_failure(&mut self) {
         self._prompts.clear();
+        self._native_turn_active = false;
         self._renames.clear();
         self._requests.clear();
+        self._config_submissions.clear();
+        self._pending_stop = None;
     }
 
     pub(crate) fn rebind(&mut self) {
@@ -145,6 +199,8 @@ impl SubmissionTracker {
             self._provider_id, self._owner, self._binding_epoch
         );
         self._submission = 0;
+        self._config_submissions.clear();
+        self._pending_stop = None;
         self._operation = None;
     }
 
@@ -167,15 +223,66 @@ impl SubmissionTracker {
             ._requests
             .remove(&request)
             .and_then(|(binding, submission)| (binding == self._binding).then_some(submission));
-        if let Some(operation) = &mut self._operation
-            && Some(operation.submission_id.get()) == submission
+        if self._settle_stop(result) {
+            return;
+        }
+        let is_idle = !self.has_background_work();
+        let active_request_matches = self._operation.as_ref().is_some_and(|op| {
+            self._requests
+                .values()
+                .any(|(binding, id)| binding == &self._binding && *id == op.submission_id.get())
+        });
+        if let Some(operation) = &mut self._operation {
+            if Some(operation.submission_id.get()) == submission {
+                Self::_apply_result_to_operation(operation, result);
+            } else if is_idle
+                && !active_request_matches
+                && matches!(operation.state, ConversationOperationState::Admitted {})
+            {
+                operation.state = ConversationOperationState::Completed {};
+            }
+        }
+    }
+
+    fn _settle_stop(&mut self, result: Result<(), &str>) -> bool {
+        if !self.has_active_prompts()
+            && self
+                ._pending_stop
+                .as_ref()
+                .is_some_and(|(binding, _)| binding == &self._binding)
         {
-            operation.state = match result {
-                Ok(()) => ConversationOperationState::Completed {},
-                Err(error) => ConversationOperationState::Failed {
-                    message: error.chars().take(512).collect::<String>().into()
+            let (_, submission_id) = self._pending_stop.take().unwrap();
+            if let Some(operation) = &mut self._operation
+                && operation.submission_id == submission_id
+                && matches!(operation.state, ConversationOperationState::Admitted {})
+            {
+                Self::_apply_result_to_operation(operation, result);
+                return true;
+            }
+        }
+        false
+    }
+
+    fn _apply_result_to_operation(operation: &mut ConversationOperation, result: Result<(), &str>) {
+        operation.state = match result {
+            Ok(()) => ConversationOperationState::Completed {},
+            Err(error) => ConversationOperationState::Failed {
+                message: Self::_sanitize_error(LocalizedText::Literal(error.to_owned()))
+            }
+        };
+    }
+
+    fn _sanitize_error(message: LocalizedText) -> LocalizedText {
+        match message {
+            LocalizedText::Literal(text) => {
+                let sanitized = nanika_extension_chat::sanitize_metadata(&text, 512);
+                if sanitized.is_empty() {
+                    nanika_protocol::message("conversation-error", [])
+                } else {
+                    LocalizedText::Literal(sanitized)
                 }
-            };
+            }
+            reference => reference
         }
     }
 }

@@ -41,9 +41,6 @@ impl StateDocument for _ChatStateDocument {
                     .map_err(|_| "Unknown saved session provider.".to_owned())
             })
             .transpose()?;
-        if preferred.is_some_and(|provider| provider.adapter().is_err()) {
-            return Err("Unsupported saved session provider.".into());
-        }
         Ok(Self { saved, preferred })
     }
 
@@ -133,7 +130,7 @@ impl SessionState {
     /// Persist an explicit supported-provider choice even before a native session exists.
     pub fn select_provider(&mut self, provider: Provider) -> Result<(), &'static str> {
         let blocked = self._failed || self._client.has_unreconciled_write();
-        if provider.adapter().is_err() || (!self._client.pending() && (!self.loaded() || blocked)) {
+        if !self._client.pending() && (!self.loaded() || blocked) {
             return Err("Provider selection is not ready.");
         }
         if !self._client.pending() && !blocked && self.preferred == Some(provider) {

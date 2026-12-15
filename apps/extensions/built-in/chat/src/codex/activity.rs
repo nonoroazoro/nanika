@@ -62,12 +62,7 @@ pub(super) fn summary(item: &Value) -> Option<LocalizedText> {
         _ => ("conversation-activity-used", kind.into())
     };
     // Native commands can contain huge scripts. The full original stays in its document.
-    let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut excerpt: String = compact.chars().take(200).collect();
-    if compact.chars().count() > 200 {
-        excerpt.push('…');
-    }
-    Some(message(key, [("detail".into(), excerpt.into())]))
+    Some(crate::ProviderMessage::activity_summary(key, &text))
 }
 
 fn _string(value: &Value, key: &str) -> String {

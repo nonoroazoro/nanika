@@ -49,26 +49,31 @@ pub(super) fn request(
             ));
         }
     };
+    use nanika_protocol::ConversationPermissionOptionTone;
     let mut options = vec![
         (
             "Allow once".to_owned(),
             json!({"decision": "accept"}),
-            message("permission-allow-once", [])
+            message("permission-allow-once", []),
+            ConversationPermissionOptionTone::Allow
         ),
         (
             session_label.to_owned(),
             json!({"decision": "acceptForSession"}),
-            message(session_key, [])
+            message(session_key, []),
+            ConversationPermissionOptionTone::Allow
         ),
         (
             "Decline and continue".to_owned(),
             json!({"decision": "decline"}),
-            message("permission-decline", [])
+            message("permission-decline", []),
+            ConversationPermissionOptionTone::Deny
         ),
         (
             "Cancel the turn".to_owned(),
             json!({"decision": "cancel"}),
-            message("permission-cancel", [])
+            message("permission-cancel", []),
+            ConversationPermissionOptionTone::Deny
         ),
     ];
     let cancelled = if method == "item/permissions/requestApproval" {
@@ -85,17 +90,20 @@ pub(super) fn request(
             (
                 "Grant requested access for this turn".into(),
                 json!({"permissions": permissions, "scope": "turn"}),
-                message("permission-access-turn", [])
+                message("permission-access-turn", []),
+                ConversationPermissionOptionTone::Allow
             ),
             (
                 session_label.into(),
                 json!({"permissions": permissions, "scope": "session"}),
-                message(session_key, [])
+                message(session_key, []),
+                ConversationPermissionOptionTone::Allow
             ),
             (
                 "Do not grant additional access".into(),
                 json!({"permissions": {}, "scope": "turn"}),
-                message("permission-access-decline", [])
+                message("permission-access-decline", []),
+                ConversationPermissionOptionTone::Deny
             ),
         ];
         json!({"permissions": {}, "scope": "turn"})
@@ -107,7 +115,7 @@ pub(super) fn request(
             .get("proposedExecpolicyAmendment")
             .filter(|value| value.is_array())
         {
-            options.push(("Allow and save command rule".into(), json!({"decision": {"acceptWithExecpolicyAmendment": {"execpolicy_amendment": amendment}}}), message("permission-save-command", [])));
+            options.push(("Allow and save command rule".into(), json!({"decision": {"acceptWithExecpolicyAmendment": {"execpolicy_amendment": amendment}}}), message("permission-save-command", []), ConversationPermissionOptionTone::Allow));
         }
         if let Some(amendments) = params
             .get("proposedNetworkPolicyAmendments")
@@ -117,7 +125,7 @@ pub(super) fn request(
                 return Err(io::Error::other("Too many native network policy choices."));
             }
             for amendment in amendments {
-                options.push((format!("Save network rule: {amendment}"), json!({"decision": {"applyNetworkPolicyAmendment": {"network_policy_amendment": amendment}}}), message("permission-save-network", [("rule".into(), amendment.to_string().into())])));
+                options.push((format!("Save network rule: {amendment}"), json!({"decision": {"applyNetworkPolicyAmendment": {"network_policy_amendment": amendment}}}), message("permission-save-network", [("rule".into(), amendment.to_string().into())]), ConversationPermissionOptionTone::Allow));
             }
         }
     }
@@ -128,10 +136,13 @@ pub(super) fn request(
         options: options
             .iter()
             .enumerate()
-            .map(|(index, (name, _, _))| crate::ProviderPermissionOption {
-                id: index.to_string(),
-                name: name.clone()
-            })
+            .map(
+                |(index, (name, _, _, tone))| crate::ProviderPermissionOption {
+                    id: index.to_string(),
+                    name: name.clone(),
+                    tone: *tone
+                }
+            )
             .collect()
     };
     let responder = PermissionResponder::new(move |response| {
@@ -143,11 +154,14 @@ pub(super) fn request(
         request,
         responder,
         ApprovalChoices {
-            description_key,
-            labels: options.iter().map(|(_, _, label)| label.clone()).collect(),
+            description: message(description_key, [("provider".into(), "Codex".into())]),
+            labels: options
+                .iter()
+                .map(|(_, _, label, _)| label.clone())
+                .collect(),
             responses: options
                 .into_iter()
-                .map(|(_, response, _)| response)
+                .map(|(_, response, _, _)| response)
                 .collect(),
             cancelled
         }

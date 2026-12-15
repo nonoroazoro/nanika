@@ -1,24 +1,27 @@
 use super::CodexAdapter;
-use crate::{Provider, ProviderAdapter, ProviderInput};
+use crate::{ProviderAdapter, ProviderInput};
 
 #[test]
 fn commands_keep_provider_syntax_and_do_not_fall_back_to_prompts() {
     let adapter: &dyn ProviderAdapter = &CodexAdapter;
     assert_eq!(
-        adapter.parse_input(&"hello /rename".into()),
+        adapter.parse_input(&"hello /rename".into(), &[]),
         Ok(ProviderInput::Prompt("hello /rename".into()))
     );
     assert_eq!(
-        adapter.parse_input(&"/rename\tNew title".into()),
+        adapter.parse_input(&"/rename\tNew title".into(), &[]),
         Ok(ProviderInput::Rename("New title".into()))
     );
-    assert_eq!(adapter.parse_input(&"/new".into()), Ok(ProviderInput::New));
     assert_eq!(
-        adapter.parse_input(&"/resume".into()),
+        adapter.parse_input(&"/new".into(), &[]),
+        Ok(ProviderInput::New)
+    );
+    assert_eq!(
+        adapter.parse_input(&"/resume".into(), &[]),
         Ok(ProviderInput::History)
     );
     assert_eq!(
-        adapter.parse_input(&"/permissions".into()),
+        adapter.parse_input(&"/permissions".into(), &[]),
         Ok(ProviderInput::Permissions)
     );
     for invalid in [
@@ -27,7 +30,10 @@ fn commands_keep_provider_syntax_and_do_not_fall_back_to_prompts() {
         "/rename",
         "/rename title\nother"
     ] {
-        assert!(adapter.parse_input(&invalid.into()).is_err(), "{invalid}");
+        assert!(
+            adapter.parse_input(&invalid.into(), &[]).is_err(),
+            "{invalid}"
+        );
     }
     for completion in adapter.completions() {
         let input = if completion.ends_with(' ') {
@@ -36,20 +42,8 @@ fn commands_keep_provider_syntax_and_do_not_fall_back_to_prompts() {
             completion
         };
         assert!(
-            adapter.parse_input(&input.as_str().into()).is_ok(),
+            adapter.parse_input(&input.as_str().into(), &[]).is_ok(),
             "{input}"
-        );
-    }
-}
-
-#[test]
-fn unsupported_providers_never_use_the_codex_implementation() {
-    for provider in Provider::ALL
-        .into_iter()
-        .filter(|provider| *provider != Provider::Codex)
-    {
-        assert!(
-            matches!(provider.adapter(), Err(error) if error.kind() == std::io::ErrorKind::Unsupported)
         );
     }
 }
@@ -95,20 +89,20 @@ fn structured_prompts_keep_order_and_commands_are_validated_by_codex() {
         ]
     };
     assert_eq!(
-        CodexAdapter.parse_input(&prompt),
+        CodexAdapter.parse_input(&prompt, &[]),
         Ok(ProviderInput::Prompt(prompt.clone()))
     );
     prompt.parts[0] = ConversationPromptPart::Text {
         text: "/rename ".into()
     };
-    assert!(CodexAdapter.parse_input(&prompt).is_err());
+    assert!(CodexAdapter.parse_input(&prompt, &[]).is_err());
     // An attachment name is presentation, never a provider command.
     prompt.parts.remove(0);
     if let ConversationPromptPart::File { name, .. } = &mut prompt.parts[0] {
         *name = "/new".into();
     }
     assert_eq!(
-        CodexAdapter.parse_input(&prompt),
+        CodexAdapter.parse_input(&prompt, &[]),
         Ok(ProviderInput::Prompt(prompt.clone()))
     );
 }

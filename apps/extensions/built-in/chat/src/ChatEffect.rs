@@ -15,6 +15,7 @@ pub(crate) enum ChatEffect {
         owner: u64,
         provider: Provider,
         executable: ResolvedExecutable,
+        proxy: Option<String>,
         directory: PathBuf,
         initial: Option<SessionLocator>
     },
@@ -33,5 +34,15 @@ pub(crate) enum ChatEffect {
         previous: u64,
         current: u64
     },
-    CloseHistory
+    CloseHistory,
+    TestProxy {
+        request_id: String,
+        generation: u64,
+        proxy: String
+    },
+    DiagnoseProxy {
+        owner: u64,
+        proxy: String,
+        error: String
+    }
 }

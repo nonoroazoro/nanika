@@ -29,7 +29,7 @@ fn superseding_an_active_probe_publishes_only_the_latest_configuration() {
         ChatEvent::Discovered { ticket, result } => {
             assert_eq!(ticket, latest);
             let results = result.unwrap();
-            assert_eq!(results.len(), 5);
+            assert_eq!(results.len(), Provider::ALL.len());
             assert!(
                 results
                     .iter()
@@ -48,7 +48,7 @@ fn superseding_an_active_probe_publishes_only_the_latest_configuration() {
             .scan(&_disabled(), || false)
             .unwrap()
             .len(),
-        5
+        Provider::ALL.len()
     );
 }
 
@@ -71,12 +71,14 @@ fn shutdown_releases_a_worker_waiting_to_publish_into_a_full_inbox() {
 fn _disabled() -> ChatConfig {
     ChatConfig {
         directory: None,
+        proxy: None,
         providers: Provider::ALL
             .into_iter()
             .map(|provider| ProviderSettings {
                 provider,
                 enabled: false,
-                executable: None
+                executable: None,
+                proxy: None
             })
             .collect()
     }

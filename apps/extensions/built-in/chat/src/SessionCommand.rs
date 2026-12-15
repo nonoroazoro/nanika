@@ -1,6 +1,6 @@
 /// Commands admitted by the conversation owner. Hiding presentation sends no command.
 pub enum SessionCommand {
-    SetModel {
+    SetConfig {
         config: String,
         value: String
     },
@@ -23,9 +23,7 @@ pub enum SessionCommand {
     SetMode {
         mode: String
     },
-    New {
-        directory: std::path::PathBuf
-    },
+    New,
     Stop
 }
 

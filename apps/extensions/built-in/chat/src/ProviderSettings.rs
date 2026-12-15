@@ -5,5 +5,6 @@ use std::path::PathBuf;
 pub struct ProviderSettings {
     pub provider: crate::Provider,
     pub enabled: bool,
-    pub executable: Option<PathBuf>
+    pub executable: Option<PathBuf>,
+    pub proxy: Option<String>
 }

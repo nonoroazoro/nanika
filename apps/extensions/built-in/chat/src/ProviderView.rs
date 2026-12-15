@@ -1,6 +1,7 @@
-use nanika_extension_chat::{Provider, ProviderDetection, ProviderInstallation};
+use nanika_extension_chat::{Provider, ProviderDetection, ProviderInstallation, sanitize_metadata};
 use nanika_protocol::{
-    ListItem, ListLayout, ListSection, ListSelection, ListView, LocalizedText, View, message
+    ListItem, ListLayout, ListSection, ListSelection, ListView, LocalizedText, View, ViewMetadata,
+    ViewMetadataTone, message
 };
 
 /// Transient provider overview. No transcript, native title or installation database is stored.
@@ -15,7 +16,7 @@ pub(crate) struct ProviderView {
     pub collection: u64,
     pub open: bool,
     pub session_provider: Option<Provider>,
-    pub session_context: Vec<nanika_protocol::ViewMetadata>
+    pub session_context: Vec<ViewMetadata>
 }
 
 #[cfg(test)]
@@ -25,41 +26,25 @@ mod tests;
 impl ProviderView {
     pub(crate) fn publication(&self) -> View {
         let query = self.query.to_lowercase();
-        let detected = self.installations.iter().any(|installation| {
-            matches!(installation.detection, ProviderDetection::Detected { .. })
-        });
-        let items: Vec<_> = Provider::ALL
+        let has_installations = !self.installations.is_empty();
+        let mut entries: Vec<_> = Provider::ALL
             .into_iter()
-            .filter(|provider| {
-                self.installations.iter().any(|installation| {
-                    installation.provider == *provider
-                        && matches!(installation.detection, ProviderDetection::Detected { .. })
-                }) && provider.name().to_lowercase().contains(&query)
+            .filter_map(|provider| {
+                let installation = self
+                    .installations
+                    .iter()
+                    .find(|item| item.provider == provider)?;
+                provider
+                    .name()
+                    .to_lowercase()
+                    .contains(&query)
+                    .then_some((provider, installation))
             })
-            .map(|provider| ListItem {
-                id: provider.id().into(),
-                title: provider.name().into(),
-                subtitle: self.installations.iter().find_map(|installation| {
-                    if installation.provider != provider {
-                        return None;
-                    }
-                    match &installation.detection {
-                        ProviderDetection::Detected { version, .. } => Some(version.clone().into()),
-                        _ => None
-                    }
-                }),
-                icon: Some(nanika_protocol::ViewItemIcon::Package {
-                    path: format!("assets/providers/{}.png", provider.id())
-                }),
-                actions: if provider.adapter().is_ok() {
-                    vec![nanika_protocol::Action::primary(
-                        "chat",
-                        message("action-open-conversation", [])
-                    )]
-                } else {
-                    Vec::new()
-                }
-            })
+            .collect();
+        entries.sort_by_key(|(_, installation)| _tier(&installation.detection));
+        let items: Vec<_> = entries
+            .into_iter()
+            .map(|(provider, installation)| _item(provider, installation))
             .collect();
         let selection = self
             .selected
@@ -82,15 +67,17 @@ impl ProviderView {
                 search_placeholder: message("provider-search", []),
                 search_text: self.query.clone(),
                 empty_title: message(
-                    if detected {
+                    if has_installations {
                         "provider-empty"
+                    } else if self.failure {
+                        "provider-discovery-failed"
                     } else {
                         "provider-none"
                     },
                     []
                 ),
                 empty_description: message(
-                    if detected {
+                    if has_installations {
                         "provider-empty-description"
                     } else {
                         "provider-none-description"
@@ -99,7 +86,7 @@ impl ProviderView {
                 ),
                 has_more: false,
                 empty_loading: self.scanning.then(|| message("provider-scanning", [])),
-                empty_configuration: (!detected && !self.scanning).then(|| {
+                empty_configuration: (!has_installations && !self.scanning).then(|| {
                     nanika_protocol::ViewConfigurationControl {
                         title: message("action-open-settings", []),
                         directory_key: None
@@ -146,43 +133,84 @@ impl ProviderView {
     }
 
     fn _detail(&self, provider: Provider) -> nanika_protocol::DetailView {
-        use nanika_protocol::{DetailContent, DetailView, TextDocumentIndex, ViewMetadata};
+        use nanika_protocol::{DetailContent, DetailView, TextDocumentIndex};
         let installation = self
             .installations
             .iter()
             .find(|item| item.provider == provider);
-        let unknown = || message("context-unknown", []);
-        let path = installation
-            .and_then(|item| item.executable.as_ref())
-            .and_then(|executable| executable.candidate.launch_path.to_str())
-            .filter(|path| path.len() <= 4096)
-            .map(|path| path.to_owned().into())
-            .unwrap_or_else(unknown);
-        let version = installation
-            .and_then(|item| match &item.detection {
-                ProviderDetection::Detected { version } => Some(version.clone().into()),
-                _ => None
-            })
-            .unwrap_or_else(unknown);
-        let mut metadata = vec![
-            ViewMetadata {
-                copyable: None,
-                title: message("provider-command", []),
-                value: path.into()
-            },
-            ViewMetadata {
-                copyable: None,
-                title: message("provider-version", []),
-                value: version.into()
-            },
-            ViewMetadata {
-                copyable: None,
-                title: message("provider-status", []),
-                value: self._status(provider).into()
-            },
-        ];
-        if self.session_provider == Some(provider) {
-            metadata.extend(self.session_context.clone());
+        let command_path = installation.and_then(|item| {
+            item.executable
+                .as_ref()
+                .and_then(|executable| executable.candidate.launch_path.to_str())
+                .or_else(|| {
+                    item.configured_path
+                        .as_deref()
+                        .and_then(|path| path.to_str())
+                })
+                .filter(|path| path.len() <= 4096)
+        });
+        let mut metadata = Vec::new();
+        match installation.map(|item| &item.detection) {
+            Some(ProviderDetection::Detected { version }) => {
+                if let Some(path) = command_path {
+                    metadata.push(ViewMetadata {
+                        copyable: None,
+                        tone: None,
+                        title: message("provider-command", []),
+                        value: sanitize_metadata(path, 2_048).into()
+                    });
+                }
+                metadata.push(ViewMetadata {
+                    copyable: None,
+                    tone: None,
+                    title: message("provider-version", []),
+                    value: sanitize_metadata(version, 2_048).into()
+                });
+                metadata.push(ViewMetadata {
+                    copyable: None,
+                    tone: Some(ViewMetadataTone::Positive),
+                    title: message("provider-status", []),
+                    value: self._status(provider).into()
+                });
+                if self.session_provider == Some(provider) {
+                    metadata.extend(self.session_context.clone());
+                }
+            }
+            Some(
+                detection @ (ProviderDetection::InvalidOverride(_)
+                | ProviderDetection::WrongExecutable
+                | ProviderDetection::InvalidVersion
+                | ProviderDetection::TimedOut
+                | ProviderDetection::Failed(_))
+            ) => {
+                if let Some(path) = command_path {
+                    metadata.push(ViewMetadata {
+                        copyable: None,
+                        tone: None,
+                        title: message("provider-command", []),
+                        value: sanitize_metadata(path, 2_048).into()
+                    });
+                }
+                let tone = if matches!(detection, ProviderDetection::TimedOut) {
+                    ViewMetadataTone::Warning
+                } else {
+                    ViewMetadataTone::Danger
+                };
+                metadata.push(ViewMetadata {
+                    copyable: None,
+                    tone: Some(tone),
+                    title: message("provider-status", []),
+                    value: self._status(provider).into()
+                });
+            }
+            Some(ProviderDetection::NotInstalled | ProviderDetection::Disabled) | None => {
+                metadata.push(ViewMetadata {
+                    copyable: None,
+                    tone: Some(ViewMetadataTone::Muted),
+                    title: message("provider-status", []),
+                    value: self._status(provider).into()
+                });
+            }
         }
         let value = provider.name().to_owned();
         let document = TextDocumentIndex::new(
@@ -220,17 +248,78 @@ impl ProviderView {
             ProviderDetection::TimedOut => "provider-timeout",
             ProviderDetection::WrongExecutable => "provider-wrong-executable",
             ProviderDetection::InvalidVersion => "provider-invalid-version",
-            ProviderDetection::Detected { version } => {
-                return message(
-                    if provider.adapter().is_ok() {
-                        "provider-ready"
-                    } else {
-                        "provider-detected"
-                    },
-                    [("version".into(), version.clone().into())]
-                );
-            }
+            ProviderDetection::Detected { .. } => "provider-ready"
         };
         message(reference, [])
+    }
+}
+
+fn _tier(detection: &ProviderDetection) -> u8 {
+    match detection {
+        ProviderDetection::Detected { .. } => 0,
+        ProviderDetection::InvalidOverride(_)
+        | ProviderDetection::WrongExecutable
+        | ProviderDetection::InvalidVersion
+        | ProviderDetection::TimedOut
+        | ProviderDetection::Failed(_) => 1,
+        ProviderDetection::NotInstalled | ProviderDetection::Disabled => 2
+    }
+}
+
+fn _item(provider: Provider, installation: &ProviderInstallation) -> ListItem {
+    let (subtitle, muted, actions) = match &installation.detection {
+        ProviderDetection::Detected { version } => (
+            Some(sanitize_metadata(version, 512).into()),
+            false,
+            vec![nanika_protocol::Action::primary(
+                "chat",
+                message("action-open-conversation", [])
+            )]
+        ),
+        ProviderDetection::InvalidOverride(_) => (
+            Some(message("provider-subtitle-invalid-override", [])),
+            false,
+            Vec::new()
+        ),
+        ProviderDetection::WrongExecutable => (
+            Some(message("provider-subtitle-wrong-executable", [])),
+            false,
+            Vec::new()
+        ),
+        ProviderDetection::InvalidVersion => (
+            Some(message("provider-subtitle-invalid-version", [])),
+            false,
+            Vec::new()
+        ),
+        ProviderDetection::TimedOut => (
+            Some(message("provider-subtitle-timeout", [])),
+            false,
+            Vec::new()
+        ),
+        ProviderDetection::Failed(_) => (
+            Some(message("provider-subtitle-failed", [])),
+            false,
+            Vec::new()
+        ),
+        ProviderDetection::NotInstalled => (
+            Some(message("provider-subtitle-not-installed", [])),
+            true,
+            Vec::new()
+        ),
+        ProviderDetection::Disabled => (
+            Some(message("provider-subtitle-disabled", [])),
+            true,
+            Vec::new()
+        )
+    };
+    ListItem {
+        id: provider.id().into(),
+        title: provider.name().into(),
+        subtitle,
+        icon: Some(nanika_protocol::ViewItemIcon::Package {
+            path: format!("assets/providers/{}.png", provider.id())
+        }),
+        muted,
+        actions
     }
 }

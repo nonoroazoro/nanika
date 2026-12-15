@@ -1,4 +1,5 @@
 use super::*;
+use crate::codex::open_connection;
 use futures_lite::{
     future::{block_on, zip},
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader}
@@ -18,7 +19,7 @@ fn stop_during_streaming_keeps_text_and_sends_one_interrupt() {
         let mut peer_reader =
             BufReader::new(async_io::Async::new(peer.try_clone().unwrap()).unwrap());
         let mut peer_writer = async_io::Async::new(peer).unwrap();
-        let mut connection = CodexConnection::new(reader, writer, 1_048_576.try_into().unwrap());
+        let mut connection = open_connection(reader, writer, 1_048_576.try_into().unwrap());
         let (commands, mut input) = mpsc::channel(5);
         let commands = Mutex::new(commands);
         let observed = Arc::new(Mutex::new(Vec::new()));
@@ -33,7 +34,7 @@ fn stop_during_streaming_keeps_text_and_sends_one_interrupt() {
             {
                 let mut commands = commands.lock().unwrap();
                 commands
-                    .try_send(SessionCommand::SetModel {
+                    .try_send(SessionCommand::SetConfig {
                         config: "model".into(),
                         value: "model-b".into()
                     })
@@ -61,13 +62,14 @@ fn stop_during_streaming_keeps_text_and_sends_one_interrupt() {
         };
         let mut selected = CodexSession {
             settings: _settings(&locator),
-            locator
+            locator,
+            pending_prompts: crate::PendingPromptQueue::new()
         };
         let catalog = serde_json::to_vec(&json!({"id":1,"result":{"data":[{"model":"model-a","displayName":"Model A"},{"model":"model-b","displayName":"Model B"}],"nextCursor":null}})).unwrap();
         let mut catalog_wire = catalog;
         catalog_wire.push(b'\n');
         let mut catalog_output = Vec::new();
-        let mut catalog_connection = CodexConnection::new(
+        let mut catalog_connection = open_connection(
             futures_lite::io::Cursor::new(catalog_wire),
             &mut catalog_output,
             1_048_576.try_into().unwrap()
@@ -157,7 +159,10 @@ fn native_permission_retains_details_choices_and_response_authority() {
         )
         .unwrap();
         assert_eq!(request.input, params);
-        assert_eq!(options.description_key, "permission-command");
+        assert_eq!(
+            options.description,
+            nanika_protocol::message("permission-command", [("provider".into(), "Codex".into())])
+        );
         assert_eq!(options.labels.len(), options.responses.len());
         assert_eq!(
             options.labels[0],
@@ -255,7 +260,7 @@ fn _replay_notifications(notifications: Vec<Value>) -> (io::Result<()>, Vec<Sess
             .into_iter()
             .map(|frame| format!("{frame}\n"))
             .collect::<String>();
-        let mut connection = CodexConnection::new(
+        let mut connection = open_connection(
             futures_lite::io::Cursor::new(wire),
             Vec::new(),
             4096.try_into().unwrap()
@@ -267,7 +272,8 @@ fn _replay_notifications(notifications: Vec<Value>) -> (io::Result<()>, Vec<Sess
         };
         let mut selected = CodexSession {
             settings: _settings(&locator),
-            locator
+            locator,
+            pending_prompts: crate::PendingPromptQueue::new()
         };
         let events = Mutex::new(Vec::new());
         let result = run(
@@ -315,7 +321,7 @@ fn streaming_submission_uses_native_steer_with_current_thread_and_turn() {
         let mut peer_reader =
             BufReader::new(async_io::Async::new(peer.try_clone().unwrap()).unwrap());
         let mut peer_writer = async_io::Async::new(peer).unwrap();
-        let mut connection = CodexConnection::new(reader, writer, 1_048_576.try_into().unwrap());
+        let mut connection = open_connection(reader, writer, 1_048_576.try_into().unwrap());
         let (commands, mut input) = mpsc::channel(2);
         let commands = Mutex::new(commands);
         let observed = Arc::new(Mutex::new(Vec::new()));
@@ -345,7 +351,8 @@ fn streaming_submission_uses_native_steer_with_current_thread_and_turn() {
         };
         let mut selected = CodexSession {
             settings: _settings(&locator),
-            locator
+            locator,
+            pending_prompts: crate::PendingPromptQueue::new()
         };
         let mut request = 0;
         let task = run(
@@ -391,23 +398,6 @@ fn streaming_submission_uses_native_steer_with_current_thread_and_turn() {
 }
 
 #[test]
-fn item_notification_envelope_retains_native_time() {
-    let (result, events) = _replay_notifications(vec![
-        json!({"method":"item/completed", "params":{"threadId":"thread-1","turnId":"turn-1","completedAtMs":1700000002123_i64,"item":{"id":"reply","type":"agentMessage","text":"Timed reply"}}}),
-        json!({"method":"turn/completed", "params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}}),
-    ]);
-    result.unwrap();
-    let message = events
-        .iter()
-        .find_map(|event| match event {
-            SessionEvent::Message { message, .. } => Some(message),
-            _ => None
-        })
-        .unwrap();
-    assert_eq!(message.timestamp, Some(1700000002));
-}
-
-#[test]
 fn steering_waits_for_bound_turn_id_and_rejects_invalid_input() {
     block_on(async {
         let (client, peer) = UnixStream::pair().unwrap();
@@ -416,7 +406,7 @@ fn steering_waits_for_bound_turn_id_and_rejects_invalid_input() {
         let mut peer_reader =
             BufReader::new(async_io::Async::new(peer.try_clone().unwrap()).unwrap());
         let mut peer_writer = async_io::Async::new(peer).unwrap();
-        let mut connection = CodexConnection::new(reader, writer, 1_048_576.try_into().unwrap());
+        let mut connection = open_connection(reader, writer, 1_048_576.try_into().unwrap());
         let (mut commands, mut input) = mpsc::channel(4);
         // Send both an invalid empty steer and a valid steer BEFORE turn/started or turn/start reply arrives.
         commands
@@ -443,7 +433,8 @@ fn steering_waits_for_bound_turn_id_and_rejects_invalid_input() {
         };
         let mut selected = CodexSession {
             settings: _settings(&locator),
-            locator
+            locator,
+            pending_prompts: crate::PendingPromptQueue::new()
         };
         let mut request = 0;
         let task = run(
@@ -495,5 +486,985 @@ fn steering_waits_for_bound_turn_id_and_rejects_invalid_input() {
                 result: Ok(())
             }
         )));
+    });
+}
+
+#[test]
+fn steer_rejected_by_turn_completion_race_recovers_as_deferred_turn() {
+    block_on(async {
+        let (client, peer) = UnixStream::pair().unwrap();
+        let reader = async_io::Async::new(client.try_clone().unwrap()).unwrap();
+        let writer = async_io::Async::new(client).unwrap();
+        let mut peer_reader =
+            BufReader::new(async_io::Async::new(peer.try_clone().unwrap()).unwrap());
+        let mut peer_writer = async_io::Async::new(peer).unwrap();
+        let mut connection = open_connection(reader, writer, 1_048_576.try_into().unwrap());
+        let (mut commands, mut input) = mpsc::channel(4);
+        let observed = Arc::new(Mutex::new(Vec::new()));
+        let collected = Arc::clone(&observed);
+        let events = |event| {
+            collected.lock().unwrap().push(event);
+            Ok(())
+        };
+        let locator = crate::session::SessionLocator {
+            session_id: "thread-1".into(),
+            directory: std::env::temp_dir()
+        };
+        let mut selected = CodexSession {
+            settings: _settings(&locator),
+            locator,
+            pending_prompts: crate::PendingPromptQueue::new()
+        };
+        let mut request = 0;
+        let task = run(
+            &mut connection,
+            &mut request,
+            &mut input,
+            &mut selected,
+            1,
+            "first".into(),
+            &events
+        );
+        let server = async {
+            let start = _read(&mut peer_reader).await;
+            _write(
+                &mut peer_writer,
+                json!({"id": start["id"], "result": {"turn": {"id": "turn-1", "status": "inProgress", "items": []}}})
+            )
+            .await;
+
+            commands
+                .try_send(SessionCommand::Prompt {
+                    submission: 2,
+                    text: "race follow up".into()
+                })
+                .unwrap();
+            let steer = _read(&mut peer_reader).await;
+            assert_eq!(steer["method"], "turn/steer");
+            _write(
+                &mut peer_writer,
+                json!({
+                    "id": steer["id"],
+                    "error": {"code": -32000, "message": "expectedTurnId turn-1 is no longer active"}
+                })
+            )
+            .await;
+            _write(
+                &mut peer_writer,
+                json!({"method": "turn/completed", "params": {"threadId": "thread-1", "turn": {"id": "turn-1", "status": "completed", "items": []}}})
+            )
+            .await;
+        };
+        let (result, ()) = race(zip(task, server), async {
+            async_io::Timer::after(Duration::from_secs(3)).await;
+            panic!("codex steer race recovery check timed out")
+        })
+        .await;
+        result.unwrap();
+        assert_eq!(selected.pending_prompts.len(), 1);
+        let (queued_sub, queued_prompt) = selected.pending_prompts.pop_front().unwrap();
+        assert_eq!(queued_sub, 2);
+        assert_eq!(queued_prompt.text(), "race follow up");
+        assert!(
+            !observed
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|event| matches!(event, SessionEvent::Steered { result: Err(_), .. }))
+        );
+    });
+}
+
+#[test]
+fn stop_cancels_pre_stop_pending_and_deferred_prompts_but_keeps_post_stop() {
+    block_on(async {
+        let (client, peer) = UnixStream::pair().unwrap();
+        let reader = async_io::Async::new(client.try_clone().unwrap()).unwrap();
+        let writer = async_io::Async::new(client).unwrap();
+        let mut peer_reader =
+            BufReader::new(async_io::Async::new(peer.try_clone().unwrap()).unwrap());
+        let mut peer_writer = async_io::Async::new(peer).unwrap();
+        let mut connection = open_connection(reader, writer, 1_048_576.try_into().unwrap());
+        let (mut commands, mut input) = mpsc::channel(8);
+        let observed = Arc::new(Mutex::new(Vec::new()));
+        let collected = Arc::clone(&observed);
+        let (steered_tx, steered_rx) = futures_channel::oneshot::channel();
+        let steered_sig = Mutex::new(Some(steered_tx));
+        let (barrier_tx, barrier_rx) = futures_channel::oneshot::channel();
+        let barrier_sig = Mutex::new(Some(barrier_tx));
+        let events = |event| {
+            match &event {
+                SessionEvent::Message { .. } => {
+                    if let Some(tx) = steered_sig.lock().unwrap().take() {
+                        let _ = tx.send(());
+                    }
+                }
+                SessionEvent::Configured { .. } => {
+                    if let Some(tx) = barrier_sig.lock().unwrap().take() {
+                        let _ = tx.send(());
+                    }
+                }
+                _ => {}
+            }
+            collected.lock().unwrap().push(event);
+            Ok(())
+        };
+        let locator = crate::session::SessionLocator {
+            session_id: "thread-1".into(),
+            directory: std::env::temp_dir()
+        };
+        let mut selected = CodexSession {
+            settings: _settings(&locator),
+            locator,
+            pending_prompts: crate::PendingPromptQueue::new()
+        };
+        let mut request = 0;
+        let task = run(
+            &mut connection,
+            &mut request,
+            &mut input,
+            &mut selected,
+            1,
+            "first".into(),
+            &events
+        );
+        let server = async {
+            let start = _read(&mut peer_reader).await;
+            _write(
+                &mut peer_writer,
+                json!({"id": start["id"], "result": {"turn": {"id": "turn-1", "status": "inProgress", "items": []}}})
+            )
+            .await;
+
+            commands
+                .try_send(SessionCommand::Prompt {
+                    submission: 11,
+                    text: "steer before stop".into()
+                })
+                .unwrap();
+            let steer = _read(&mut peer_reader).await;
+            assert_eq!(steer["method"], "turn/steer");
+            _write(
+                &mut peer_writer,
+                json!({
+                    "id": steer["id"],
+                    "error": {"code": -32000, "message": "expectedTurnId turn-1 is no longer active"}
+                })
+            )
+            .await;
+            _write(
+                &mut peer_writer,
+                json!({
+                    "method": "item/agentMessage/delta",
+                    "params": {"threadId": "thread-1", "turnId": "turn-1", "itemId": "message-barrier", "delta": "."}
+                })
+            )
+            .await;
+            let _ = steered_rx.await;
+
+            commands.try_send(SessionCommand::Stop).unwrap();
+            let interrupt = _read(&mut peer_reader).await;
+            assert_eq!(interrupt["method"], "turn/interrupt");
+            commands
+                .try_send(SessionCommand::Prompt {
+                    submission: 12,
+                    text: "queued after stop".into()
+                })
+                .unwrap();
+            commands
+                .try_send(SessionCommand::SetMode {
+                    mode: "workspace-write".into()
+                })
+                .unwrap();
+            let _ = barrier_rx.await;
+            _write(
+                &mut peer_writer,
+                json!({"id": interrupt["id"], "result": {}})
+            )
+            .await;
+            _write(
+                &mut peer_writer,
+                json!({"method": "turn/completed", "params": {"threadId": "thread-1", "turn": {"id": "turn-1", "status": "interrupted", "items": []}}})
+            )
+            .await;
+        };
+        let (result, ()) = race(zip(task, server), async {
+            async_io::Timer::after(Duration::from_secs(3)).await;
+            panic!("codex stop pre/post prompt test timed out")
+        })
+        .await;
+        result.unwrap();
+        assert_eq!(selected.pending_prompts.len(), 1);
+        let (queued_sub, queued_prompt) = selected.pending_prompts.pop_front().unwrap();
+        assert_eq!(queued_sub, 12);
+        assert_eq!(queued_prompt.text(), "queued after stop");
+        let recorded = observed.lock().unwrap();
+        assert!(recorded.iter().any(|event| matches!(
+            event,
+            SessionEvent::Finished {
+                submission: 11,
+                result: Ok(ProviderTurnOutcome::Cancelled)
+            }
+        )));
+    });
+}
+
+#[test]
+fn started_at_from_turn_started_survives_turn_completed_without_timestamp() {
+    block_on(async {
+        let (client, peer) = UnixStream::pair().unwrap();
+        let reader = async_io::Async::new(client.try_clone().unwrap()).unwrap();
+        let writer = async_io::Async::new(client).unwrap();
+        let mut peer_reader =
+            BufReader::new(async_io::Async::new(peer.try_clone().unwrap()).unwrap());
+        let mut peer_writer = async_io::Async::new(peer).unwrap();
+        let mut connection = open_connection(reader, writer, 1_048_576.try_into().unwrap());
+        let (_commands, mut input) = mpsc::channel(2);
+        let observed = Arc::new(Mutex::new(Vec::new()));
+        let collected = Arc::clone(&observed);
+        let events = |event| {
+            collected.lock().unwrap().push(event);
+            Ok(())
+        };
+        let locator = crate::session::SessionLocator {
+            session_id: "thread-1".into(),
+            directory: std::env::temp_dir()
+        };
+        let mut selected = CodexSession {
+            settings: _settings(&locator),
+            locator,
+            pending_prompts: crate::PendingPromptQueue::new()
+        };
+        let mut request = 0;
+        let task = run(
+            &mut connection,
+            &mut request,
+            &mut input,
+            &mut selected,
+            1,
+            "hello".into(),
+            &events
+        );
+        let server = async {
+            let start = _read(&mut peer_reader).await;
+            _write(
+                &mut peer_writer,
+                json!({"id": start["id"], "result": {"turn": {"id": "turn-1", "status": "inProgress", "items": [], "startedAt": 1_700_000_000}}})
+            )
+            .await;
+            _write(
+                &mut peer_writer,
+                json!({
+                    "method": "turn/started",
+                    "params": {
+                        "threadId": "thread-1",
+                        "turn": {"id": "turn-1", "status": "inProgress", "items": []}
+                    }
+                })
+            )
+            .await;
+            _write(
+                &mut peer_writer,
+                json!({
+                    "method": "item/completed",
+                    "params": {
+                        "threadId": "thread-1",
+                        "turnId": "turn-1",
+                        "item": {"id": "msg-1", "type": "agentMessage", "text": "done"}
+                    }
+                })
+            )
+            .await;
+            _write(
+                &mut peer_writer,
+                json!({
+                    "method": "turn/completed",
+                    "params": {
+                        "threadId": "thread-1",
+                        "turn": {"id": "turn-1", "status": "completed", "items": [], "durationMs": 4200}
+                    }
+                })
+            )
+            .await;
+        };
+        let (result, ()) = race(zip(task, server), async {
+            async_io::Timer::after(Duration::from_secs(3)).await;
+            panic!("codex started_at preservation test timed out")
+        })
+        .await;
+        result.unwrap();
+        let recorded = observed.lock().unwrap();
+        assert!(recorded.iter().any(|event| matches!(
+            event,
+            SessionEvent::Message { message, .. }
+                if message.id == "msg-1" && message.timestamp == Some(1_700_000_000)
+        )));
+        assert!(recorded.iter().any(|event| matches!(
+            event,
+            SessionEvent::TurnTiming {
+                duration_ms: Some(4200),
+                ..
+            }
+        )));
+    });
+}
+
+#[test]
+fn interrupt_error_resets_stopping_and_permission_during_stopping_auto_cancels() {
+    block_on(async {
+        let (client, peer) = UnixStream::pair().unwrap();
+        let reader = async_io::Async::new(client.try_clone().unwrap()).unwrap();
+        let writer = async_io::Async::new(client).unwrap();
+        let mut peer_reader =
+            BufReader::new(async_io::Async::new(peer.try_clone().unwrap()).unwrap());
+        let mut peer_writer = async_io::Async::new(peer).unwrap();
+        let mut connection = open_connection(reader, writer, 1_048_576.try_into().unwrap());
+        let (mut commands, mut input) = mpsc::channel(4);
+        let (stop_failed_tx, stop_failed_rx) = futures_channel::oneshot::channel();
+        let stop_failed_tx = Mutex::new(Some(stop_failed_tx));
+        let observed = Arc::new(Mutex::new(Vec::new()));
+        let collected = Arc::clone(&observed);
+        let events = |event| {
+            if matches!(
+                event,
+                SessionEvent::Failed {
+                    operation: "stop",
+                    ..
+                }
+            ) && let Some(tx) = stop_failed_tx.lock().unwrap().take()
+            {
+                let _ = tx.send(());
+            }
+            collected.lock().unwrap().push(event);
+            Ok(())
+        };
+        let locator = crate::session::SessionLocator {
+            session_id: "thread-1".into(),
+            directory: std::env::temp_dir()
+        };
+        let mut selected = CodexSession {
+            settings: _settings(&locator),
+            locator,
+            pending_prompts: crate::PendingPromptQueue::new()
+        };
+        let mut request = 0;
+        let task = run(
+            &mut connection,
+            &mut request,
+            &mut input,
+            &mut selected,
+            1,
+            "first".into(),
+            &events
+        );
+        let server = async {
+            let start = _read(&mut peer_reader).await;
+            _write(
+                &mut peer_writer,
+                json!({"id": start["id"], "result": {"turn": {"id": "turn-1", "status": "inProgress", "items": []}}})
+            )
+            .await;
+
+            commands.try_send(SessionCommand::Stop).unwrap();
+            let first_interrupt = _read(&mut peer_reader).await;
+            assert_eq!(first_interrupt["method"], "turn/interrupt");
+
+            _write(
+                &mut peer_writer,
+                json!({
+                    "id": "perm-during-stop",
+                    "method": "item/commandExecution/requestApproval",
+                    "params": {"threadId": "thread-1", "turnId": "turn-1", "itemId": "cmd-1", "command": "ls"}
+                })
+            )
+            .await;
+            let perm_reply = _read(&mut peer_reader).await;
+            assert_eq!(perm_reply["id"], "perm-during-stop");
+            assert_eq!(perm_reply["result"]["decision"], "cancel");
+
+            _write(
+                &mut peer_writer,
+                json!({"id": first_interrupt["id"], "error": {"code": -32000, "message": "interrupt failed"}})
+            )
+            .await;
+            stop_failed_rx.await.unwrap();
+            commands.try_send(SessionCommand::Stop).unwrap();
+            let second_interrupt = _read(&mut peer_reader).await;
+            assert_eq!(second_interrupt["method"], "turn/interrupt");
+            _write(
+                &mut peer_writer,
+                json!({"id": second_interrupt["id"], "result": {}})
+            )
+            .await;
+            _write(
+                &mut peer_writer,
+                json!({"method": "turn/completed", "params": {"threadId": "thread-1", "turn": {"id": "turn-1", "status": "interrupted", "items": []}}})
+            )
+            .await;
+        };
+        let (result, ()) = race(zip(task, server), async {
+            async_io::Timer::after(Duration::from_secs(3)).await;
+            panic!("codex interrupt retry test timed out")
+        })
+        .await;
+        result.unwrap();
+        let recorded = observed.lock().unwrap();
+        assert!(
+            !recorded
+                .iter()
+                .any(|event| matches!(event, SessionEvent::Permission { .. }))
+        );
+        assert!(recorded.iter().any(|event| matches!(
+            event,
+            SessionEvent::Failed {
+                operation: "stop",
+                ..
+            }
+        )));
+    });
+}
+
+#[test]
+fn stop_cancels_pending_permission_and_emits_permission_resolved() {
+    block_on(async {
+        let (client, peer) = UnixStream::pair().unwrap();
+        let reader = async_io::Async::new(client.try_clone().unwrap()).unwrap();
+        let writer = async_io::Async::new(client).unwrap();
+        let mut peer_reader =
+            BufReader::new(async_io::Async::new(peer.try_clone().unwrap()).unwrap());
+        let mut peer_writer = async_io::Async::new(peer).unwrap();
+        let mut connection = open_connection(reader, writer, 1_048_576.try_into().unwrap());
+        let (mut commands, mut input) = mpsc::channel(4);
+        let (perm_tx, perm_rx) = futures_channel::oneshot::channel();
+        let perm_tx = Mutex::new(Some(perm_tx));
+        let observed = Arc::new(Mutex::new(Vec::new()));
+        let collected = Arc::clone(&observed);
+        let events = |event| {
+            if let SessionEvent::Permission { native_id, .. } = &event
+                && let Some(tx) = perm_tx.lock().unwrap().take()
+            {
+                let _ = tx.send(native_id.clone());
+            }
+            collected.lock().unwrap().push(event);
+            Ok(())
+        };
+        let locator = crate::session::SessionLocator {
+            session_id: "thread-1".into(),
+            directory: std::env::temp_dir()
+        };
+        let mut selected = CodexSession {
+            settings: _settings(&locator),
+            locator,
+            pending_prompts: crate::PendingPromptQueue::new()
+        };
+        let mut request = 0;
+        let task = run(
+            &mut connection,
+            &mut request,
+            &mut input,
+            &mut selected,
+            1,
+            "first".into(),
+            &events
+        );
+        let server = async {
+            let start = _read(&mut peer_reader).await;
+            _write(
+                &mut peer_writer,
+                json!({"id": start["id"], "result": {"turn": {"id": "turn-1", "status": "inProgress", "items": []}}})
+            )
+            .await;
+            _write(
+                &mut peer_writer,
+                json!({
+                    "id": "perm-before-stop",
+                    "method": "item/commandExecution/requestApproval",
+                    "params": {"threadId": "thread-1", "turnId": "turn-1", "itemId": "cmd-1", "command": "ls"}
+                })
+            )
+            .await;
+            let emitted_native_id = perm_rx.await.unwrap();
+            commands.try_send(SessionCommand::Stop).unwrap();
+
+            let mut interrupt_id = None;
+            let mut saw_perm_cancel = false;
+            for _ in 0..2 {
+                let frame = _read(&mut peer_reader).await;
+                if frame.get("method").and_then(Value::as_str) == Some("turn/interrupt") {
+                    interrupt_id = Some(frame["id"].clone());
+                } else if frame.get("id").and_then(Value::as_str) == Some("perm-before-stop") {
+                    assert_eq!(frame["result"]["decision"], "cancel");
+                    saw_perm_cancel = true;
+                }
+            }
+            assert!(saw_perm_cancel);
+            let interrupt_id = interrupt_id.expect("turn/interrupt request");
+            _write(&mut peer_writer, json!({"id": interrupt_id, "result": {}})).await;
+            _write(
+                &mut peer_writer,
+                json!({"method": "turn/completed", "params": {"threadId": "thread-1", "turn": {"id": "turn-1", "status": "interrupted", "items": []}}})
+            )
+            .await;
+            emitted_native_id
+        };
+        let (result, emitted_native_id) = race(zip(task, server), async {
+            async_io::Timer::after(Duration::from_secs(3)).await;
+            panic!("codex stop pending permission test timed out")
+        })
+        .await;
+        result.unwrap();
+        let recorded = observed.lock().unwrap();
+        assert!(recorded.iter().any(|event| matches!(
+            event,
+            SessionEvent::PermissionResolved { native_id } if native_id == &emitted_native_id
+        )));
+    });
+}
+
+#[test]
+fn queued_prompt_never_skips_ahead_of_pending_prompt() {
+    block_on(async {
+        let (client, peer) = UnixStream::pair().unwrap();
+        let reader = async_io::Async::new(client.try_clone().unwrap()).unwrap();
+        let writer = async_io::Async::new(client).unwrap();
+        let mut peer_reader =
+            BufReader::new(async_io::Async::new(peer.try_clone().unwrap()).unwrap());
+        let mut peer_writer = async_io::Async::new(peer).unwrap();
+        let mut connection = open_connection(reader, writer, 1_048_576.try_into().unwrap());
+        let (mut commands, mut input) = mpsc::channel(4);
+        let observed = Arc::new(Mutex::new(Vec::new()));
+        let collected = Arc::clone(&observed);
+        let (barrier_tx, barrier_rx) = futures_channel::oneshot::channel();
+        let barrier = Mutex::new(Some(barrier_tx));
+        let events = |event| {
+            if matches!(event, SessionEvent::Configured { .. })
+                && let Some(tx) = barrier.lock().unwrap().take()
+            {
+                let _ = tx.send(());
+            }
+            collected.lock().unwrap().push(event);
+            Ok(())
+        };
+        let locator = crate::session::SessionLocator {
+            session_id: "thread-1".into(),
+            directory: std::env::temp_dir()
+        };
+        let mut pending_prompts = crate::PendingPromptQueue::new();
+        pending_prompts.insert_ordered(10, "pending initial".into());
+        let mut selected = CodexSession {
+            settings: _settings(&locator),
+            locator,
+            pending_prompts
+        };
+        let mut request = 0;
+        let task = run(
+            &mut connection,
+            &mut request,
+            &mut input,
+            &mut selected,
+            1,
+            "first".into(),
+            &events
+        );
+        let server = async {
+            let start = _read(&mut peer_reader).await;
+            assert_eq!(start["method"], "turn/start");
+            _write(
+                &mut peer_writer,
+                json!({"id": start["id"], "result": {"turn": {"id": "turn-1", "status": "inProgress", "items": []}}})
+            )
+            .await;
+            commands
+                .try_send(SessionCommand::Prompt {
+                    submission: 11,
+                    text: "newer prompt".into()
+                })
+                .unwrap();
+            commands
+                .try_send(SessionCommand::SetMode {
+                    mode: "workspace-write".into()
+                })
+                .unwrap();
+            let _ = barrier_rx.await;
+            _write(
+                &mut peer_writer,
+                json!({"method": "turn/completed", "params": {"threadId": "thread-1", "turn": {"id": "turn-1", "status": "completed", "items": []}}})
+            )
+            .await;
+        };
+        let (result, ()) = race(zip(task, server), async {
+            async_io::Timer::after(Duration::from_secs(3)).await;
+            panic!("codex queue FIFO test timed out")
+        })
+        .await;
+        result.unwrap();
+        assert_eq!(selected.pending_prompts.len(), 2);
+        let (first_sub, first_prompt) = selected.pending_prompts.pop_front().unwrap();
+        let (second_sub, second_prompt) = selected.pending_prompts.pop_front().unwrap();
+        assert_eq!(first_sub, 10);
+        assert_eq!(first_prompt.text(), "pending initial");
+        assert_eq!(second_sub, 11);
+        assert_eq!(second_prompt.text(), "newer prompt");
+        assert!(
+            !observed
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|event| matches!(event, SessionEvent::Steered { .. }))
+        );
+    });
+}
+
+#[test]
+fn second_stop_during_stopping_cancels_post_stop_pending_prompts() {
+    block_on(async {
+        let (client, peer) = UnixStream::pair().unwrap();
+        let reader = async_io::Async::new(client.try_clone().unwrap()).unwrap();
+        let writer = async_io::Async::new(client).unwrap();
+        let mut peer_reader =
+            BufReader::new(async_io::Async::new(peer.try_clone().unwrap()).unwrap());
+        let mut peer_writer = async_io::Async::new(peer).unwrap();
+        let mut connection = open_connection(reader, writer, 1_048_576.try_into().unwrap());
+        let (mut commands, mut input) = mpsc::channel(8);
+        let observed = Arc::new(Mutex::new(Vec::new()));
+        let collected = Arc::clone(&observed);
+        let (barrier_tx, barrier_rx) = futures_channel::oneshot::channel();
+        let barrier = Mutex::new(Some(barrier_tx));
+        let events = |event| {
+            if matches!(event, SessionEvent::Configured { .. })
+                && let Some(tx) = barrier.lock().unwrap().take()
+            {
+                let _ = tx.send(());
+            }
+            collected.lock().unwrap().push(event);
+            Ok(())
+        };
+        let locator = crate::session::SessionLocator {
+            session_id: "thread-1".into(),
+            directory: std::env::temp_dir()
+        };
+        let mut selected = CodexSession {
+            settings: _settings(&locator),
+            locator,
+            pending_prompts: crate::PendingPromptQueue::new()
+        };
+        let mut request = 0;
+        let task = run(
+            &mut connection,
+            &mut request,
+            &mut input,
+            &mut selected,
+            1,
+            "first".into(),
+            &events
+        );
+        let server = async {
+            let start = _read(&mut peer_reader).await;
+            _write(
+                &mut peer_writer,
+                json!({"id": start["id"], "result": {"turn": {"id": "turn-1", "status": "inProgress", "items": []}}})
+            )
+            .await;
+            commands.try_send(SessionCommand::Stop).unwrap();
+            let interrupt = _read(&mut peer_reader).await;
+            assert_eq!(interrupt["method"], "turn/interrupt");
+            commands
+                .try_send(SessionCommand::Prompt {
+                    submission: 2,
+                    text: "queued while stopping".into()
+                })
+                .unwrap();
+            commands.try_send(SessionCommand::Stop).unwrap();
+            commands
+                .try_send(SessionCommand::SetMode {
+                    mode: "workspace-write".into()
+                })
+                .unwrap();
+            let _ = barrier_rx.await;
+            _write(
+                &mut peer_writer,
+                json!({"id": interrupt["id"], "result": {}})
+            )
+            .await;
+            _write(
+                &mut peer_writer,
+                json!({"method": "turn/completed", "params": {"threadId": "thread-1", "turn": {"id": "turn-1", "status": "interrupted", "items": []}}})
+            )
+            .await;
+        };
+        let (result, ()) = race(zip(task, server), async {
+            async_io::Timer::after(Duration::from_secs(3)).await;
+            panic!("codex second stop test timed out")
+        })
+        .await;
+        result.unwrap();
+        assert!(selected.pending_prompts.is_empty());
+        let recorded = observed.lock().unwrap();
+        for sub in [1u32, 2] {
+            assert!(recorded.iter().any(|event| matches!(
+                event,
+                SessionEvent::Finished {
+                    submission,
+                    result: Ok(ProviderTurnOutcome::Cancelled)
+                } if *submission == sub
+            )));
+        }
+    });
+}
+
+#[test]
+fn stopping_steer_error_with_interrupted_or_completed_settles_cancelled() {
+    block_on(async {
+        let (client, peer) = UnixStream::pair().unwrap();
+        let reader = async_io::Async::new(client.try_clone().unwrap()).unwrap();
+        let writer = async_io::Async::new(client).unwrap();
+        let mut peer_reader =
+            BufReader::new(async_io::Async::new(peer.try_clone().unwrap()).unwrap());
+        let mut peer_writer = async_io::Async::new(peer).unwrap();
+        let mut connection = open_connection(reader, writer, 1_048_576.try_into().unwrap());
+        let (mut commands, mut input) = mpsc::channel(8);
+        let observed = Arc::new(Mutex::new(Vec::new()));
+        let collected = Arc::clone(&observed);
+        let events = |event| {
+            collected.lock().unwrap().push(event);
+            Ok(())
+        };
+        let locator = crate::session::SessionLocator {
+            session_id: "thread-1".into(),
+            directory: std::env::temp_dir()
+        };
+        let mut selected = CodexSession {
+            settings: _settings(&locator),
+            locator,
+            pending_prompts: crate::PendingPromptQueue::new()
+        };
+        let mut request = 0;
+        let task = run(
+            &mut connection,
+            &mut request,
+            &mut input,
+            &mut selected,
+            1,
+            "first".into(),
+            &events
+        );
+        let server = async {
+            let start = _read(&mut peer_reader).await;
+            _write(
+                &mut peer_writer,
+                json!({"id": start["id"], "result": {"turn": {"id": "turn-1", "status": "inProgress", "items": []}}})
+            )
+            .await;
+            commands
+                .try_send(SessionCommand::Prompt {
+                    submission: 2,
+                    text: "steer racing stop".into()
+                })
+                .unwrap();
+            let steer = _read(&mut peer_reader).await;
+            assert_eq!(steer["method"], "turn/steer");
+            commands.try_send(SessionCommand::Stop).unwrap();
+            let interrupt = _read(&mut peer_reader).await;
+            assert_eq!(interrupt["method"], "turn/interrupt");
+            _write(
+                &mut peer_writer,
+                json!({"id": interrupt["id"], "result": {}})
+            )
+            .await;
+            _write(
+                &mut peer_writer,
+                json!({"method": "turn/completed", "params": {"threadId": "thread-1", "turn": {"id": "turn-1", "status": "interrupted", "items": []}}})
+            )
+            .await;
+            _write(
+                &mut peer_writer,
+                json!({"id": steer["id"], "error": {"code": -32000, "message": "Turn interrupted before steer applied"}})
+            )
+            .await;
+        };
+        let (result, ()) = race(zip(task, server), async {
+            async_io::Timer::after(Duration::from_secs(3)).await;
+            panic!("codex steer interrupted test timed out")
+        })
+        .await;
+        result.unwrap();
+        let recorded = observed.lock().unwrap();
+        assert!(recorded.iter().any(|event| matches!(
+            event,
+            SessionEvent::Finished {
+                submission: 2,
+                result: Ok(ProviderTurnOutcome::Cancelled)
+            }
+        )));
+        assert!(!recorded.iter().any(|event| matches!(
+            event,
+            SessionEvent::Steered {
+                submission: 2,
+                result: Err(_)
+            }
+        )));
+    });
+}
+
+#[test]
+fn server_model_switch_reconciles_stale_effort_and_preserves_mid_turn_mode() {
+    block_on(async {
+        let (client, peer) = UnixStream::pair().unwrap();
+        let reader = async_io::Async::new(client.try_clone().unwrap()).unwrap();
+        let writer = async_io::Async::new(client).unwrap();
+        let mut peer_reader =
+            BufReader::new(async_io::Async::new(peer.try_clone().unwrap()).unwrap());
+        let mut peer_writer = async_io::Async::new(peer).unwrap();
+        let mut connection = open_connection(reader, writer, 1_048_576.try_into().unwrap());
+        let (commands, mut input) = mpsc::channel(8);
+        let commands = Mutex::new(commands);
+        let observed = Arc::new(Mutex::new(Vec::new()));
+        let collected = Arc::clone(&observed);
+        let (staged_tx, staged_rx) = futures_channel::oneshot::channel();
+        let staged_sig = Mutex::new(Some(staged_tx));
+        let (reconciled_tx, reconciled_rx) = futures_channel::oneshot::channel();
+        let reconciled_sig = Mutex::new(Some(reconciled_tx));
+        let stage = Mutex::new(0u8);
+        let configured_count = Mutex::new(0u8);
+        let events = |event| {
+            match &event {
+                SessionEvent::Message {
+                    message,
+                    append: true,
+                    ..
+                } if message.role == nanika_protocol::ConversationMessageRole::Assistant
+                    && *stage.lock().unwrap() == 0 =>
+                {
+                    *stage.lock().unwrap() = 1;
+                    let mut tx = commands.lock().unwrap();
+                    tx.try_send(SessionCommand::SetConfig {
+                        config: "effort".into(),
+                        value: "high".into()
+                    })
+                    .unwrap();
+                    tx.try_send(SessionCommand::SetMode {
+                        mode: "workspace-write".into()
+                    })
+                    .unwrap();
+                }
+                SessionEvent::Configured { modes, .. } => {
+                    let mut count = configured_count.lock().unwrap();
+                    *count += 1;
+                    if *count == 2
+                        && let Some(tx) = staged_sig.lock().unwrap().take()
+                    {
+                        let _ = tx.send(());
+                    } else if *count >= 3
+                        && modes
+                            .as_ref()
+                            .is_some_and(|m| m.current_mode_id == "danger-full-access")
+                        && let Some(tx) = reconciled_sig.lock().unwrap().take()
+                    {
+                        let _ = tx.send(());
+                    }
+                }
+                _ => {}
+            }
+            collected.lock().unwrap().push(event);
+            Ok(())
+        };
+        let locator = crate::session::SessionLocator {
+            session_id: "thread-reconcile".into(),
+            directory: std::env::temp_dir()
+        };
+        let snapshot = json!({"thread":{"id":"thread-reconcile"},"cwd":std::env::temp_dir(),"model":"model-a","modelProvider":"openai","approvalPolicy":"never","approvalsReviewer":"user","reasoningEffort":"low","sandbox":{"type":"dangerFullAccess"}});
+        let mut selected = CodexSession {
+            settings: crate::codex::codex_settings::CodexSettings::new(snapshot).unwrap(),
+            locator,
+            pending_prompts: crate::PendingPromptQueue::new()
+        };
+        let catalog = serde_json::to_vec(&json!({
+            "id": 1,
+            "result": {
+                "data": [
+                    {"model":"model-a","displayName":"Model A","defaultReasoningEffort":"low","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}]},
+                    {"model":"model-b","displayName":"Model B","defaultReasoningEffort":"low","supportedReasoningEfforts":[{"reasoningEffort":"minimal"},{"reasoningEffort":"low"}]}
+                ],
+                "nextCursor": null
+            }
+        }))
+        .unwrap();
+        let mut catalog_wire = catalog;
+        catalog_wire.push(b'\n');
+        let mut catalog_output = Vec::new();
+        let mut catalog_connection = open_connection(
+            futures_lite::io::Cursor::new(catalog_wire),
+            &mut catalog_output,
+            1_048_576.try_into().unwrap()
+        );
+        selected
+            .settings
+            .load_models(&mut catalog_connection, &mut 0)
+            .await
+            .unwrap();
+        let mut request = 0;
+        let task = run(
+            &mut connection,
+            &mut request,
+            &mut input,
+            &mut selected,
+            1,
+            "hello".into(),
+            &events
+        );
+        let server = async {
+            let start = _read(&mut peer_reader).await;
+            _write(&mut peer_writer, json!({"method": "turn/started", "params": {"threadId": "thread-reconcile", "turn": {"id": "turn-1", "status": "inProgress", "items": []}}})).await;
+            _write(&mut peer_writer, json!({"method": "item/agentMessage/delta", "params": {"threadId": "thread-reconcile", "turnId": "turn-1", "itemId": "message-1", "delta": "Working"}})).await;
+            _write(&mut peer_writer, json!({"id": start["id"], "result": {"turn": {"id": "turn-1", "status": "inProgress", "items": []}}})).await;
+            let _ = staged_rx.await;
+            _write(
+                &mut peer_writer,
+                json!({
+                    "method": "thread/settings/updated",
+                    "params": {
+                        "threadId": "thread-reconcile",
+                        "threadSettings": {
+                            "cwd": std::env::temp_dir(),
+                            "model": "model-b",
+                            "modelProvider": "openai",
+                            "approvalPolicy": "on-request",
+                            "reasoningEffort": "low",
+                            "sandboxPolicy": {"type":"readOnly","networkAccess":false}
+                        }
+                    }
+                })
+            )
+            .await;
+            commands
+                .lock()
+                .unwrap()
+                .try_send(SessionCommand::SetMode {
+                    mode: "danger-full-access".into()
+                })
+                .unwrap();
+            let _ = reconciled_rx.await;
+            _write(&mut peer_writer, json!({"method": "item/completed", "params": {"threadId": "thread-reconcile", "turnId": "turn-1", "item": {"type": "agentMessage", "id": "message-1", "text": "Working"}}})).await;
+            _write(&mut peer_writer, json!({"method": "turn/completed", "params": {"threadId": "thread-reconcile", "turn": {"id": "turn-1", "status": "completed", "items": []}}})).await;
+        };
+        let (result, ()) = race(zip(task, server), async {
+            async_io::Timer::after(Duration::from_secs(3)).await;
+            panic!("codex reconcile test timed out");
+        })
+        .await;
+        result.unwrap();
+        assert!(
+            !observed
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| matches!(e, SessionEvent::Failed { .. })),
+            "reconciled stale mid-turn effort must not poison subsequent SetMode or commit"
+        );
+        let params = selected
+            .settings
+            .turn_params("thread-reconcile", "next".into());
+        assert_eq!(params["approvalPolicy"], "never");
+        assert_eq!(params["sandboxPolicy"]["type"], "dangerFullAccess");
     });
 }

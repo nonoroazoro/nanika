@@ -1,4 +1,5 @@
 use nanika_platform::ResolvedExecutable;
+use std::path::PathBuf;
 
 use crate::{Provider, ProviderDetection};
 
@@ -7,5 +8,6 @@ use crate::{Provider, ProviderDetection};
 pub struct ProviderInstallation {
     pub provider: Provider,
     pub executable: Option<ResolvedExecutable>,
+    pub configured_path: Option<PathBuf>,
     pub detection: ProviderDetection
 }

@@ -194,9 +194,20 @@ impl TranscriptStore {
     pub(crate) fn mark_tools_interrupted(&mut self) {
         // Cancellation can omit final tool updates. Keep the native status, but do not
         // present an interrupted turn's unfinished tools as still executing.
-        self._transcript_revision += 1;
+        let mut bumped = false;
         for (index, message) in self._messages.iter_mut().enumerate() {
-            if let Some(tool) = &mut message.tool {
+            if let Some(tool) = &mut message.tool
+                && matches!(
+                    tool.status,
+                    nanika_extension_chat::ProviderToolStatus::Pending
+                        | nanika_extension_chat::ProviderToolStatus::InProgress
+                )
+                && !tool.interrupted
+            {
+                if !bumped {
+                    self._transcript_revision += 1;
+                    bumped = true;
+                }
                 self._changes.remove(&(message.changed, index));
                 tool.interrupted = true;
                 message.changed = self._transcript_revision;
@@ -237,6 +248,32 @@ impl TranscriptStore {
             .map(|elapsed| elapsed.as_secs() as i64);
         back.explanation = explanation;
         back.severity = Some(ConversationMessageSeverity::Error);
+    }
+
+    pub(crate) fn update_error_explanation(
+        &mut self,
+        error: &str,
+        explanation: LocalizedText
+    ) -> bool {
+        let Some((index, message)) =
+            self._messages
+                .iter_mut()
+                .enumerate()
+                .rev()
+                .find(|(_, message)| {
+                    message.role == ConversationMessageRole::System
+                        && message.explanation.is_none()
+                        && message.text.equals(error)
+                })
+        else {
+            return false;
+        };
+        self._transcript_revision += 1;
+        self._changes.remove(&(message.changed, index));
+        message.explanation = Some(explanation);
+        message.changed = self._transcript_revision;
+        self._changes.insert((message.changed, index));
+        true
     }
 
     pub(crate) fn push_localized_error(&mut self, message: LocalizedText) {

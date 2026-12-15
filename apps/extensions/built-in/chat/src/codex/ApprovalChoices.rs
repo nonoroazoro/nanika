@@ -4,7 +4,7 @@ use serde_json::Value;
 
 /// Each native permission method has its own denial/cancellation response shape.
 pub(super) struct ApprovalChoices {
-    pub(super) description_key: &'static str,
+    pub(super) description: nanika_protocol::LocalizedText,
     pub(super) labels: Vec<nanika_protocol::LocalizedText>,
     pub(super) responses: Vec<Value>,
     pub(super) cancelled: Value

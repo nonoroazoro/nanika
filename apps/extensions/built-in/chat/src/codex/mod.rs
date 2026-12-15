@@ -1,16 +1,21 @@
 //! Installed Codex App Server wire protocol. Process lifetime remains the worker's policy.
 
-#[path = "CodexConnection.rs"]
-mod codex_connection;
-pub(crate) use codex_connection::CodexConnection;
+pub(crate) use crate::jsonrpc::{
+    JsonRpcConnection as CodexConnection, JsonRpcError as CodexRpcError,
+    JsonRpcMessage as CodexMessage
+};
 
-#[path = "CodexMessage.rs"]
-mod codex_message;
-pub(crate) use codex_message::CodexMessage;
-
-#[path = "CodexRpcError.rs"]
-mod codex_rpc_error;
-pub(crate) use codex_rpc_error::CodexRpcError;
+pub(crate) fn open_connection<R, W>(
+    reader: R,
+    writer: W,
+    limit: std::num::NonZeroUsize
+) -> CodexConnection<R, W>
+where
+    R: futures_lite::io::AsyncRead + Unpin,
+    W: futures_lite::io::AsyncWrite + Unpin
+{
+    CodexConnection::bare(reader, writer, limit, "Codex")
+}
 
 mod account;
 mod approval;
@@ -41,3 +46,7 @@ mod activity;
 mod timing;
 
 mod prompt;
+
+#[cfg(test)]
+#[path = "../../tests/codex/CodexConnection.rs"]
+mod codex_connection_tests;

@@ -15,14 +15,15 @@ impl ChatPermission {
         native_id: String,
         request: ProviderPermission,
         responder: nanika_extension_chat::PermissionResponder,
-        description_key: &'static str,
+        description: nanika_protocol::LocalizedText,
         labels: Vec<nanika_protocol::LocalizedText>
     ) -> Option<Self> {
-        let description = Self::_describe_input(&request.input);
+        let description_text = nanika_extension_chat::describe_permission_input(&request.input);
+        let description_len = description_text.chars().count();
         if labels.len() != request.options.len()
-            || description.trim().is_empty()
-            || description.chars().count() > 2048
-            || description
+            || description_text.trim().is_empty()
+            || description_len > 2048
+            || description_text
                 .chars()
                 .any(|value| value.is_control() && !matches!(value, '\n' | '\r' | '\t'))
             || request.options.is_empty()
@@ -44,16 +45,17 @@ impl ChatPermission {
             .options
             .iter()
             .enumerate()
-            .map(|(index, _)| ConversationPermissionOption {
+            .map(|(index, option)| ConversationPermissionOption {
                 id: format!("option-{index}"),
-                title: labels[index].clone()
+                title: labels[index].clone(),
+                tone: option.tone
             })
             .collect();
         Some(Self {
             publication: ConversationPermission {
                 id,
-                description: nanika_protocol::message(description_key, []),
-                details: Some(description),
+                description,
+                details: Some(description_text),
                 options
             },
             _options: request
@@ -92,24 +94,6 @@ impl ChatPermission {
         let _ = self
             ._responder
             .respond(ProviderPermissionDecision::Cancelled);
-    }
-
-    fn _describe_input(input: &serde_json::Value) -> String {
-        if let Some(fields) = input.as_object()
-            && !fields.is_empty()
-            && fields
-                .iter()
-                .all(|(key, value)| matches!(key.as_str(), "command" | "cwd") && value.is_string())
-        {
-            // Keep the native field names and complete values. Unknown inputs retain
-            // their full JSON structure rather than silently omitting consent details.
-            return fields
-                .iter()
-                .map(|(key, value)| format!("{key}:\n{}", value.as_str().unwrap()))
-                .collect::<Vec<_>>()
-                .join("\n\n");
-        }
-        serde_json::to_string_pretty(input).expect("JSON values serialize without failure")
     }
 }
 

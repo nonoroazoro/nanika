@@ -7,8 +7,8 @@ use nanika_protocol::{
 };
 
 use crate::chat_context::ChatContext;
+use crate::chat_controls::ChatControls;
 use crate::chat_history::{ChatHistory, HistoryAction};
-use crate::chat_models::ChatModels;
 use crate::chat_modes::ChatModes;
 use crate::chat_permission::ChatPermission;
 use crate::conversation_action::ConversationAction;
@@ -20,6 +20,7 @@ pub(crate) struct ChatConversation {
     _capabilities: ProviderCapabilities,
     pub(crate) connection_changed: bool,
     _needs_directory: bool,
+    _setup_history_prefetched: bool,
     _disconnected: bool,
     _context: ChatContext,
     pub(crate) open: bool,
@@ -33,9 +34,11 @@ pub(crate) struct ChatConversation {
     _history_open: bool,
     _modes: ChatModes,
     _modes_open: bool,
-    _models: ChatModels,
+    _controls: ChatControls,
     _loading_title: String,
     _error: Option<String>,
+    _native_commands: Vec<String>,
+    _cached_completions: Vec<String>,
     _permissions: Vec<ChatPermission>,
     _next_permission: u64,
     _submissions: SubmissionTracker,
@@ -46,11 +49,13 @@ impl ChatConversation {
     /// Creates a provider-neutral conversation bound to `provider`, `owner`, and declared `capabilities`.
     pub(crate) fn new(provider: Provider, owner: u64, capabilities: ProviderCapabilities) -> Self {
         let name: String = provider.name().into();
+        let cached_completions = Self::_build_completions(provider, &[]);
         Self {
             _provider: provider,
             _capabilities: capabilities,
             connection_changed: false,
             _needs_directory: false,
+            _setup_history_prefetched: false,
             _disconnected: false,
             _context: ChatContext::default(),
             open: true,
@@ -64,9 +69,11 @@ impl ChatConversation {
             _history_open: false,
             _modes: ChatModes::default(),
             _modes_open: false,
-            _models: ChatModels::default(),
+            _controls: ChatControls::default(),
             _loading_title: name,
             _error: None,
+            _native_commands: Vec::new(),
+            _cached_completions: cached_completions,
             _permissions: Vec::new(),
             _next_permission: 1,
             _submissions: SubmissionTracker::new(provider, owner),
@@ -125,8 +132,10 @@ impl ChatConversation {
         }
         draft._context.policy.clear();
         if self._capabilities.models {
-            draft._models = self._models.clone();
+            draft._controls = self._controls.clone();
         }
+        draft._native_commands = self._native_commands.clone();
+        draft._cached_completions = self._cached_completions.clone();
         draft._connecting = false;
         draft._revision = self._revision + 1;
         draft
@@ -146,14 +155,81 @@ impl ChatConversation {
 
     pub(crate) fn choose_directory(&mut self) {
         self._needs_directory = true;
+        if !self._history.loading {
+            self._setup_history_prefetched = false;
+        }
         self._disconnected = false;
         self._error = None;
         self._context.directory = None;
         self._revision += 1;
     }
 
+    pub(crate) fn seed_recent_history(
+        &mut self,
+        entries: Vec<nanika_extension_chat::ProviderHistoryEntry>
+    ) {
+        self._history.seed_recent(entries);
+    }
+
+    pub(crate) fn recent_history_snapshot(
+        &self
+    ) -> Option<Vec<nanika_extension_chat::ProviderHistoryEntry>> {
+        self._history.unfiltered_snapshot(16)
+    }
+
+    pub(crate) fn reset_setup_history_prefetch(&mut self) {
+        self._setup_history_prefetched = false;
+    }
+
+    /// Starts at most one background refresh while Setup is shown. Returns the command and
+    /// whether the UI should reveal the inline loading placeholder (when no cached items exist).
+    pub(crate) fn take_setup_history_prefetch(&mut self) -> Option<(SessionCommand, bool)> {
+        if !self._needs_directory
+            || !self._capabilities.history
+            || self._setup_history_prefetched
+            || self._history.loading
+        {
+            return None;
+        }
+        let shows_loading = self
+            ._history
+            .recent_setup_items(self._provider, nanika_protocol::MAX_SETUP_RECENT_ITEMS)
+            .is_empty();
+        self._setup_history_prefetched = true;
+        match self._history.start_unfiltered_request() {
+            HistoryAction::Request { query, cursor } => {
+                if shows_loading {
+                    self._revision += 1;
+                }
+                Some((SessionCommand::History { query, cursor }, shows_loading))
+            }
+            HistoryAction::None | HistoryAction::Load { .. } => None
+        }
+    }
+
     pub(crate) fn has_background_work(&self) -> bool {
         self._submissions.has_background_work()
+    }
+
+    pub(crate) fn active_prompt_count(&self) -> usize {
+        self._submissions.active_prompt_count()
+    }
+
+    /// Returns whether the underlying provider worker currently owns an in-flight
+    /// prompt or rename, excluding commands still queued locally for delivery.
+    pub(crate) fn has_worker_in_flight_work(&self) -> bool {
+        let queued_prompts = self
+            .commands
+            .iter()
+            .filter(|command| matches!(command, SessionCommand::Prompt { .. }))
+            .count();
+        let queued_renames = self
+            .commands
+            .iter()
+            .filter(|command| matches!(command, SessionCommand::Rename { .. }))
+            .count();
+        self._submissions.active_prompt_count() > queued_prompts
+            || self._submissions.active_rename_count() > queued_renames
     }
 
     pub(crate) fn reopen(&mut self) {
@@ -161,6 +237,9 @@ impl ChatConversation {
             // A new host route starts a fresh submission sequence. Retain the native turn and text.
             self._submissions.rebind();
             self.open = true;
+            if self._needs_directory {
+                self._setup_history_prefetched = false;
+            }
             self._revision += 1;
         }
     }
@@ -168,7 +247,7 @@ impl ChatConversation {
     pub(crate) fn publication_for(&self, view_id: &str) -> View {
         match view_id {
             "history" => self._history.publication(self._provider),
-            "modes" => self._modes.publication(self._provider),
+            "modes" => self._modes.publication(),
             _ => self._conversation_publication()
         }
     }
@@ -180,6 +259,10 @@ impl ChatConversation {
         }
         std::mem::swap(&mut self._history, &mut target._history);
         std::mem::swap(&mut self._history_open, &mut target._history_open);
+        std::mem::swap(
+            &mut self._setup_history_prefetched,
+            &mut target._setup_history_prefetched
+        );
         while let Some(index) = self
             .commands
             .iter()
@@ -201,7 +284,7 @@ impl ChatConversation {
             return self._history.publication(self._provider);
         }
         if self._modes_open {
-            return self._modes.publication(self._provider);
+            return self._modes.publication();
         }
         self._conversation_publication()
     }
@@ -235,18 +318,34 @@ impl ChatConversation {
         }
         actions.push(providers);
 
-        if self._needs_directory && !self.connection_changed {
+        let mut setup_recent_items = Vec::new();
+        if self._needs_directory {
             actions.push(Action::primary(
                 "use-default-directory",
                 message("conversation-new", [])
             ));
+            if self._capabilities.history {
+                for (action_id, title) in self
+                    ._history
+                    .recent_setup_items(self._provider, nanika_protocol::MAX_SETUP_RECENT_ITEMS)
+                {
+                    actions.push(Action::primary(
+                        action_id.clone(),
+                        message("history-load", [])
+                    ));
+                    setup_recent_items.push(nanika_protocol::ViewSetupItem {
+                        action_id,
+                        title: title.into()
+                    });
+                }
+            }
         }
         if (self.connection_changed
             || self
                 ._error
                 .as_deref()
-                .is_some_and(_retryable_connection_error))
-            && (!self._needs_directory || self.connection_changed)
+                .is_some_and(|error| self._provider.adapter().is_retryable_error(error)))
+            && !self._needs_directory
             && !self._state_failed
             && !self._submissions.has_active_prompts()
         {
@@ -260,47 +359,58 @@ impl ChatConversation {
             actions.push(retry);
         }
 
-        let selects = if self._capabilities.models {
-            self._models
-                .control(true, self._provider)
-                .map(|mut select| {
-                    select.summary_index = Some(u8::from(self._context.directory.is_some()));
-                    select
-                })
-                .into_iter()
-                .collect()
+        let mut selects = if self._capabilities.models {
+            self._controls
+                .controls(true, self._provider, self._context.directory.is_some())
         } else {
             Vec::new()
         };
+        if self._capabilities.modes
+            && let Some(mode_select) = self._modes.control(true)
+        {
+            selects.push(mode_select);
+        }
 
         View::Conversation {
             conversation: Box::new(ConversationView {
                 selects,
                 binding: self._submissions.binding().to_owned(),
                 title: self._title.clone().into(),
-                setup: (self._needs_directory && !self.connection_changed).then(|| {
-                    nanika_protocol::ViewSetup {
-                        title: message("setup-directory-title", []),
-                        description: message("setup-directory-description", []),
-                        primary_action_id: "use-default-directory".into(),
-                        secondary_action_ids: if self._capabilities.history {
-                            vec!["history".into()]
-                        } else {
-                            Vec::new()
+                icon: Some(nanika_protocol::ViewItemIcon::Package {
+                    path: format!("assets/providers/{}.png", self._provider.id())
+                }),
+                setup: self._needs_directory.then(|| nanika_protocol::ViewSetup {
+                    title: message("setup-directory-title", []),
+                    primary_action_id: "use-default-directory".into(),
+                    secondary_action_ids: if self._capabilities.history {
+                        vec!["history".into()]
+                    } else {
+                        Vec::new()
+                    },
+                    recent_loading: (self._capabilities.history
+                        && setup_recent_items.is_empty()
+                        && self._history.loading)
+                        .then(|| message("setup-recent-title", [])),
+                    recent_section: (!setup_recent_items.is_empty()).then(|| {
+                        nanika_protocol::ViewSetupSection {
+                            title: message("setup-recent-title", []),
+                            items: setup_recent_items
                         }
-                    }
+                    })
                 }),
                 summary: Some(self._context.summary(self._provider)),
                 metadata: if self._context.directory.is_some() || self._session.is_some() {
                     let mut metadata = self._context.metadata(self._provider);
                     metadata.push(nanika_protocol::ViewMetadata {
                         copyable: None,
+                        tone: None,
                         title: message("context-provider", []),
                         value: self._provider.name().into()
                     });
                     if let Some(session) = &self._session {
                         metadata.push(nanika_protocol::ViewMetadata {
                             copyable: Some(true),
+                            tone: None,
                             title: message("context-conversation-id", []),
                             value: session.clone().into()
                         });
@@ -334,11 +444,7 @@ impl ChatConversation {
                         "conversation-placeholder",
                         [("provider".into(), self._provider.name().into())]
                     ),
-                    completions: self
-                        ._provider
-                        .adapter()
-                        .ok()
-                        .map(|adapter| adapter.completions()),
+                    completions: Some(self._cached_completions.clone()),
                     max_chars: nanika_protocol::MAX_COMPOSER_CHARS
                 },
                 rename: self._capabilities.rename.then(|| ConversationTextInput {
@@ -403,17 +509,16 @@ impl ChatConversation {
                     }
                     ProviderInput::Rename(text.clone())
                 } else {
-                    match self
-                        ._provider
-                        .adapter()
-                        .map_err(|error| error.to_string())?
-                        .parse_input(&nanika_extension_chat::ProviderPrompt {
+                    match self._provider.adapter().parse_input(
+                        &nanika_extension_chat::ProviderPrompt {
                             parts: parts.unwrap_or_else(|| {
                                 vec![nanika_protocol::ConversationPromptPart::Text {
                                     text: text.clone()
                                 }]
                             })
-                        }) {
+                        },
+                        &self._native_commands
+                    ) {
                         Ok(input) => input,
                         Err(error) => return self._reject_input(submission_id, error)
                     }
@@ -486,8 +591,19 @@ impl ChatConversation {
                 action_id,
                 ..
             } if action_id == "stop" => {
-                self._submissions.admit(submission_id)?;
-                self.commands.push_back(SessionCommand::Stop);
+                self._submissions.start_stop(submission_id)?;
+                let mut retained = std::collections::VecDeque::with_capacity(self.commands.len());
+                for command in self.commands.drain(..) {
+                    if let SessionCommand::Prompt { submission, .. } = command {
+                        self._submissions.complete_prompt(submission, Ok(()));
+                    } else {
+                        retained.push_back(command);
+                    }
+                }
+                self.commands = retained;
+                if self._submissions.has_active_prompts() {
+                    self.commands.push_back(SessionCommand::Stop);
+                }
                 for permission in self._permissions.drain(..) {
                     permission.cancel();
                 }
@@ -520,11 +636,23 @@ impl ChatConversation {
                 submission_id,
                 action_id,
                 ..
+            } if self._needs_directory && action_id.starts_with("setup-recent-") => {
+                let (session, directory, title) = self
+                    ._history
+                    .resolve_setup_recent(&action_id, self._provider)?;
+                self._submissions.admit(submission_id)?;
+                self._loading_title = title;
+                self.commands
+                    .push_back(SessionCommand::Load { session, directory });
+                outbound = ConversationAction::LoadSetupRecent;
+            }
+            ConversationEvent::ActionInvoked {
+                submission_id,
+                action_id,
+                ..
             } if action_id == "new" => {
                 self._submissions.admit(submission_id)?;
-                self.commands.push_back(SessionCommand::New {
-                    directory: self._context.directory.clone().unwrap_or_default()
-                });
+                self.commands.push_back(SessionCommand::New);
             }
             ConversationEvent::ActionInvoked {
                 submission_id,
@@ -551,11 +679,27 @@ impl ChatConversation {
                 control_id,
                 value,
                 ..
-            } if control_id == "model" => {
-                self._submissions.admit(submission_id)?;
-                let (config, value) = self._models.choose(&value)?;
-                self.commands
-                    .push_back(SessionCommand::SetModel { config, value });
+            } => {
+                if control_id == "mode" {
+                    if !self._capabilities.modes
+                        || !self._modes.state.as_ref().is_some_and(|state| {
+                            state.available_modes.iter().any(|m| m.id == value)
+                        })
+                    {
+                        return Err("Execution mode is unavailable".into());
+                    }
+                    self._submissions.admit_config(submission_id)?;
+                    self.commands
+                        .push_back(SessionCommand::SetMode { mode: value });
+                } else {
+                    if !self._capabilities.models {
+                        return Err("Configuration unavailable".into());
+                    }
+                    let (config, value) = self._controls.choose(&control_id, &value)?;
+                    self._submissions.admit_config(submission_id)?;
+                    self.commands
+                        .push_back(SessionCommand::SetConfig { config, value });
+                }
             }
             ConversationEvent::PermissionSelected {
                 request_id,
@@ -588,32 +732,12 @@ impl ChatConversation {
         if !replay {
             self._revision += 1;
         }
-        let error = match &event {
-            SessionEvent::Failed { error, .. } | SessionEvent::CreationIncomplete { error, .. } => {
-                Some(error.clone())
-            }
-            SessionEvent::Finished {
-                result: Err(error), ..
-            }
-            | SessionEvent::Steered {
-                result: Err(error), ..
-            }
-            | SessionEvent::Loaded {
-                result: Err(error), ..
-            }
-            | SessionEvent::Renamed {
-                result: Err(error), ..
-            }
-            | SessionEvent::Account(Err(error)) => Some(error.to_string()),
-            SessionEvent::Rejected { reason, .. } => Some((*reason).into()),
-            _ => None
-        };
-        if let Some(error) = error {
+        if let Some(error) = event.error_text() {
             self._record_error(&error);
         }
         match event {
             SessionEvent::Permission {
-                description_key,
+                description,
                 labels,
                 native_id,
                 request,
@@ -630,14 +754,9 @@ impl ChatConversation {
                 } else {
                     let id = format!("permission-{}", self._next_permission);
                     self._next_permission += 1;
-                    if let Some(permission) = ChatPermission::new(
-                        id,
-                        native_id,
-                        *request,
-                        responder,
-                        description_key,
-                        labels
-                    ) {
+                    if let Some(permission) =
+                        ChatPermission::new(id, native_id, *request, responder, description, labels)
+                    {
                         self._permissions.push(permission);
                     }
                 }
@@ -667,16 +786,18 @@ impl ChatConversation {
                     self._connecting = false;
                     self._context.directory = Some(directory);
                     self._context.policy = metadata;
-                    let model_config = result
+                    let controls = result
                         .as_ref()
                         .ok()
-                        .and_then(|response| response.model_config.as_ref());
+                        .map(|response| response.controls.as_slice())
+                        .unwrap_or(&[]);
                     let modes = result
                         .as_ref()
                         .ok()
                         .and_then(|response| response.modes.clone());
-                    self._models.replace(model_config);
-                    self._context.set_model(model_config);
+                    self._controls.replace(controls);
+                    self._context
+                        .set_model_summary(self._controls.summary_label());
                     self._modes.replace(modes);
                     if !self._disconnected {
                         self._error = None;
@@ -725,11 +846,35 @@ impl ChatConversation {
                     append
                 );
             }
-            SessionEvent::DraftConfigured { config } => {
+            SessionEvent::Commands(commands) => {
+                self._native_commands = commands
+                    .into_iter()
+                    .filter(|cmd| {
+                        cmd.starts_with('/')
+                            && cmd.len() <= 128
+                            && !cmd.chars().any(char::is_control)
+                    })
+                    .take(512)
+                    .collect();
+                self._cached_completions =
+                    Self::_build_completions(self._provider, &self._native_commands);
+            }
+            SessionEvent::DraftConfigured {
+                config,
+                modes,
+                metadata
+            } => {
                 if self._session.is_none() {
-                    self._models.replace(config.as_ref());
-                    self._context.set_model(config.as_ref());
-                    self._submissions.complete_all();
+                    self._controls.replace(&config);
+                    self._context
+                        .set_model_summary(self._controls.summary_label());
+                    if !metadata.is_empty() {
+                        self._context.policy = metadata;
+                    }
+                    if modes.is_some() {
+                        self._modes.replace(modes);
+                    }
+                    self._submissions.complete_config();
                 }
             }
             SessionEvent::Configured {
@@ -743,14 +888,15 @@ impl ChatConversation {
                     return;
                 }
                 self._error = None;
-                self._context.set_model(config.as_ref());
+                self._controls.replace(&config);
+                self._context
+                    .set_model_summary(self._controls.summary_label());
                 self._context.policy = metadata;
-                self._models.replace(config.as_ref());
-                self._modes.replace(Some(modes));
-                self._modes.pending = pending;
-                if !self._submissions.has_active_prompts() {
-                    self._submissions.complete_all();
+                if let Some(modes) = modes {
+                    self._modes.replace(Some(modes));
                 }
+                self._modes.pending = pending;
+                self._submissions.complete_config();
             }
             SessionEvent::Account(result) => {
                 self._context.account = Some(result.map_err(|error| error.to_string()));
@@ -763,10 +909,13 @@ impl ChatConversation {
                 if reset {
                     self._transcript.clear_all();
                     self._title = self._provider.name().into();
+                    self._native_commands.clear();
+                    self._cached_completions = Self::_build_completions(self._provider, &[]);
                     self._submissions.rebind();
                 }
-                self._models.replace(None);
-                self._context.set_model(None);
+                self._controls.replace(&[]);
+                self._modes.replace(None);
+                self._context.set_model_summary(None);
                 self._context.policy.clear();
                 self._context.directory = Some(directory);
                 self._disconnected = false;
@@ -777,8 +926,9 @@ impl ChatConversation {
                 self._context.directory = Some(directory);
                 self._context.policy = metadata;
                 self._transcript.clear_loading();
-                self._context.set_model(session.model_config.as_ref());
-                self._models.replace(session.model_config.as_ref());
+                self._controls.replace(&session.controls);
+                self._context
+                    .set_model_summary(self._controls.summary_label());
                 self._modes.replace(session.modes.clone());
                 if self._session.is_some() {
                     self._transcript.clear_all();
@@ -839,31 +989,14 @@ impl ChatConversation {
                     self._title = title;
                 }
             }
+            SessionEvent::TurnStarted => {
+                self._submissions.start_native_turn();
+            }
+            SessionEvent::TurnFinished { result } => {
+                self._finish_turn(None, result);
+            }
             SessionEvent::Finished { submission, result } => {
-                // The native terminal result supersedes a failed cancellation attempt.
-                self._error = result
-                    .as_ref()
-                    .err()
-                    .map(|error| error.to_string().chars().take(512).collect());
-                if result.as_ref().is_ok_and(|response| {
-                    *response == nanika_extension_chat::ProviderTurnOutcome::Cancelled
-                }) {
-                    self._transcript.mark_tools_interrupted();
-                }
-                for permission in self._permissions.drain(..) {
-                    permission.cancel();
-                }
-                let text_result = result
-                    .as_ref()
-                    .map(|_| ())
-                    .map_err(std::io::Error::to_string);
-                self._submissions.complete_prompt(
-                    submission,
-                    match &text_result {
-                        Ok(()) => Ok(()),
-                        Err(error) => Err(error.as_str())
-                    }
-                );
+                self._finish_turn(Some(submission), result);
             }
             SessionEvent::Steered { submission, result } => {
                 let text_result = result
@@ -886,6 +1019,7 @@ impl ChatConversation {
     }
 
     pub(crate) fn disconnected(&mut self, error: &str) {
+        self._needs_directory = false;
         self._disconnected = true;
         // Unsent effects failed with this transport. Never replay them on a later reconnect.
         self.commands.clear();
@@ -1005,6 +1139,7 @@ impl ChatConversation {
 
     pub(crate) fn view_event(
         &mut self,
+        view_id: &str,
         event: nanika_protocol::ViewEvent
     ) -> Result<ConversationAction, String> {
         use nanika_protocol::ViewEvent;
@@ -1014,8 +1149,12 @@ impl ChatConversation {
             self._revision += 1;
             return Ok(ConversationAction::None);
         }
+        let expected_view = self.child_view().unwrap_or("conversation");
+        if view_id != expected_view {
+            return Err("view event does not match active view".into());
+        }
         if self._modes_open {
-            if let Some(mode) = self._modes.event(event, self._provider)? {
+            if let Some(mode) = self._modes.event(event)? {
                 self.commands.push_back(SessionCommand::SetMode { mode });
                 self._modes_open = false;
             }
@@ -1050,6 +1189,22 @@ impl ChatConversation {
         Ok(ConversationAction::None)
     }
 
+    pub(crate) fn update_error_explanation(
+        &mut self,
+        error: &str,
+        explanation: nanika_protocol::LocalizedText
+    ) -> bool {
+        if self
+            ._transcript
+            .update_error_explanation(error, explanation)
+        {
+            self._revision += 1;
+            true
+        } else {
+            false
+        }
+    }
+
     fn _request_history(&mut self, cursor: Option<String>) {
         if let HistoryAction::Request { query, cursor } = self._history.start_request(cursor) {
             self.commands
@@ -1072,33 +1227,69 @@ impl ChatConversation {
         Ok(ConversationAction::None)
     }
 
+    fn _finish_turn(
+        &mut self,
+        submission: Option<u32>,
+        result: std::io::Result<nanika_extension_chat::ProviderTurnOutcome>
+    ) {
+        // The native terminal result supersedes a failed cancellation attempt.
+        self._error = result
+            .as_ref()
+            .err()
+            .map(|error| error.to_string().chars().take(512).collect());
+        if result.as_ref().is_ok_and(|response| {
+            *response == nanika_extension_chat::ProviderTurnOutcome::Cancelled
+        }) {
+            self._transcript.mark_tools_interrupted();
+        }
+        for permission in self._permissions.drain(..) {
+            permission.cancel();
+        }
+        let text_result = result
+            .as_ref()
+            .map(|_| ())
+            .map_err(std::io::Error::to_string);
+        let settled = match &text_result {
+            Ok(()) => Ok(()),
+            Err(error) => Err(error.as_str())
+        };
+        if let Some(submission) = submission {
+            self._submissions.complete_prompt(submission, settled);
+        } else {
+            self._submissions.complete_native_turn(settled);
+        }
+    }
+
     fn _record_error(&mut self, error: &str) {
-        let explanation = self
-            ._provider
-            .adapter()
-            .ok()
-            .and_then(|adapter| adapter.explain_error(error));
+        let explanation = self._provider.adapter().explain_error(error);
         self._transcript.record_error(error, explanation);
+    }
+
+    fn _build_completions(provider: Provider, native_commands: &[String]) -> Vec<String> {
+        let adapter = provider.adapter();
+        let mut merged = Vec::new();
+        let mut seen_heads = std::collections::HashSet::new();
+        for command in adapter
+            .completions()
+            .into_iter()
+            .chain(native_commands.iter().cloned())
+        {
+            if merged.len() >= 64 {
+                break;
+            }
+            if command.starts_with('/')
+                && command.len() <= 128
+                && !command.chars().any(char::is_control)
+                && let Some(head) = command.split_whitespace().next()
+                && seen_heads.insert(head.to_owned())
+            {
+                merged.push(command);
+            }
+        }
+        merged
     }
 }
 
 #[cfg(test)]
 #[path = "../tests/ChatConversation.rs"]
 mod tests;
-
-// Retry is an offered recovery action, not a generic decoration for every failure.
-fn _retryable_connection_error(error: &str) -> bool {
-    let error = error.to_ascii_lowercase();
-    [
-        "connection reset",
-        "connection refused",
-        "connection timed out",
-        "network is unreachable",
-        "temporary failure in name resolution",
-        "http 502",
-        "http 503",
-        "http 504"
-    ]
-    .iter()
-    .any(|cause| error.contains(cause))
-}

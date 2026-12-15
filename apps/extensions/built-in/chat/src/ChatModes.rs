@@ -1,6 +1,7 @@
 use nanika_extension_chat::ProviderModes;
 use nanika_protocol::{
-    Action, ListItem, ListLayout, ListSection, ListSelection, ListView, View, ViewEvent, message
+    Action, ConversationSelect, ListItem, ListLayout, ListSection, ListSelection, ListView, View,
+    ViewEvent, ViewFilterOption, message
 };
 
 /// Native mode choices stay session-scoped; no host preference overrides CLI defaults.
@@ -31,9 +32,12 @@ impl ChatModes {
                 && !state.available_modes.is_empty()
                 && state.available_modes.len() <= 32
                 && state.available_modes.iter().all(|mode| {
-                    !mode.id.to_string().is_empty()
-                        && mode.id.to_string().len() <= 128
-                        && !mode.id.to_string().chars().any(char::is_control)
+                    !mode.id.is_empty()
+                        && mode.id.len() <= 128
+                        && !mode
+                            .id
+                            .chars()
+                            .any(|ch| ch.is_control() || ch.is_whitespace())
                         && !mode.name.trim().is_empty()
                         && mode.name.chars().count() <= 128
                         && !mode.name.chars().any(char::is_control)
@@ -46,8 +50,31 @@ impl ChatModes {
         self.selected = 0;
     }
 
-    pub(crate) fn publication(&self, provider: nanika_extension_chat::Provider) -> View {
-        let adapter = provider.adapter().ok();
+    pub(crate) fn control(&self, enabled: bool) -> Option<ConversationSelect> {
+        let state = self.state.as_ref()?;
+        let options = state
+            .available_modes
+            .iter()
+            .map(|mode| ViewFilterOption {
+                value: mode.id.clone(),
+                title: mode.name.clone().into(),
+                group: None
+            })
+            .collect();
+        Some(ConversationSelect {
+            id: "mode".into(),
+            title: "Mode".into(),
+            selected_value: state.current_mode_id.clone(),
+            options,
+            summary_index: None,
+            presentation: None,
+            group: None,
+            enabled
+        })
+    }
+
+    pub(crate) fn publication(&self) -> View {
+        let query = self.query.to_lowercase();
         let items: Vec<_> = self
             .state
             .iter()
@@ -57,9 +84,13 @@ impl ChatModes {
                     .iter()
                     .enumerate()
                     .filter(|(_, mode)| {
-                        mode.name
-                            .to_lowercase()
-                            .contains(&self.query.to_lowercase())
+                        query.is_empty()
+                            || mode.name.to_lowercase().contains(&query)
+                            || mode.id.to_lowercase().contains(&query)
+                            || mode
+                                .description
+                                .as_deref()
+                                .is_some_and(|text| text.to_lowercase().contains(&query))
                     })
                     .map(|(index, mode)| {
                         let current = mode.id == state.current_mode_id;
@@ -80,13 +111,9 @@ impl ChatModes {
                         );
                         action.enabled = true;
                         action.icon = Some(nanika_protocol::ActionIcon::LockKeyhole);
-                        let copy = adapter.and_then(|adapter| adapter.mode_copy(mode.id.as_ref()));
                         ListItem {
                             id: format!("mode-{}-{index}", self.collection),
-                            title: copy
-                                .as_ref()
-                                .map(|(title, _)| title.clone())
-                                .unwrap_or_else(|| mode.name.clone().into()),
+                            title: mode.name.clone().into(),
                             subtitle: if current {
                                 Some(message(
                                     if self.pending {
@@ -97,11 +124,10 @@ impl ChatModes {
                                     []
                                 ))
                             } else {
-                                Some(copy.map(|(_, description)| description).unwrap_or_else(
-                                    || mode.description.clone().unwrap_or_default().into()
-                                ))
+                                Some(mode.description.clone().unwrap_or_default().into())
                             },
                             icon: Some(nanika_protocol::ViewItemIcon::Terminal),
+                            muted: false,
                             actions: vec![action]
                         }
                     })
@@ -140,12 +166,8 @@ impl ChatModes {
         }
     }
 
-    pub(crate) fn event(
-        &mut self,
-        event: ViewEvent,
-        provider: nanika_extension_chat::Provider
-    ) -> Result<Option<String>, String> {
-        let View::List { list } = self.publication(provider) else {
+    pub(crate) fn event(&mut self, event: ViewEvent) -> Result<Option<String>, String> {
+        let View::List { list } = self.publication() else {
             unreachable!()
         };
         match event {

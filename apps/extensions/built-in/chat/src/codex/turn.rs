@@ -12,7 +12,7 @@ use futures_lite::{
 use nanika_extension_chat::ProviderTurnOutcome;
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     io,
     time::{Duration, Instant}
 };
@@ -27,16 +27,16 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     events: &impl Fn(SessionEvent) -> std::io::Result<()>
 ) -> io::Result<()> {
     if !_valid_prompt(submission, &text) {
-        return updates::publish(
+        updates::publish(
             events,
             SessionEvent::Rejected {
                 submission,
                 reason: "Invalid Codex prompt submission."
             }
-        );
+        )?;
+        return Ok(());
     }
-    let mut next_model: Option<String> = None;
-    let mut next_mode: Option<String> = None;
+    let mut overrides = super::codex_settings::MidTurnOverrides::default();
     let mut renames: BTreeMap<u32, (u32, String, Instant)> = BTreeMap::new();
     let start = next_id(request)?;
     connection
@@ -49,9 +49,8 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         )
         .await?;
     let start_deadline = Instant::now() + Duration::from_secs(30);
-    let mut steering: BTreeMap<u32, (u32, Instant)> = BTreeMap::new();
-    let mut pending_steers: std::collections::VecDeque<(u32, crate::ProviderPrompt)> =
-        std::collections::VecDeque::new();
+    let mut steering: BTreeMap<u32, (u32, crate::ProviderPrompt, Instant)> = BTreeMap::new();
+    let mut pending_steers: VecDeque<(u32, crate::ProviderPrompt)> = VecDeque::new();
     let mut acknowledged = false;
     let mut turn: Option<String> = None;
     let mut started_at = None;
@@ -62,21 +61,23 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     let mut interrupt_deadline = None;
     let mut streamed: BTreeMap<String, usize> = BTreeMap::new();
     let mut file_changes: BTreeMap<String, Value> = BTreeMap::new();
-    let mut permissions: BTreeMap<String, super::approval_choices::ApprovalChoices> =
+    let mut permissions: BTreeMap<String, (Value, super::approval_choices::ApprovalChoices)> =
         BTreeMap::new();
     let (replies, mut responses) = mpsc::channel(8);
     loop {
         if completed.is_some() {
-            while let Some((submission, _)) = pending_steers.pop_front() {
-                updates::publish(
-                    events,
-                    SessionEvent::Steered {
-                        submission,
-                        result: Err(io::Error::other(
-                            "Native turn ended before steering could be sent."
-                        ))
-                    }
-                )?;
+            while let Some((item_sub, item_text)) = pending_steers.pop_front() {
+                if stopping {
+                    updates::publish(
+                        events,
+                        SessionEvent::Finished {
+                            submission: item_sub,
+                            result: Ok(ProviderTurnOutcome::Cancelled)
+                        }
+                    )?;
+                } else {
+                    selected.pending_prompts.insert_ordered(item_sub, item_text);
+                }
             }
         }
         if acknowledged
@@ -88,18 +89,7 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         {
             // Completion is authoritative even when no settings notification arrived.
             // Retain unconfirmed selection intent; never resume the thread as a repair step.
-            if let Some(value) = next_model {
-                selected.reconfigure(
-                    events,
-                    SessionCommand::SetModel {
-                        config: "model".into(),
-                        value
-                    }
-                )?;
-            }
-            if let Some(mode) = next_mode {
-                selected.reconfigure(events, SessionCommand::SetMode { mode })?;
-            }
+            overrides.commit(&mut selected.settings, &selected.locator.session_id, events)?;
             updates::publish(events, SessionEvent::Finished { submission, result })?;
             return Ok(());
         }
@@ -110,7 +100,7 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         };
         let deadline = deadline
             .into_iter()
-            .chain(steering.values().map(|(_, deadline)| *deadline))
+            .chain(steering.values().map(|(_, _, deadline)| *deadline))
             .chain(renames.values().map(|(_, _, deadline)| *deadline))
             .min();
         let input = race(
@@ -139,20 +129,29 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 ));
             }
             TurnInput::Command(None) => return Ok(()),
-            TurnInput::Command(Some(SessionCommand::Stop)) => stopping = true,
-            TurnInput::Command(Some(SessionCommand::Prompt { submission, text })) => {
-                if completed.is_some() {
-                    updates::publish(
-                        events,
-                        SessionEvent::Steered {
-                            submission,
-                            result: Err(io::Error::other(
-                                "Native turn ended before steering could be sent."
-                            ))
-                        }
-                    )?;
-                    continue;
+            TurnInput::Command(Some(SessionCommand::Stop)) => {
+                selected.pending_prompts.drain_cancelled(events)?;
+                if !stopping {
+                    stopping = true;
+                    while let Some((cancelled, _)) = pending_steers.pop_front() {
+                        updates::publish(
+                            events,
+                            SessionEvent::Finished {
+                                submission: cancelled,
+                                result: Ok(ProviderTurnOutcome::Cancelled)
+                            }
+                        )?;
+                    }
+                    for (native_id, (id, options)) in std::mem::take(&mut permissions) {
+                        let cancelled = options.resolve(Ok(
+                            nanika_extension_chat::ProviderPermissionDecision::Cancelled
+                        ));
+                        connection.respond(id, cancelled).await?;
+                        updates::publish(events, SessionEvent::PermissionResolved { native_id })?;
+                    }
                 }
+            }
+            TurnInput::Command(Some(SessionCommand::Prompt { submission, text })) => {
                 if !_valid_prompt(submission, &text) {
                     updates::publish(
                         events,
@@ -163,7 +162,7 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     )?;
                     continue;
                 }
-                if steering.len() + pending_steers.len() >= 8 {
+                if steering.len() + pending_steers.len() + selected.pending_prompts.len() >= 8 {
                     updates::publish(
                         events,
                         SessionEvent::Steered {
@@ -173,6 +172,10 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     )?;
                     continue;
                 }
+                if completed.is_some() || stopping || !selected.pending_prompts.is_empty() {
+                    selected.pending_prompts.insert_ordered(submission, text);
+                    continue;
+                }
                 if let Some(expected_turn_id) = turn.as_deref() {
                     _send_steer(
                         connection,
@@ -180,7 +183,7 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         &selected.locator.session_id,
                         expected_turn_id,
                         submission,
-                        &text,
+                        text,
                         &mut steering
                     )
                     .await?;
@@ -188,41 +191,20 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     pending_steers.push_back((submission, text));
                 }
             }
-            TurnInput::Command(Some(SessionCommand::SetModel { config, value })) => {
-                let mut preview = selected.settings.clone();
-                match preview.stage(
-                    Some(if config == "model" { &value } else { "" }),
-                    next_mode.as_deref()
-                ) {
-                    Ok(()) => {
-                        next_model = Some(value);
-                        updates::publish(events, preview.event(&selected.locator.session_id)?)?;
-                    }
-                    Err(error) => updates::publish(
-                        events,
-                        SessionEvent::Failed {
-                            operation: "configure",
-                            error: error.to_string()
-                        }
-                    )?
+            TurnInput::Command(Some(
+                command @ (SessionCommand::SetConfig { .. } | SessionCommand::SetMode { .. })
+            )) => match overrides.apply_command(&selected.settings, command) {
+                Ok(preview) => {
+                    updates::publish(events, preview.event(&selected.locator.session_id)?)?;
                 }
-            }
-            TurnInput::Command(Some(SessionCommand::SetMode { mode })) => {
-                let mut preview = selected.settings.clone();
-                match preview.stage(next_model.as_deref(), Some(&mode)) {
-                    Ok(()) => {
-                        next_mode = Some(mode);
-                        updates::publish(events, preview.event(&selected.locator.session_id)?)?;
+                Err(error) => updates::publish(
+                    events,
+                    SessionEvent::Failed {
+                        operation: "configure",
+                        error
                     }
-                    Err(error) => updates::publish(
-                        events,
-                        SessionEvent::Failed {
-                            operation: "configure",
-                            error: error.to_string()
-                        }
-                    )?
-                }
-            }
+                )?
+            },
             TurnInput::Command(Some(SessionCommand::Rename { submission, title })) => {
                 let id = next_id(request)?;
                 connection
@@ -250,8 +232,11 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 return Err(io::Error::other("Permission response queue disconnected."));
             }
             TurnInput::Permission(Some((id, response))) => {
+                if stopping {
+                    continue;
+                }
                 let key = serde_json::to_string(&id)?;
-                if let Some(options) = permissions.remove(&key) {
+                if let Some((_, options)) = permissions.remove(&key) {
                     let result = options.resolve(response);
                     connection.respond(id, result).await?;
                 }
@@ -271,18 +256,45 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                             result: result.map(|_| ()).map_err(io::Error::other)
                         }
                     )?;
-                } else if let Some((submission, _)) = id
+                } else if let Some((submission, prompt, _)) = id
                     .as_u64()
                     .and_then(|id| u32::try_from(id).ok())
                     .and_then(|id| steering.remove(&id))
                 {
-                    updates::publish(
-                        events,
-                        SessionEvent::Steered {
-                            submission,
-                            result: result.map(|_| ()).map_err(io::Error::other)
+                    match result {
+                        Ok(_) => updates::publish(
+                            events,
+                            SessionEvent::Steered {
+                                submission,
+                                result: Ok(())
+                            }
+                        )?,
+                        Err(error)
+                            if stopping
+                                && (completed.is_some() || _is_turn_ended_steer_error(&error)) =>
+                        {
+                            updates::publish(
+                                events,
+                                SessionEvent::Finished {
+                                    submission,
+                                    result: Ok(ProviderTurnOutcome::Cancelled)
+                                }
+                            )?;
                         }
-                    )?;
+                        Err(error)
+                            if !stopping
+                                && (completed.is_some() || _is_turn_ended_steer_error(&error)) =>
+                        {
+                            selected.pending_prompts.insert_ordered(submission, prompt);
+                        }
+                        Err(error) => updates::publish(
+                            events,
+                            SessionEvent::Steered {
+                                submission,
+                                result: Err(io::Error::other(error))
+                            }
+                        )?
+                    }
                 } else if id.as_u64() == Some(u64::from(start)) && !acknowledged {
                     acknowledged = true;
                     match result {
@@ -291,7 +303,9 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                                 io::Error::other("Codex returned no admitted turn.")
                             })?;
                             _bind_turn(&mut turn, updates::identifier(native, "id")?)?;
-                            started_at = native.get("startedAt").and_then(Value::as_i64);
+                            if let Some(ts) = native.get("startedAt").and_then(Value::as_i64) {
+                                started_at = Some(ts);
+                            }
                             updates::publish(
                                 events,
                                 SessionEvent::Resumable {
@@ -300,7 +314,7 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                             )?;
                             if native.get("status").and_then(Value::as_str) != Some("inProgress") {
                                 completed = Some(_finish(native)?);
-                            } else if let Some(expected_turn_id) = turn.as_deref() {
+                            } else if !stopping && let Some(expected_turn_id) = turn.as_deref() {
                                 while let Some((steer_submission, steer_text)) =
                                     pending_steers.pop_front()
                                 {
@@ -310,7 +324,7 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                                         &selected.locator.session_id,
                                         expected_turn_id,
                                         steer_submission,
-                                        &steer_text,
+                                        steer_text,
                                         &mut steering
                                     )
                                     .await?;
@@ -323,6 +337,8 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     interrupt = None;
                     interrupt_deadline = None;
                     if let Err(error) = result {
+                        stopping = false;
+                        interrupt_sent = false;
                         updates::publish(
                             events,
                             SessionEvent::Failed {
@@ -383,13 +399,21 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     replies.clone()
                 ) {
                     Ok((request, responder, options)) => {
-                        let description_key = options.description_key;
+                        if stopping {
+                            drop((request, responder));
+                            let cancelled = options.resolve(Ok(
+                                nanika_extension_chat::ProviderPermissionDecision::Cancelled
+                            ));
+                            connection.respond(id, cancelled).await?;
+                            continue;
+                        }
+                        let description = options.description.clone();
                         let labels = options.labels.clone();
-                        permissions.insert(key.clone(), options);
+                        permissions.insert(key.clone(), (id, options));
                         updates::publish(
                             events,
                             SessionEvent::Permission {
-                                description_key,
+                                description,
                                 labels,
                                 native_id: key.clone(),
                                 request: Box::new(request),
@@ -418,13 +442,7 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     continue;
                 }
                 if method == "thread/settings/updated" {
-                    selected.notify(
-                        &method,
-                        &params,
-                        next_model.as_deref(),
-                        next_mode.as_deref(),
-                        events
-                    )?;
+                    selected.notify(&method, &params, Some(&mut overrides), events)?;
                     continue;
                 }
                 if method == "serverRequest/resolved" {
@@ -463,7 +481,7 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         continue;
                     }
                     _bind_turn(&mut turn, native_turn)?;
-                    if completed.is_none() && method != "turn/completed" {
+                    if completed.is_none() && method != "turn/completed" && !stopping {
                         while let Some((steer_submission, steer_text)) = pending_steers.pop_front()
                         {
                             _send_steer(
@@ -472,15 +490,17 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                                 &selected.locator.session_id,
                                 native_turn,
                                 steer_submission,
-                                &steer_text,
+                                steer_text,
                                 &mut steering
                             )
                             .await?;
                         }
                     }
                 }
-                if method == "turn/started" {
-                    started_at = params.pointer("/turn/startedAt").and_then(Value::as_i64);
+                if method == "turn/started"
+                    && let Some(ts) = params.pointer("/turn/startedAt").and_then(Value::as_i64)
+                {
+                    started_at = Some(ts);
                 }
                 match method.as_str() {
                     "item/agentMessage/delta" if completed.is_none() => {
@@ -616,14 +636,28 @@ fn _valid_prompt(submission: u32, text: &crate::ProviderPrompt) -> bool {
         && text.text().chars().count() <= 32_768
 }
 
+fn _is_turn_ended_steer_error(error: &CodexRpcError) -> bool {
+    let text = error.to_string().to_ascii_lowercase();
+    text.contains("expectedturnid")
+        || text.contains("no active turn")
+        || text.contains("not in progress")
+        || text.contains("turn already")
+        || text.contains("turn is not active")
+        || text.contains("turn completed")
+        || text.contains("turn ended")
+        || text.contains("interrupted")
+        || text.contains("cancelled")
+        || text.contains("canceled")
+}
+
 async fn _send_steer<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     connection: &mut CodexConnection<R, W>,
     request: &mut u32,
     session_id: &str,
     expected_turn_id: &str,
     submission: u32,
-    text: &crate::ProviderPrompt,
-    steering: &mut BTreeMap<u32, (u32, Instant)>
+    text: crate::ProviderPrompt,
+    steering: &mut BTreeMap<u32, (u32, crate::ProviderPrompt, Instant)>
 ) -> io::Result<()> {
     let id = next_id(request)?;
     connection
@@ -633,11 +667,14 @@ async fn _send_steer<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
             json!({
                 "threadId": session_id,
                 "expectedTurnId": expected_turn_id,
-                "input": super::prompt::input(text)
+                "input": super::prompt::input(&text)
             })
         )
         .await?;
-    steering.insert(id, (submission, Instant::now() + Duration::from_secs(30)));
+    steering.insert(
+        id,
+        (submission, text, Instant::now() + Duration::from_secs(30))
+    );
     Ok(())
 }
 

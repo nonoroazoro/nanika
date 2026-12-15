@@ -223,7 +223,7 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     events: impl Fn(SessionEvent) -> io::Result<()>
 ) -> io::Result<()> {
     use futures_lite::StreamExt;
-    let mut connection = CodexConnection::new(reader, writer, 1_048_576.try_into().unwrap());
+    let mut connection = super::open_connection(reader, writer, 1_048_576.try_into().unwrap());
     let mut request = 0;
     exchange(
         &mut connection,
@@ -234,7 +234,7 @@ pub(super) async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         })
     )
     .await?;
-    connection.notify("initialized").await?;
+    connection.notify("initialized", None).await?;
     while let Some(command) = commands.next().await {
         if let crate::session::SessionCommand::History { query, cursor } = command {
             let result = list(&mut connection, &mut request, &query, cursor, |_, _| Ok(())).await;

@@ -18,5 +18,16 @@ pub(crate) enum ChatEvent {
     Discovered {
         ticket: u64,
         result: std::io::Result<Vec<ProviderInstallation>>
+    },
+    ProxyTested {
+        request_id: String,
+        generation: u64,
+        result: Result<u64, String>
+    },
+    ProxyDiagnosed {
+        owner: u64,
+        proxy: String,
+        error: String,
+        reachable: bool
     }
 }

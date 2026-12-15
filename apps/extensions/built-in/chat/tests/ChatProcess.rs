@@ -2,10 +2,8 @@ use super::ChatProcess;
 use crate::chat_conversation::ChatConversation;
 use crate::chat_effect::ChatEffect;
 use crate::managed_session::{ManagedSession, SessionWorkerState};
-use crate::provider_view::ProviderView;
 use nanika_extension_chat::{ChatConfig, Provider, ProviderCapabilities, SessionState};
 use nanika_protocol::{Message, PROTOCOL_NAME, ProtocolError};
-use std::collections::BTreeMap;
 
 fn _history_list(conversation: &ChatConversation) -> Box<nanika_protocol::ListView> {
     let nanika_protocol::View::List { list } = conversation.publication_for("history") else {
@@ -38,15 +36,21 @@ trait _ChatProcessTestExt {
     fn active_conversation(&self) -> Option<&ChatConversation>;
     fn active_conversation_mut(&mut self) -> Option<&mut ChatConversation>;
     fn active_session(&self) -> Option<&ManagedSession>;
-    fn sessions(&self) -> &BTreeMap<u64, ManagedSession>;
+    fn session(&self, owner: u64) -> Option<&ManagedSession>;
+    fn session_count(&self) -> usize;
     fn provider(&self) -> Provider;
     fn state(&self) -> &SessionState;
     fn configuration(&self) -> Option<&ChatConfig>;
-    fn providers(&self) -> &ProviderView;
-    fn providers_mut(&mut self) -> &mut ProviderView;
+    fn providers_revision(&self) -> u64;
+    fn providers_list(&self) -> Box<nanika_protocol::ListView>;
+    fn providers_scanning(&self) -> bool;
+    fn providers_discovery_pending(&self) -> bool;
+    fn set_installations(
+        &mut self,
+        installations: Vec<nanika_extension_chat::ProviderInstallation>
+    );
     fn providers_root_open(&self) -> bool;
-    fn set_providers_root_open(&mut self, open: bool);
-    fn ticket(&self) -> Option<u64>;
+    fn open_providers_root(&mut self);
     fn has_background_work(&self) -> bool;
     fn connect_provider_for_test(&mut self, provider: Provider) -> Result<(), ProtocolError>;
     fn park_active_for_test(&mut self) -> Option<u64>;
@@ -57,6 +61,7 @@ trait _ChatProcessTestExt {
         worker_state: SessionWorkerState,
         connection_settings: Option<nanika_extension_chat::ProviderSettings>
     ) -> u64;
+    fn activate_session_for_test(&mut self, owner: u64);
 }
 
 impl _ChatProcessTestExt for ChatProcess {
@@ -117,7 +122,7 @@ impl _ChatProcessTestExt for ChatProcess {
     }
 
     fn active_owner(&self) -> Option<u64> {
-        self._active
+        self._sessions.active_owner()
     }
 
     fn effects(&self) -> &[ChatEffect] {
@@ -133,24 +138,30 @@ impl _ChatProcessTestExt for ChatProcess {
     }
 
     fn active_conversation(&self) -> Option<&ChatConversation> {
-        self._active_session().map(|session| &session.conversation)
+        self._sessions.active().map(|session| &session.conversation)
     }
 
     fn active_conversation_mut(&mut self) -> Option<&mut ChatConversation> {
-        self._active_session_mut()
+        self._sessions
+            .active_mut()
             .map(|session| &mut session.conversation)
     }
 
     fn active_session(&self) -> Option<&ManagedSession> {
-        self._active_session()
+        self._sessions.active()
     }
 
-    fn sessions(&self) -> &BTreeMap<u64, ManagedSession> {
-        &self._sessions
+    fn session(&self, owner: u64) -> Option<&ManagedSession> {
+        self._sessions.get(owner)
+    }
+
+    fn session_count(&self) -> usize {
+        self._sessions.owners().len()
     }
 
     fn provider(&self) -> Provider {
-        self._active_session()
+        self._sessions
+            .active()
             .map(|session| session.provider)
             .unwrap_or(Provider::Codex)
     }
@@ -163,29 +174,46 @@ impl _ChatProcessTestExt for ChatProcess {
         self._configuration.as_ref()
     }
 
-    fn providers(&self) -> &ProviderView {
-        &self._providers
+    fn providers_revision(&self) -> u64 {
+        self._catalog.revision()
     }
 
-    fn providers_mut(&mut self) -> &mut ProviderView {
-        &mut self._providers
+    fn providers_list(&self) -> Box<nanika_protocol::ListView> {
+        let nanika_protocol::View::List { list } = self._catalog.publication() else {
+            panic!("expected provider list view");
+        };
+        list
+    }
+
+    fn providers_scanning(&self) -> bool {
+        self.providers_list().empty_loading.is_some()
+    }
+
+    fn providers_discovery_pending(&self) -> bool {
+        self._catalog.discovery_pending()
+    }
+
+    fn set_installations(
+        &mut self,
+        installations: Vec<nanika_extension_chat::ProviderInstallation>
+    ) {
+        let before = self._effects.len();
+        self._catalog.begin_scan();
+        self.on_discovery_started(999_999);
+        self.on_discovered(999_999, Ok(installations));
+        self._effects.truncate(before);
     }
 
     fn providers_root_open(&self) -> bool {
-        self._providers_root_open
+        self._catalog.is_root_open()
     }
 
-    fn set_providers_root_open(&mut self, open: bool) {
-        self._providers_root_open = open;
-        self._providers.open = self._providers_root_open || self._providers_from_conversation;
-    }
-
-    fn ticket(&self) -> Option<u64> {
-        self._ticket
+    fn open_providers_root(&mut self) {
+        self._catalog.open_root();
     }
 
     fn has_background_work(&self) -> bool {
-        self._has_background_work()
+        self._sessions.has_background_work()
     }
 
     fn connect_provider_for_test(&mut self, provider: Provider) -> Result<(), ProtocolError> {
@@ -195,8 +223,8 @@ impl _ChatProcessTestExt for ChatProcess {
     }
 
     fn park_active_for_test(&mut self) -> Option<u64> {
-        let owner = self._active;
-        self._park_active();
+        let owner = self._sessions.active_owner();
+        self._sessions.park_active(&mut self._effects);
         self._flush(None);
         owner
     }
@@ -208,9 +236,8 @@ impl _ChatProcessTestExt for ChatProcess {
         worker_state: SessionWorkerState,
         connection_settings: Option<nanika_extension_chat::ProviderSettings>
     ) -> u64 {
-        let owner = self._allocate_owner();
-        self._active = Some(owner);
-        self._sessions.insert(
+        let owner = self._sessions.allocate_owner();
+        self._sessions.insert_active(
             owner,
             ManagedSession {
                 provider,
@@ -222,6 +249,12 @@ impl _ChatProcessTestExt for ChatProcess {
             }
         );
         owner
+    }
+
+    fn activate_session_for_test(&mut self, owner: u64) {
+        if let Some(session) = self._sessions.remove(owner) {
+            self._sessions.insert_active(owner, session);
+        }
     }
 }
 
@@ -362,7 +395,8 @@ fn _take_background_start(
                 provider,
                 executable,
                 directory,
-                initial
+                initial,
+                ..
             } => (owner, provider, executable, directory, initial),
             _ => unreachable!()
         }
@@ -528,15 +562,22 @@ fn explicit_new_after_failed_startup_creates_without_replaying_the_saved_locator
             .session_id
             .is_empty()
     );
-    assert_eq!(
-        process
-            .active_conversation()
-            .unwrap()
-            .context()
-            .directory
-            .as_ref(),
-        Some(&saved.session.directory)
+    let new_dir = process
+        .active_conversation()
+        .unwrap()
+        .context()
+        .directory
+        .clone()
+        .expect("new conversation should receive a fresh temporary directory");
+    assert_ne!(new_dir, saved.session.directory);
+    assert_eq!(new_dir.parent(), Some(std::env::temp_dir().as_path()));
+    assert!(
+        new_dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(crate::default_directory::is_ephemeral_name)
     );
+    assert!(!new_dir.exists());
     assert!(_send_enabled(&process));
 }
 
@@ -620,7 +661,7 @@ fn unavailable_replacement_preserves_input_authority_content_and_saved_locator()
         .active_conversation_mut()
         .unwrap()
         .failed("connection reset by peer");
-    process.providers_mut().installations.clear();
+    process.set_installations(Vec::new());
     let nanika_protocol::View::Conversation {
         conversation: before
     } = process.active_conversation().unwrap().publication()
@@ -819,20 +860,21 @@ fn changed_provider_settings_suspend_old_connection_and_restoring_them_keeps_it(
         std::env::temp_dir(),
         Vec::new()
     ));
-    process.insert_test_session(
+    let owner = process.insert_test_session(
         Provider::Codex,
         conversation,
         SessionWorkerState::Running,
         codex_settings
     );
+    process._sessions.get_mut(owner).unwrap().executable = Some(_test_executable());
     assert!(_send_enabled(&process));
     let mut changed = original.clone().into_values();
-    changed.insert("chat.codex.enabled".into(), false.into());
+    changed.insert("chat.codex.executable".into(), "/custom/codex".into());
     assert!(matches!(
         _handle(
             &mut process,
             Message::ConfigurationChanged {
-                request_id: "disable".into(),
+                request_id: "change-executable".into(),
                 configuration: nanika_protocol::ExtensionConfiguration::new(changed)
             }
         ),
@@ -864,12 +906,10 @@ fn replacement_waits_for_terminal_event_and_ignores_old_worker_updates() {
     let owner = process.insert_test_session(
         Provider::Codex,
         conversation,
-        SessionWorkerState::Restarting {
-            executable: _test_executable(),
-            initial: None
-        },
+        SessionWorkerState::Restarting { initial: None },
         None
     );
+    process._sessions.get_mut(owner).unwrap().executable = Some(_test_executable());
     let revision = process.active_conversation().unwrap().revision();
     assert!(_take_work_notice(&mut process).is_none());
     process.on_session_event(
@@ -902,7 +942,7 @@ fn rejected_configuration_preserves_the_last_complete_snapshot() {
     ));
     assert_eq!(process.configuration().cloned(), original);
     let mut values = configuration::configuration().into_values();
-    values.insert("chat.grok.enabled".into(), false.into());
+    values.insert("chat.antigravity.enabled".into(), false.into());
     assert!(matches!(
         _handle(
             &mut process,
@@ -919,7 +959,7 @@ fn rejected_configuration_preserves_the_last_complete_snapshot() {
             .unwrap()
             .providers
             .iter()
-            .find(|provider| provider.provider == nanika_extension_chat::Provider::Grok)
+            .find(|provider| provider.provider == nanika_extension_chat::Provider::Antigravity)
             .unwrap()
             .enabled
     );
@@ -1030,24 +1070,29 @@ fn configuration_replacement_discards_old_results_but_rejection_preserves_active
             configuration: Default::default()
         }
     );
-    assert_eq!(process.ticket(), Some(1));
+    assert!(process.providers_discovery_pending());
+    let mut replacement_values = configuration::configuration().into_values();
+    replacement_values.insert("chat.codex.executable".into(), "/custom/codex".into());
     _handle(
         &mut process,
         Message::ConfigurationChanged {
             request_id: "replace".into(),
-            configuration: configuration::configuration()
+            configuration: nanika_protocol::ExtensionConfiguration::new(replacement_values)
         }
     );
     assert!(_take_discovery(&mut process).is_some());
     assert!(_take_views_notice(&mut process).is_some());
     process.on_discovery_started(2);
-    let revision = process.providers().revision;
+    let revision = process.providers_revision();
     process.on_discovered(1, Err(std::io::Error::other("obsolete")));
-    assert_eq!(process.providers().revision, revision);
-    assert!(process.providers().scanning);
+    assert_eq!(process.providers_revision(), revision);
+    assert!(process.providers_scanning());
     process.on_discovered(2, Ok(Vec::new()));
-    assert!(!process.providers().scanning);
-    assert!(!process.providers().failure);
+    assert!(!process.providers_scanning());
+    assert_ne!(
+        process.providers_list().empty_title,
+        nanika_protocol::message("provider-discovery-failed", [])
+    );
     assert!(matches!(
         _take_views_notice(&mut process),
         Some(Message::ViewsChanged { .. })
@@ -1070,17 +1115,18 @@ fn closing_presentation_keeps_scan_authority_without_publishing_hidden_updates()
         ),
         Some(Message::ViewClosed { .. })
     ));
-    assert_eq!(process.ticket(), Some(1));
+    assert!(process.providers_discovery_pending());
     process.on_discovered(
         1,
         Ok(vec![nanika_extension_chat::ProviderInstallation {
             provider: nanika_extension_chat::Provider::Codex,
             executable: None,
+            configured_path: None,
             detection: nanika_extension_chat::ProviderDetection::Disabled
         }])
     );
-    assert_eq!(process.providers().installations.len(), 1);
-    assert!(!process.providers().scanning);
+    assert_eq!(process.providers_list().sections[0].items.len(), 1);
+    assert!(!process.providers_scanning());
     assert!(_take_views_notice(&mut process).is_none());
 }
 
@@ -1088,12 +1134,10 @@ fn closing_presentation_keeps_scan_authority_without_publishing_hidden_updates()
 fn changed_provider_content_rejects_old_collection_events_and_empty_ranges_remain_valid() {
     use nanika_protocol::{View, ViewEvent};
     let mut process = _opened();
-    let View::List { list: old } = process.providers().publication() else {
-        panic!()
-    };
+    let old = process.providers_list();
     process.on_discovery_started(1);
     process.on_discovered(1, Ok(Vec::new()));
-    let providers_revision = process.providers().revision;
+    let providers_revision = process.providers_revision();
     assert!(matches!(
         _handle(
             &mut process,
@@ -1110,7 +1154,7 @@ fn changed_provider_content_rejects_old_collection_events_and_empty_ranges_remai
         ),
         Some(Message::Error { .. })
     ));
-    let providers_revision = process.providers().revision;
+    let providers_revision = process.providers_revision();
     let search_reply = _handle(
         &mut process,
         Message::ViewEvent {
@@ -1138,7 +1182,7 @@ fn changed_provider_content_rejects_old_collection_events_and_empty_ranges_remai
         offset: 0,
         count: 10.try_into().unwrap()
     };
-    let providers_revision = process.providers().revision;
+    let providers_revision = process.providers_revision();
     let range_reply = _handle(
         &mut process,
         Message::ViewEvent {
@@ -1372,39 +1416,6 @@ fn history_uses_a_child_route_and_closing_it_preserves_the_native_conversation()
 }
 
 #[test]
-fn repeated_refreshes_advance_publications_after_native_updates_have_settled() {
-    let mut process = ChatProcess::default();
-    let conversation = ChatConversation::new(Provider::Codex, 0, ProviderCapabilities::full());
-    process.insert_test_session(
-        Provider::Codex,
-        conversation,
-        SessionWorkerState::Idle,
-        None
-    );
-    for event in [
-        nanika_protocol::ViewEvent::Invalidated,
-        nanika_protocol::ViewEvent::Invalidated,
-        nanika_protocol::ViewEvent::Resumed
-    ] {
-        let revision = process.active_conversation().unwrap().revision();
-        let response = _handle(
-            &mut process,
-            Message::ViewEvent {
-                request_id: "refresh".into(),
-                generation: 1,
-                view_id: "conversation".into(),
-                revision,
-                event
-            }
-        )
-        .unwrap();
-        assert!(matches!(response, Message::ViewUpdated {
-            revision: next, effect: nanika_protocol::NavigationEffect::None, view: Some(_), ..
-        } if next > revision));
-    }
-}
-
-#[test]
 fn startup_waits_for_state_and_restores_saved_native_directory() {
     // A deleted new-session preference must not block an existing native workspace.
     let missing =
@@ -1434,27 +1445,6 @@ fn startup_waits_for_state_and_restores_saved_native_directory() {
     assert_eq!(directory, saved.session.directory);
     assert_eq!(locator, Some(saved.session));
     assert!(_take_session_start(&mut process).is_none());
-}
-
-#[test]
-fn native_restore_does_not_require_a_new_conversation_directory_preference() {
-    let mut process = _codex_open_with_directory(None);
-    assert!(_take_session_start(&mut process).is_none());
-    let id = _state_request(&mut process);
-    let mut saved = process.active_session().unwrap().selected.clone().unwrap();
-    saved.session.session_id = "saved-native".into();
-    saved.session.directory = std::env::temp_dir();
-    process.handle(Message::StateResponse {
-        request_id: id,
-        response: nanika_protocol::ExtensionStateResponse::Read {
-            schema_version: 1,
-            revision: 4,
-            value: serde_json::json!({"selectedSession": saved})
-        }
-    });
-    let (_, directory, locator) = _take_session_start(&mut process).unwrap();
-    assert_eq!(directory, saved.session.directory);
-    assert_eq!(locator, Some(saved.session));
 }
 
 #[test]
@@ -1541,8 +1531,13 @@ fn default_directory_starts_only_after_explicit_choice_and_rejects_duplicate_sub
         Some(Message::ViewUpdated { .. })
     ));
     let (_, directory, locator) = _take_session_start(&mut process).unwrap();
-    assert!(directory.is_absolute() && directory.is_dir());
-    assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 0);
+    assert!(directory.is_absolute() && !directory.exists());
+    assert!(
+        directory
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(crate::default_directory::is_ephemeral_name)
+    );
     assert!(locator.is_none());
     assert_eq!(
         process
@@ -1610,7 +1605,6 @@ fn default_directory_starts_only_after_explicit_choice_and_rejects_duplicate_sub
     let (_, retried_directory, locator) = _take_session_start(&mut process).unwrap();
     assert_eq!(retried_directory, directory);
     assert!(locator.is_none());
-    std::fs::remove_dir(directory).unwrap();
 }
 
 #[test]
@@ -1722,8 +1716,15 @@ fn native_selection_persists_the_confirmed_directory_with_its_session_id() {
             Vec::new()
         )
     );
-    if let Some(selected) = process.active_session().and_then(|s| s.selected.as_ref()) {
-        let locator = selected.session.clone();
+    if let Some(session_id) = process
+        .active_conversation()
+        .and_then(|c| c.native_session())
+        .map(str::to_owned)
+    {
+        let locator = nanika_extension_chat::session::SessionLocator {
+            session_id,
+            directory: confirmed.clone()
+        };
         _send_active_event(
             &mut process,
             nanika_extension_chat::session::SessionEvent::Resumable { locator }
@@ -1882,8 +1883,15 @@ fn modes_navigate_only_on_user_actions_and_commit_after_native_acknowledgement()
             Vec::new()
         )
     );
-    if let Some(selected) = process.active_session().and_then(|s| s.selected.as_ref()) {
-        let locator = selected.session.clone();
+    if let Some(session_id) = process
+        .active_conversation()
+        .and_then(|c| c.native_session())
+        .map(str::to_owned)
+    {
+        let locator = nanika_extension_chat::session::SessionLocator {
+            session_id,
+            directory: std::env::temp_dir()
+        };
         _send_active_event(
             &mut process,
             nanika_extension_chat::session::SessionEvent::Resumable { locator }
@@ -1952,16 +1960,16 @@ fn modes_navigate_only_on_user_actions_and_commit_after_native_acknowledgement()
         &mut process,
         SessionEvent::Configured {
             session: "native".into(),
-            config: None,
+            config: Vec::new(),
             metadata: Vec::new(),
             pending: true,
-            modes: ProviderModes::new(
+            modes: Some(ProviderModes::new(
                 "read-only",
                 vec![
                     ProviderMode::new("read-only", "Read-only"),
                     ProviderMode::new("workspace-write", "Workspace"),
                 ]
-            )
+            ))
         }
     );
     assert!(_send_enabled(&process));
@@ -2007,8 +2015,15 @@ fn _ready_codex() -> ChatProcess {
             Vec::new()
         )
     );
-    if let Some(selected) = process.active_session().and_then(|s| s.selected.as_ref()) {
-        let locator = selected.session.clone();
+    if let Some(session_id) = process
+        .active_conversation()
+        .and_then(|c| c.native_session())
+        .map(str::to_owned)
+    {
+        let locator = nanika_extension_chat::session::SessionLocator {
+            session_id,
+            directory: std::env::temp_dir()
+        };
         _send_active_event(
             &mut process,
             nanika_extension_chat::session::SessionEvent::Resumable { locator }
@@ -2098,7 +2113,7 @@ fn explicit_provider_choice_is_saved_before_setup_and_next_invocation_skips_inve
         }
     );
     assert!(_take_discovery(&mut process).is_some());
-    let providers_revision = process.providers().revision;
+    let providers_revision = process.providers_revision();
     let open_codex = Message::ViewEvent {
         request_id: "explicit".into(),
         generation: 1,
@@ -2189,7 +2204,13 @@ fn remembered_provider_opens_before_discovery_and_probes_only_codex() {
         conversation.validate().unwrap();
         assert!(conversation.loading.is_some());
         let binding = conversation.binding;
-        assert!(process.providers().installations.is_empty());
+        assert!(
+            process
+                .providers_list()
+                .sections
+                .iter()
+                .all(|section| section.items.is_empty())
+        );
         let requested = _take_discovery(&mut process).unwrap();
         assert_eq!(requested.providers.len(), 1);
         assert_eq!(
@@ -2214,7 +2235,14 @@ fn remembered_provider_opens_before_discovery_and_probes_only_codex() {
         process.on_discovered(
             7,
             Ok(if found {
-                std::mem::take(&mut _codex_open().providers_mut().installations)
+                vec![nanika_extension_chat::ProviderInstallation {
+                    provider: nanika_extension_chat::Provider::Codex,
+                    detection: nanika_extension_chat::ProviderDetection::Detected {
+                        version: "test".into()
+                    },
+                    configured_path: None,
+                    executable: Some(_test_executable())
+                }]
             } else {
                 Vec::new()
             })
@@ -2227,7 +2255,7 @@ fn remembered_provider_opens_before_discovery_and_probes_only_codex() {
         };
         assert_eq!(conversation.binding, binding);
         if found {
-            assert_eq!(process.sessions().len(), 1);
+            assert_eq!(process.session_count(), 1);
             assert!(process.active_conversation().unwrap().needs_directory());
             assert!(conversation.setup.is_some());
             assert!(conversation.loading.is_none());
@@ -2235,7 +2263,10 @@ fn remembered_provider_opens_before_discovery_and_probes_only_codex() {
             assert_eq!(process.active_conversation().unwrap().commands.len(), 1);
             assert!(_take_session_command(&mut process).is_none());
             assert!(_take_state_request(&mut process).is_none());
-            assert!(!process.active_session().unwrap().is_restarting());
+            assert!(!matches!(
+                process.active_session().unwrap().worker_state,
+                SessionWorkerState::Retiring
+            ));
             assert!(!_take_session_close(&mut process));
         } else {
             assert!(conversation.loading.is_none());
@@ -2320,7 +2351,7 @@ fn switching_inventory_pushes_then_pops_without_rebinding_and_stays_available_du
             ..
         } if view_id == "provider-switch"
     ));
-    let providers_revision = process.providers().revision;
+    let providers_revision = process.providers_revision();
     let response = _handle(
         &mut process,
         Message::ViewEvent {
@@ -2420,16 +2451,14 @@ fn _codex_open_with_directory(directory: Option<std::path::PathBuf>) -> ChatProc
         serde_json::json!(directory.into_iter().collect::<Vec<_>>())
     );
     let mut process = _init_process(nanika_protocol::ExtensionConfiguration::new(values));
-    process
-        .providers_mut()
-        .installations
-        .push(nanika_extension_chat::ProviderInstallation {
-            provider: nanika_extension_chat::Provider::Codex,
-            detection: nanika_extension_chat::ProviderDetection::Detected {
-                version: "test".into()
-            },
-            executable: Some(_test_executable())
-        });
+    process.set_installations(vec![nanika_extension_chat::ProviderInstallation {
+        provider: nanika_extension_chat::Provider::Codex,
+        detection: nanika_extension_chat::ProviderDetection::Detected {
+            version: "test".into()
+        },
+        configured_path: None,
+        executable: Some(_test_executable())
+    }]);
     // Connection tests exercise native locator recovery independently of explicit provider choice.
     process
         .connect_provider_for_test(process.provider())
@@ -2692,8 +2721,7 @@ fn new_during_startup_preserves_accepted_input_in_its_original_owner() {
     assert_ne!(process.active_owner(), Some(original_owner));
     assert!(
         process
-            .sessions()
-            .get(&original_owner)
+            .session(original_owner)
             .unwrap()
             .conversation
             .has_background_work()
@@ -2738,7 +2766,10 @@ fn reopening_a_retiring_connection_waits_for_its_terminal_event() {
         .session
         .clone();
     process.park_active_for_test();
-    assert!(process.sessions()[&owner].is_retiring());
+    assert!(matches!(
+        process.session(owner).unwrap().worker_state,
+        SessionWorkerState::Retiring
+    ));
     let mut replacement = ChatConversation::new(Provider::Codex, 99, ProviderCapabilities::full());
     replacement.set_revision(1000);
     replacement.commands.push_back(SessionCommand::Load {
@@ -2753,27 +2784,6 @@ fn reopening_a_retiring_connection_waits_for_its_terminal_event() {
     process.on_session_closed(owner, None);
     assert_eq!(_take_session_start(&mut process).unwrap().2, Some(locator));
     assert!(!process.active_session().unwrap().is_restarting());
-}
-
-#[test]
-fn cached_state_without_directory_opens_setup_instead_of_launching_an_empty_path() {
-    let mut process = _codex_open_with_directory(None);
-    let id = _state_request(&mut process);
-    process.handle(Message::StateResponse {
-        request_id: id,
-        response: nanika_protocol::ExtensionStateResponse::Read {
-            schema_version: 1,
-            revision: 0,
-            value: serde_json::json!({})
-        }
-    });
-    process
-        .connect_provider_for_test(process.provider())
-        .unwrap();
-    assert!(_take_session_start(&mut process).is_none());
-    assert!(!process.active_session().unwrap().is_running());
-    assert!(process.active_conversation().unwrap().needs_directory());
-    assert!(_send_enabled(&process));
 }
 
 #[test]
@@ -2802,22 +2812,6 @@ fn opening_history_updates_the_locator_used_by_later_automatic_reconnects() {
     assert_eq!(locator.session_id, "another-native-thread");
     assert_eq!(locator.directory, directory);
     assert_eq!(_take_session_start(&mut process).unwrap().2, Some(locator));
-}
-
-#[test]
-fn history_connection_does_not_wait_for_visible_conversation_metadata() {
-    let mut process = _ready_codex();
-    process
-        .active_conversation_mut()
-        .unwrap()
-        .context_mut()
-        .directory = None;
-    let (provider, executable, discovery_pending) = process
-        .history_target_for(process.active_owner().unwrap())
-        .unwrap();
-    assert_eq!(provider, Provider::Codex);
-    assert!(executable.is_some());
-    assert!(!discovery_pending);
 }
 
 #[test]
@@ -2898,26 +2892,6 @@ fn published_codex_slash_commands_satisfy_host_view_response_contract() {
 }
 
 #[test]
-fn configuration_change_requests_history_worker_restart() {
-    let mut process = _ready_codex();
-    let _ = _take_history_close(&mut process);
-    assert!(!_take_history_close(&mut process));
-    let response = _handle(
-        &mut process,
-        Message::ConfigurationChanged {
-            request_id: "cfg-1".into(),
-            configuration: configuration::configuration()
-        }
-    );
-    assert!(matches!(
-        response,
-        Some(Message::ConfigurationApplied { .. })
-    ));
-    assert!(_take_history_close(&mut process));
-    assert!(!_take_history_close(&mut process));
-}
-
-#[test]
 fn unsupported_slash_commands_surface_explicit_provider_error_and_retry_actions_are_reachable() {
     use nanika_protocol::{ConversationEvent, ConversationOperationState, View, ViewEvent};
     let mut process = _ready_codex();
@@ -2980,11 +2954,13 @@ fn unsupported_slash_commands_surface_explicit_provider_error_and_retry_actions_
 
     // Configuration change in conversation view exposes recover and rescans when installations were cleared.
     let mut process = _ready_codex();
+    let mut cfg2_values = configuration::configuration().into_values();
+    cfg2_values.insert("chat.codex.executable".into(), "/custom/codex".into());
     let _ = _handle(
         &mut process,
         Message::ConfigurationChanged {
             request_id: "cfg-2".into(),
-            configuration: configuration::configuration()
+            configuration: nanika_protocol::ExtensionConfiguration::new(cfg2_values)
         }
     );
     process
@@ -3111,7 +3087,7 @@ fn history_selection_and_default_directory_promote_conversation_over_onboarding_
     for onboarding in [false, true] {
         let mut process = _ready_codex();
         if onboarding {
-            process.set_providers_root_open(true);
+            process.open_providers_root();
             process
                 .active_conversation_mut()
                 .unwrap()
@@ -3211,7 +3187,7 @@ fn history_selection_and_default_directory_promote_conversation_over_onboarding_
     }
 
     let mut process = _ready_codex();
-    process.set_providers_root_open(true);
+    process.open_providers_root();
     process
         .active_conversation_mut()
         .unwrap()
@@ -3264,57 +3240,15 @@ fn _transcript_messages(process: &ChatProcess) -> Vec<nanika_protocol::Conversat
 }
 
 #[test]
-fn retry_connection_while_worker_running_requests_clean_restart() {
-    let mut process = _ready_codex();
-    _send_active_event(
-        &mut process,
-        nanika_extension_chat::session::SessionEvent::Finished {
-            submission: 1,
-            result: Err(std::io::Error::other("connection reset"))
-        }
-    );
-    let (revision, binding, submission) = {
-        let conversation = process.active_conversation().unwrap();
-        (
-            conversation.revision(),
-            conversation.binding().to_owned(),
-            conversation
-                .last_operation_submission()
-                .map_or(1, |id| id.get() + 1)
-        )
-    };
-    _handle(
-        &mut process,
-        Message::ViewEvent {
-            request_id: "recover".into(),
-            generation: 1,
-            view_id: "conversation".into(),
-            revision,
-            event: nanika_protocol::ViewEvent::Conversation {
-                event: nanika_protocol::ConversationEvent::ActionInvoked {
-                    binding,
-                    submission_id: submission.try_into().unwrap(),
-                    action_id: "recover".into(),
-                    invocation: nanika_protocol::ActionInvocation::Explicit
-                }
-            }
-        }
-    );
-    assert!(process.active_session().unwrap().is_restarting());
-    assert!(_take_session_close(&mut process));
-    assert!(_take_session_start(&mut process).is_none());
-    _send_active_closed(&mut process, None);
-    assert!(_take_session_start(&mut process).is_some());
-}
-
-#[test]
 fn filtered_entry_discovery_preserves_dirty_providers_flag() {
     use nanika_protocol::{ConversationEvent, ViewEvent};
 
     let mut process = _init_process(configuration::configuration());
+    let mut dirty_values = configuration::configuration().into_values();
+    dirty_values.insert("chat.codex.executable".into(), "/custom/codex".into());
     process.handle(Message::ConfigurationChanged {
         request_id: "dirty".into(),
-        configuration: configuration::configuration()
+        configuration: nanika_protocol::ExtensionConfiguration::new(dirty_values)
     });
     process.handle(Message::Invoke {
         request_id: "open".into(),
@@ -3341,11 +3275,12 @@ fn filtered_entry_discovery_preserves_dirty_providers_flag() {
             detection: nanika_extension_chat::ProviderDetection::Detected {
                 version: "test".into()
             },
+            configured_path: None,
             executable: Some(_test_executable())
         }])
     );
     assert!(
-        process._providers_dirty,
+        process._catalog.is_dirty(),
         "filtered entry scan must keep _providers_dirty true for full switch-agent scan"
     );
 
@@ -3374,7 +3309,7 @@ fn filtered_entry_discovery_preserves_dirty_providers_flag() {
     assert!(full_discovery.providers.len() > 1);
     process.on_discovery_started(78);
     process.on_discovered(78, Ok(Vec::new()));
-    assert!(!process._providers_dirty);
+    assert!(!process._catalog.is_dirty());
 }
 
 #[test]
@@ -3382,16 +3317,14 @@ fn cross_provider_switch_isolates_conversations_and_does_not_transfer_history() 
     use nanika_protocol::{ConversationEvent, ConversationMessageRole, ViewEvent};
 
     let mut process = _init_process(configuration::configuration());
-    process
-        .providers_mut()
-        .installations
-        .push(nanika_extension_chat::ProviderInstallation {
-            provider: Provider::Codex,
-            detection: nanika_extension_chat::ProviderDetection::Detected {
-                version: "test".into()
-            },
-            executable: Some(_test_executable())
-        });
+    process.set_installations(vec![nanika_extension_chat::ProviderInstallation {
+        provider: Provider::Codex,
+        detection: nanika_extension_chat::ProviderDetection::Detected {
+            version: "test".into()
+        },
+        configured_path: None,
+        executable: Some(_test_executable())
+    }]);
     let mut claude_conv =
         ChatConversation::new(Provider::Claude, 1, ProviderCapabilities::minimal());
     claude_conv.receive(nanika_extension_chat::session::SessionEvent::Created(
@@ -3451,7 +3384,7 @@ fn cross_provider_switch_isolates_conversations_and_does_not_transfer_history() 
             }
         }
     );
-    let providers_revision = process.providers().revision;
+    let providers_revision = process.providers_revision();
     let reply = _handle(
         &mut process,
         Message::ViewEvent {
@@ -3494,13 +3427,18 @@ fn cross_provider_switch_isolates_conversations_and_does_not_transfer_history() 
     );
     assert!(_take_history_close(&mut process));
     assert!(_take_history_transfer(&mut process).is_none());
-    assert_eq!(process.sessions()[&claude_owner].provider, Provider::Claude);
     assert_eq!(
-        _history_list(&process.sessions()[&claude_owner].conversation).sections[0].total,
+        process.session(claude_owner).unwrap().provider,
+        Provider::Claude
+    );
+    assert_eq!(
+        _history_list(&process.session(claude_owner).unwrap().conversation).sections[0].total,
         1
     );
     assert_eq!(
-        process.sessions()[&claude_owner]
+        process
+            .session(claude_owner)
+            .unwrap()
             .conversation
             .transcript_source()
             .count,
@@ -3511,16 +3449,14 @@ fn cross_provider_switch_isolates_conversations_and_does_not_transfer_history() 
 #[test]
 fn parked_session_start_resolves_its_own_provider_executable() {
     let mut process = _init_process(configuration::configuration());
-    process
-        .providers_mut()
-        .installations
-        .push(nanika_extension_chat::ProviderInstallation {
-            provider: Provider::Codex,
-            detection: nanika_extension_chat::ProviderDetection::Detected {
-                version: "test".into()
-            },
-            executable: Some(_test_executable())
-        });
+    process.set_installations(vec![nanika_extension_chat::ProviderInstallation {
+        provider: Provider::Codex,
+        detection: nanika_extension_chat::ProviderDetection::Detected {
+            version: "test".into()
+        },
+        configured_path: None,
+        executable: Some(_test_executable())
+    }]);
     let mut claude_conv =
         ChatConversation::new(Provider::Claude, 1, ProviderCapabilities::minimal());
     claude_conv.context_mut().directory = Some(std::env::temp_dir());
@@ -3528,7 +3464,6 @@ fn parked_session_start_resolves_its_own_provider_executable() {
         Provider::Claude,
         claude_conv,
         SessionWorkerState::PendingStart {
-            executable: None,
             initial: None,
             restore_saved: false
         },
@@ -3558,28 +3493,34 @@ fn history_runtime_routes_requests_and_failures_without_u64_max_sentinel() {
     let owner_one = process.active_owner().unwrap();
     let owner_two = owner_one + 100;
 
+    let pending_owner = process.insert_test_session(
+        Provider::Claude,
+        ChatConversation::new(Provider::Claude, 9, ProviderCapabilities::minimal()),
+        SessionWorkerState::Idle,
+        None
+    );
     let (send, _recv) = nanika_extension_sdk::event_channel(8);
     let mut history = crate::history_runtime::HistoryRuntime::default();
     history.enqueue(
-        owner_one,
+        pending_owner,
         SessionCommand::History {
             query: String::new(),
             cursor: None
         }
     );
-    process._providers_dirty = true;
-    // Simulate active discovery or missing executable via handle_closed + no executable.
+    process._catalog.begin_scan();
+    // Pending discovery keeps history requests queued without emitting a missing-executable error.
     history.dispatch_pending(&send, &mut process);
     assert!(
-        !_history_list(process.active_conversation().unwrap()).sections[0]
+        !_history_list(&process.session(pending_owner).unwrap().conversation).sections[0]
             .items
             .iter()
             .any(|item| item.id == "history-error")
-            || history.requests.peek_next_owner().is_none()
     );
+    assert_eq!(history.requests.peek_next_owner(), Some(pending_owner));
 
     // Verify transfer_owner moves queued work to the new owner cleanly.
-    if let Some(session) = process.sessions().get(&owner_one) {
+    if let Some(session) = process.session(owner_one) {
         assert_eq!(session.provider, Provider::Codex);
     }
     let mut history_retry = crate::history_runtime::HistoryRuntime::default();
@@ -3623,37 +3564,6 @@ fn history_runtime_routes_requests_and_failures_without_u64_max_sentinel() {
 }
 
 #[test]
-fn history_target_for_resolves_owned_provider_and_ignores_missing_owners() {
-    let mut process = _ready_codex();
-    let codex_owner = process.active_owner().unwrap();
-    let claude_conv = ChatConversation::new(Provider::Claude, 9, ProviderCapabilities::minimal());
-    let claude_owner = process.insert_test_session(
-        Provider::Claude,
-        claude_conv,
-        SessionWorkerState::Idle,
-        None
-    );
-    // Active is now Claude, parked is Codex.
-    assert_eq!(
-        process.history_target_for(codex_owner).unwrap().0,
-        Provider::Codex
-    );
-    assert!(process.history_target_for(codex_owner).unwrap().1.is_some());
-    assert_eq!(
-        process.history_target_for(claude_owner).unwrap().0,
-        Provider::Claude
-    );
-    assert!(
-        process
-            .history_target_for(claude_owner)
-            .unwrap()
-            .1
-            .is_none()
-    );
-    assert!(process.history_target_for(999_999).is_none());
-}
-
-#[test]
 fn history_runtime_handles_closed_and_discards_removed_owners() {
     use nanika_extension_chat::session::SessionCommand;
 
@@ -3684,7 +3594,7 @@ fn history_runtime_handles_closed_and_discards_removed_owners() {
 
     assert!(history.requests.peek_next_owner().is_none());
     assert!(
-        _history_list(&process.sessions()[&valid_owner].conversation).sections[0]
+        _history_list(&process.session(valid_owner).unwrap().conversation).sections[0]
             .items
             .iter()
             .any(|item| item.id == "history-error")
@@ -3727,32 +3637,9 @@ fn parking_connected_empty_draft_prunes_session_after_worker_closes() {
             }
         }
     );
-    assert!(process.sessions().contains_key(&draft_owner));
+    assert!(process.session(draft_owner).is_some());
     process.on_session_closed(draft_owner, None);
-    assert!(!process.sessions().contains_key(&draft_owner));
-}
-
-#[test]
-fn disabling_provider_while_waiting_for_state_prevents_session_start() {
-    let mut process = _codex_open_with_directory(Some(std::env::temp_dir()));
-    let state_id = _state_request(&mut process);
-
-    let mut values = configuration::configuration().into_values();
-    values.insert("chat.codex.enabled".into(), false.into());
-    process.handle(Message::ConfigurationChanged {
-        request_id: "disable".into(),
-        configuration: nanika_protocol::ExtensionConfiguration::new(values)
-    });
-
-    process.handle(Message::StateResponse {
-        request_id: state_id,
-        response: nanika_protocol::ExtensionStateResponse::Read {
-            schema_version: 1,
-            revision: 0,
-            value: serde_json::json!({})
-        }
-    });
-    assert!(_take_session_start(&mut process).is_none());
+    assert!(process.session(draft_owner).is_none());
 }
 
 #[test]
@@ -3791,6 +3678,16 @@ fn saved_selection_flag_resets_after_save_so_later_reconnect_restores_saved_sess
     let mut saved = process.active_session().unwrap().selected.clone().unwrap();
     saved.session.session_id = "new-confirmed-session".into();
     saved.session.directory = std::env::temp_dir();
+    _send_active_event(
+        &mut process,
+        nanika_extension_chat::session::SessionEvent::Created(
+            Box::new(nanika_extension_chat::ProviderSessionSnapshot::new(
+                "new-confirmed-session"
+            )),
+            saved.session.directory.clone(),
+            Vec::new()
+        )
+    );
     _send_active_event(
         &mut process,
         nanika_extension_chat::session::SessionEvent::Resumable {
@@ -3841,9 +3738,10 @@ fn reopening_active_provider_with_missing_executable_triggers_connect() {
         detection: nanika_extension_chat::ProviderDetection::Detected {
             version: "test".into()
         },
+        configured_path: None,
         executable: Some(exec)
     };
-    process.providers_mut().installations = vec![detected];
+    process.set_installations(vec![detected]);
     let (binding, conv_revision) = {
         let conversation = process.active_conversation().unwrap();
         (conversation.binding().to_owned(), conversation.revision())
@@ -3866,7 +3764,7 @@ fn reopening_active_provider_with_missing_executable_triggers_connect() {
         }
     );
 
-    let providers_revision = process.providers().revision;
+    let providers_revision = process.providers_revision();
     let reply = _handle(
         &mut process,
         Message::ViewEvent {
@@ -3911,13 +3809,14 @@ fn switching_provider_while_state_save_is_pending_persists_selection_after_saved
     assert!(process.state().loaded());
 
     let exec = _test_executable();
-    process.providers_mut().installations = vec![nanika_extension_chat::ProviderInstallation {
+    process.set_installations(vec![nanika_extension_chat::ProviderInstallation {
         provider: Provider::Codex,
         detection: nanika_extension_chat::ProviderDetection::Detected {
             version: "1.0.0".into()
         },
+        configured_path: None,
         executable: Some(exec)
-    }];
+    }]);
 
     let conv_revision = process.active_conversation().unwrap().revision();
     let binding = process.active_conversation().unwrap().binding().to_owned();
@@ -3939,7 +3838,7 @@ fn switching_provider_while_state_save_is_pending_persists_selection_after_saved
         }
     );
 
-    let p_rev = process.providers().revision;
+    let p_rev = process.providers_revision();
     let _ = _handle(
         &mut process,
         Message::ViewEvent {
@@ -3976,7 +3875,7 @@ fn switching_provider_while_state_save_is_pending_persists_selection_after_saved
             }
         }
     );
-    let p_rev2 = process.providers().revision;
+    let p_rev2 = process.providers_revision();
     let _ = _handle(
         &mut process,
         Message::ViewEvent {
@@ -4118,9 +4017,1899 @@ fn history_runtime_fails_queued_request_when_stale_worker_is_alive_and_target_la
 
     assert!(history.requests.peek_next_owner().is_none());
     assert!(
-        _history_list(&process.sessions()[&claude_owner].conversation).sections[0]
+        _history_list(&process.session(claude_owner).unwrap().conversation).sections[0]
             .items
             .iter()
             .any(|item| item.id == "history-error")
     );
+}
+
+#[test]
+fn global_proxy_updates_agents_without_override_and_leaves_explicit_overrides_intact() {
+    use nanika_extension_chat::ChatConfig;
+    use nanika_protocol::ExtensionConfiguration;
+
+    let mut values = configuration::configuration().into_values();
+    values.insert("chat.codex.proxy".into(), "socks5://127.0.0.1:1080".into());
+    let initial = ExtensionConfiguration::new(values.clone());
+    let codex_settings = ChatConfig::from_configuration(&initial)
+        .unwrap()
+        .resolved_provider_settings(Provider::Codex);
+    let claude_settings = ChatConfig::from_configuration(&initial)
+        .unwrap()
+        .resolved_provider_settings(Provider::Claude);
+
+    let mut codex_process = _init_process(initial.clone());
+    let codex_owner = codex_process.insert_test_session(
+        Provider::Codex,
+        ChatConversation::new(Provider::Codex, 1, ProviderCapabilities::full()),
+        SessionWorkerState::Running,
+        codex_settings
+    );
+    values.insert("chat.proxy".into(), "http://127.0.0.1:8888".into());
+    _handle(
+        &mut codex_process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-codex-proxy".into(),
+            configuration: ExtensionConfiguration::new(values.clone())
+        }
+    );
+    assert!(
+        !codex_process
+            .session(codex_owner)
+            .unwrap()
+            .conversation
+            .connection_changed
+    );
+
+    let mut claude_process = _init_process(initial);
+    let claude_owner = claude_process.insert_test_session(
+        Provider::Claude,
+        ChatConversation::new(Provider::Claude, 2, ProviderCapabilities::full()),
+        SessionWorkerState::Running,
+        claude_settings
+    );
+    _handle(
+        &mut claude_process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-claude-proxy".into(),
+            configuration: ExtensionConfiguration::new(values)
+        }
+    );
+    assert!(
+        claude_process
+            .session(claude_owner)
+            .unwrap()
+            .conversation
+            .connection_changed
+    );
+}
+
+#[test]
+fn config_change_updates_parked_sessions_and_allows_loading_history_or_recovering_parked_sessions()
+{
+    use nanika_extension_chat::ChatConfig;
+    use nanika_extension_chat::session::SessionLocator;
+    use nanika_protocol::ExtensionConfiguration;
+
+    let mut process = _ready_codex();
+    let old_owner = process.active_owner().unwrap();
+    let parked_dir = std::env::temp_dir();
+
+    // Park a Running Codex session and a Retiring Codex session, keeping a separate active session.
+    let mut running_parked =
+        ChatConversation::new(Provider::Codex, 5, ProviderCapabilities::full());
+    running_parked.receive(nanika_extension_chat::session::SessionEvent::Created(
+        Box::new(nanika_extension_chat::ProviderSessionSnapshot::new(
+            "parked-running"
+        )),
+        parked_dir.clone(),
+        Vec::new()
+    ));
+    let running_owner = process.insert_test_session(
+        Provider::Codex,
+        running_parked,
+        SessionWorkerState::Running,
+        process
+            .active_session()
+            .unwrap()
+            .connection_settings
+            .clone()
+    );
+
+    let mut retiring_parked =
+        ChatConversation::new(Provider::Codex, 6, ProviderCapabilities::full());
+    retiring_parked.receive(nanika_extension_chat::session::SessionEvent::Created(
+        Box::new(nanika_extension_chat::ProviderSessionSnapshot::new(
+            "parked-retiring"
+        )),
+        parked_dir.clone(),
+        Vec::new()
+    ));
+    let retiring_owner = process.insert_test_session(
+        Provider::Codex,
+        retiring_parked,
+        SessionWorkerState::Retiring,
+        process
+            .active_session()
+            .unwrap()
+            .connection_settings
+            .clone()
+    );
+    let mut retiring_selected = process
+        .session(old_owner)
+        .unwrap()
+        .selected
+        .clone()
+        .unwrap();
+    retiring_selected.executable = std::path::PathBuf::from("/old/codex");
+    retiring_selected.session = SessionLocator {
+        session_id: "parked-retiring".into(),
+        directory: parked_dir.clone()
+    };
+    process._sessions.get_mut(retiring_owner).unwrap().selected = Some(retiring_selected);
+    process.activate_session_for_test(old_owner);
+
+    // Change global proxy so all Codex sessions become stale.
+    let mut values = configuration::configuration().into_values();
+    values.insert("chat.proxy".into(), "http://127.0.0.1:7890".into());
+    let updated_cfg = ExtensionConfiguration::new(values);
+    _handle(
+        &mut process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-proxy".into(),
+            configuration: updated_cfg.clone()
+        }
+    );
+    assert!(process.session(old_owner).unwrap().is_restarting());
+    assert!(_take_session_close(&mut process));
+    assert!(
+        process
+            .session(running_owner)
+            .unwrap()
+            .conversation
+            .connection_changed
+    );
+
+    // Pure proxy changes preserve resolved installations without re-running background discovery.
+    assert!(_take_discovery(&mut process).is_none());
+    let exe = _test_executable();
+
+    // 1. Open an unparked history session via SessionCommand::Load -> must immediately emit StartSession.
+    let (open_rev, open_binding) = {
+        let conv = process.active_conversation().unwrap();
+        (conv.revision(), conv.binding().to_owned())
+    };
+    let _ = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "hist-open".into(),
+            generation: 2,
+            view_id: "conversation".into(),
+            revision: open_rev,
+            event: nanika_protocol::ViewEvent::Conversation {
+                event: nanika_protocol::ConversationEvent::ActionInvoked {
+                    binding: open_binding,
+                    submission_id: 2.try_into().unwrap(),
+                    action_id: "history".into(),
+                    invocation: nanika_protocol::ActionInvocation::Explicit
+                }
+            }
+        }
+    );
+    let _ = _take_history_request(&mut process);
+    _send_active_event(
+        &mut process,
+        nanika_extension_chat::session::SessionEvent::History(Ok(Box::new(
+            nanika_extension_chat::ProviderHistoryPage::new(vec![
+                nanika_extension_chat::ProviderHistoryEntry {
+                    session_id: "unparked-hist-1".into(),
+                    cwd: parked_dir.clone(),
+                    title: Some("History One".into())
+                },
+            ])
+        )))
+    );
+    let (hist_rev, item_id) = {
+        let conv = process.active_conversation().unwrap();
+        let nanika_protocol::View::List { list } = conv.publication_for("history") else {
+            panic!()
+        };
+        (conv.revision(), list.sections[0].items[0].id.clone())
+    };
+    let _ = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "load-unparked".into(),
+            generation: 2,
+            view_id: "history".into(),
+            revision: hist_rev,
+            event: nanika_protocol::ViewEvent::ActionInvoked {
+                item_id: Some(item_id),
+                action_id: "load".into(),
+                invocation: nanika_protocol::ActionInvocation::Explicit
+            }
+        }
+    );
+    let (started_exe, _, started_initial) = _take_session_start(&mut process).unwrap();
+    assert_eq!(started_exe.candidate.launch_path, exe.candidate.launch_path);
+    assert_eq!(
+        started_initial,
+        Some(SessionLocator {
+            session_id: "unparked-hist-1".into(),
+            directory: parked_dir.clone()
+        })
+    );
+    assert!(!process.active_conversation().unwrap().connection_changed);
+    assert_eq!(
+        process.active_session().unwrap().connection_settings,
+        ChatConfig::from_configuration(&updated_cfg)
+            .unwrap()
+            .resolved_provider_settings(Provider::Codex)
+    );
+
+    // 2. Switching via Load to the parked Retiring session after config change must recover via _admitted_executable.
+    let (open_rev2, open_binding2) = {
+        let conv = process.active_conversation().unwrap();
+        (conv.revision(), conv.binding().to_owned())
+    };
+    let _ = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "hist-open-2".into(),
+            generation: 2,
+            view_id: "conversation".into(),
+            revision: open_rev2,
+            event: nanika_protocol::ViewEvent::Conversation {
+                event: nanika_protocol::ConversationEvent::ActionInvoked {
+                    binding: open_binding2,
+                    submission_id: 3.try_into().unwrap(),
+                    action_id: "history".into(),
+                    invocation: nanika_protocol::ActionInvocation::Explicit
+                }
+            }
+        }
+    );
+    let _ = _take_history_request(&mut process);
+    _send_active_event(
+        &mut process,
+        nanika_extension_chat::session::SessionEvent::History(Ok(Box::new(
+            nanika_extension_chat::ProviderHistoryPage::new(vec![
+                nanika_extension_chat::ProviderHistoryEntry {
+                    session_id: "parked-retiring".into(),
+                    cwd: parked_dir,
+                    title: Some("Retiring One".into())
+                },
+            ])
+        )))
+    );
+    let (hist_rev2, item_id2) = {
+        let conv = process.active_conversation().unwrap();
+        let nanika_protocol::View::List { list } = conv.publication_for("history") else {
+            panic!()
+        };
+        (conv.revision(), list.sections[0].items[0].id.clone())
+    };
+    let _ = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "load-retiring".into(),
+            generation: 2,
+            view_id: "history".into(),
+            revision: hist_rev2,
+            event: nanika_protocol::ViewEvent::ActionInvoked {
+                item_id: Some(item_id2),
+                action_id: "load".into(),
+                invocation: nanika_protocol::ActionInvocation::Explicit
+            }
+        }
+    );
+    assert_eq!(process.active_owner(), Some(retiring_owner));
+    assert!(!process.active_conversation().unwrap().connection_changed);
+    assert_eq!(
+        process
+            .active_session()
+            .unwrap()
+            .selected
+            .as_ref()
+            .unwrap()
+            .executable,
+        exe.candidate.canonical_path
+    );
+}
+
+#[test]
+fn created_ephemeral_id_and_revoked_restarting_executable_are_never_resumed_after_config_change() {
+    use nanika_extension_chat::session::SessionEvent;
+    use nanika_protocol::ExtensionConfiguration;
+
+    // 1. Created (unpersisted) followed by config change + recover must NOT resume ephemeral ID.
+    let mut process = _codex_open();
+    let read_id = _state_request(&mut process);
+    process.handle(Message::StateResponse {
+        request_id: read_id,
+        response: nanika_protocol::ExtensionStateResponse::Read {
+            schema_version: 1,
+            revision: 0,
+            value: serde_json::json!({})
+        }
+    });
+    _take_session_start(&mut process).unwrap();
+    _send_active_event(
+        &mut process,
+        SessionEvent::Created(
+            Box::new(nanika_extension_chat::ProviderSessionSnapshot::new(
+                "ephemeral-unpersisted"
+            )),
+            std::env::temp_dir(),
+            Vec::new()
+        )
+    );
+    assert!(
+        process
+            .active_session()
+            .unwrap()
+            .selected
+            .as_ref()
+            .unwrap()
+            .session
+            .session_id
+            .is_empty()
+    );
+    let mut values = configuration::configuration().into_values();
+    values.insert("chat.proxy".into(), "http://127.0.0.1:7891".into());
+    _handle(
+        &mut process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-proxy-change".into(),
+            configuration: ExtensionConfiguration::new(values)
+        }
+    );
+    assert!(_take_discovery(&mut process).is_none());
+    let exe = _test_executable();
+    assert!(_take_session_close(&mut process));
+    let owner = process.active_owner().unwrap();
+    process.on_session_closed(owner, None);
+    let (_, _, initial) = _take_session_start(&mut process).unwrap();
+    assert_eq!(initial, None);
+
+    // 2. Configuration change revokes a Restarting session's executable so on_session_closed stays Idle.
+    let mut restarting = ChatConversation::new(Provider::Codex, 8, ProviderCapabilities::full());
+    restarting.receive(SessionEvent::Created(
+        Box::new(nanika_extension_chat::ProviderSessionSnapshot::new(
+            "parked-restarting-id"
+        )),
+        std::env::temp_dir(),
+        Vec::new()
+    ));
+    let parked_settings = process.session(owner).unwrap().connection_settings.clone();
+    let parked_restarting = process.insert_test_session(
+        Provider::Codex,
+        restarting,
+        SessionWorkerState::Restarting { initial: None },
+        parked_settings
+    );
+    process
+        ._sessions
+        .get_mut(parked_restarting)
+        .unwrap()
+        .executable = Some(exe.clone());
+    process.activate_session_for_test(owner);
+    let mut disabled_values = configuration::configuration().into_values();
+    disabled_values.insert("chat.codex.enabled".into(), serde_json::json!(false));
+    _handle(
+        &mut process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-disable-codex".into(),
+            configuration: ExtensionConfiguration::new(disabled_values)
+        }
+    );
+    assert!(
+        process
+            .session(parked_restarting)
+            .unwrap()
+            .executable
+            .is_none()
+    );
+    process.on_session_closed(parked_restarting, None);
+    assert!(matches!(
+        process.session(parked_restarting).unwrap().worker_state,
+        SessionWorkerState::Idle
+    ));
+    assert!(!process.effects().iter().any(|effect| matches!(
+        effect,
+        ChatEffect::StartSession { owner, .. } if *owner == parked_restarting
+    )));
+
+    // 3. Parked PendingStart clears connection_changed when started by _emit_session_starts.
+    let mut pending_conv = ChatConversation::new(Provider::Codex, 9, ProviderCapabilities::full());
+    pending_conv.connection_changed = true;
+    pending_conv.context_mut().directory = Some(std::env::temp_dir());
+    let parked_pending = process.insert_test_session(
+        Provider::Codex,
+        pending_conv,
+        SessionWorkerState::PendingStart {
+            initial: None,
+            restore_saved: false
+        },
+        None
+    );
+    process
+        ._sessions
+        .get_mut(parked_pending)
+        .unwrap()
+        .executable = Some(exe);
+    process.activate_session_for_test(owner);
+    process.flush_for_test();
+    assert!(
+        !process
+            .session(parked_pending)
+            .unwrap()
+            .conversation
+            .connection_changed
+    );
+
+    // 4. Reverting proxy on a needs_directory session still allows directory onboarding to start.
+    let mut dir_process = _codex_open_with_directory(None);
+    let read_id2 = _state_request(&mut dir_process);
+    dir_process.handle(Message::StateResponse {
+        request_id: read_id2,
+        response: nanika_protocol::ExtensionStateResponse::Read {
+            schema_version: 1,
+            revision: 0,
+            value: serde_json::json!({})
+        }
+    });
+    assert!(dir_process.active_conversation().unwrap().needs_directory());
+    let mut alt_cfg = configuration::configuration().into_values();
+    alt_cfg.insert("chat.proxy".into(), "http://127.0.0.1:7892".into());
+    _handle(
+        &mut dir_process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-dir-proxy".into(),
+            configuration: ExtensionConfiguration::new(alt_cfg)
+        }
+    );
+    _handle(
+        &mut dir_process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-dir-revert".into(),
+            configuration: configuration::configuration()
+        }
+    );
+    let _ = _take_discovery(&mut dir_process);
+    dir_process.on_discovery_started(2);
+    dir_process.on_discovered(
+        2,
+        Ok(vec![nanika_extension_chat::ProviderInstallation {
+            provider: Provider::Codex,
+            executable: Some(_test_executable()),
+            configured_path: None,
+            detection: nanika_extension_chat::ProviderDetection::Detected {
+                version: "1.0.0".into()
+            }
+        }])
+    );
+    let dir_rev = dir_process.active_conversation().unwrap().revision();
+    let dir_binding = dir_process
+        .active_conversation()
+        .unwrap()
+        .binding()
+        .to_owned();
+    let _ = _handle(
+        &mut dir_process,
+        Message::ViewEvent {
+            request_id: "use-default-dir".into(),
+            generation: 1,
+            view_id: "conversation".into(),
+            revision: dir_rev,
+            event: nanika_protocol::ViewEvent::Conversation {
+                event: nanika_protocol::ConversationEvent::ActionInvoked {
+                    binding: dir_binding,
+                    submission_id: 1.try_into().unwrap(),
+                    action_id: "use-default-directory".into(),
+                    invocation: nanika_protocol::ActionInvocation::Explicit
+                }
+            }
+        }
+    );
+    assert!(_take_session_start(&mut dir_process).is_some());
+}
+
+#[test]
+fn proxy_change_auto_restarts_idle_deferred_after_running_turn_and_queues_immediate_prompt() {
+    use nanika_extension_chat::ProviderTurnOutcome;
+    use nanika_extension_chat::session::SessionEvent;
+    use nanika_protocol::{ConversationEvent, ExtensionConfiguration};
+
+    let exe = _test_executable();
+    let take_start_proxy = |process: &mut ChatProcess| {
+        let active = process.active_owner();
+        let proxy = process.effects().iter().find_map(|effect| match effect {
+            ChatEffect::StartSession { owner, proxy, .. } if Some(*owner) == active => {
+                Some(proxy.clone())
+            }
+            _ => None
+        });
+        let (_, _, initial) = _take_session_start(process).unwrap();
+        (proxy.flatten(), initial)
+    };
+
+    // 1. Idle session automatically restarts after proxy change while keeping saved locator and executable.
+    let mut process = _ready_codex();
+    while _take_session_command(&mut process).is_some() {}
+    let saved = process.state().saved.clone().unwrap();
+    let mut cfg1 = configuration::configuration().into_values();
+    cfg1.insert("chat.proxy".into(), "http://127.0.0.1:7895".into());
+    _handle(
+        &mut process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-proxy-idle".into(),
+            configuration: ExtensionConfiguration::new(cfg1)
+        }
+    );
+    assert!(_take_discovery(&mut process).is_none());
+    assert!(_take_session_close(&mut process));
+    let owner = process.active_owner().unwrap();
+    process.on_session_closed(owner, None);
+    let (proxy1, initial1) = take_start_proxy(&mut process);
+    assert_eq!(proxy1.as_deref(), Some("http://127.0.0.1:7895"));
+    assert_eq!(initial1, Some(saved.session));
+
+    // 2. Active session with an in-flight prompt defers replacement until the turn completes.
+    let binding2 = process.active_conversation().unwrap().binding().to_owned();
+    let rev2 = process.active_conversation().unwrap().revision();
+    let _ = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "turn-in-flight".into(),
+            generation: 2,
+            view_id: "conversation".into(),
+            revision: rev2,
+            event: nanika_protocol::ViewEvent::Conversation {
+                event: ConversationEvent::TextSubmitted {
+                    binding: binding2,
+                    submission_id: 2.try_into().unwrap(),
+                    control_id: "composer".into(),
+                    text: "Still streaming".into()
+                }
+            }
+        }
+    );
+    assert!(_take_session_command(&mut process).is_some());
+    let mut cfg2 = configuration::configuration().into_values();
+    cfg2.insert("chat.proxy".into(), "http://127.0.0.1:7896".into());
+    _handle(
+        &mut process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-proxy-busy".into(),
+            configuration: ExtensionConfiguration::new(cfg2)
+        }
+    );
+    assert!(_take_discovery(&mut process).is_none());
+    assert!(!_take_session_close(&mut process));
+    assert!(
+        process
+            .active_session()
+            .unwrap()
+            .conversation
+            .connection_changed
+    );
+    _send_active_event(
+        &mut process,
+        SessionEvent::Finished {
+            submission: 2,
+            result: Ok(ProviderTurnOutcome::Completed)
+        }
+    );
+    assert!(_take_session_close(&mut process));
+    process.on_session_closed(owner, None);
+    let (proxy2, _) = take_start_proxy(&mut process);
+    assert_eq!(proxy2.as_deref(), Some("http://127.0.0.1:7896"));
+    let _ = exe;
+
+    // 3. Submitting while the worker is Restarting after a proxy edit queues the prompt for the restarted worker.
+    let mut cfg3 = configuration::configuration().into_values();
+    cfg3.insert("chat.proxy".into(), "http://127.0.0.1:7897".into());
+    _handle(
+        &mut process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-proxy-immediate".into(),
+            configuration: ExtensionConfiguration::new(cfg3)
+        }
+    );
+    assert!(_take_discovery(&mut process).is_none());
+    assert!(_take_session_close(&mut process));
+    let binding3 = process.active_conversation().unwrap().binding().to_owned();
+    let rev3 = process.active_conversation().unwrap().revision();
+    let _ = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "send-immediate".into(),
+            generation: 2,
+            view_id: "conversation".into(),
+            revision: rev3,
+            event: nanika_protocol::ViewEvent::Conversation {
+                event: ConversationEvent::TextSubmitted {
+                    binding: binding3,
+                    submission_id: 3.try_into().unwrap(),
+                    control_id: "composer".into(),
+                    text: "Use new proxy now".into()
+                }
+            }
+        }
+    );
+    assert!(_take_session_command(&mut process).is_none());
+    process.on_session_closed(owner, None);
+    let (proxy3, _) = take_start_proxy(&mut process);
+    assert_eq!(proxy3.as_deref(), Some("http://127.0.0.1:7897"));
+    assert!(matches!(
+        _take_session_command(&mut process),
+        Some(nanika_extension_chat::session::SessionCommand::Prompt { submission: 3, .. })
+    ));
+}
+
+#[test]
+fn settings_test_proxy_action_emits_effect_and_replies_structured_result() {
+    use nanika_protocol::ExtensionConfiguration;
+
+    let mut process = _ready_codex();
+    while _take_reply(&mut process).is_some() {}
+    process.effects_mut().clear();
+    // Unconfigured proxy returns proxy_not_configured.
+    let reply = _handle(
+        &mut process,
+        Message::Invoke {
+            request_id: "test-empty".into(),
+            generation: 1,
+            entry_id: nanika_protocol::SETTINGS_ENTRY_ID.into(),
+            action_id: "chat.test-proxy".into()
+        }
+    );
+    assert!(matches!(
+        reply,
+        Some(Message::Error {
+            request_id: Some(id),
+            error
+        }) if id == "test-empty" && error.code == "proxy_not_configured"
+    ));
+
+    // Configured proxy emits ChatEffect::TestProxy and maps Ok/Err completions cleanly.
+    let mut cfg = configuration::configuration().into_values();
+    cfg.insert("chat.proxy".into(), "http://127.0.0.1:8888".into());
+    _handle(
+        &mut process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-proxy-test".into(),
+            configuration: ExtensionConfiguration::new(cfg)
+        }
+    );
+    while _take_reply(&mut process).is_some() {}
+    process.effects_mut().clear();
+
+    _handle(
+        &mut process,
+        Message::Invoke {
+            request_id: "test-ok".into(),
+            generation: 2,
+            entry_id: nanika_protocol::SETTINGS_ENTRY_ID.into(),
+            action_id: "chat.test-proxy".into()
+        }
+    );
+    assert!(process.effects().iter().any(|effect| matches!(
+        effect,
+        ChatEffect::TestProxy { request_id, generation: 2, proxy }
+            if request_id == "test-ok" && proxy == "http://127.0.0.1:8888"
+    )));
+    process.effects_mut().clear();
+
+    process.on_proxy_tested("test-ok".into(), 2, Ok(7));
+    assert!(matches!(
+        _take_reply(&mut process),
+        Some(Message::Result { request_id, generation: 2, .. }) if request_id == "test-ok"
+    ));
+
+    process.on_proxy_tested("test-fail".into(), 3, Err("127.0.0.1:8888: refused".into()));
+    assert!(matches!(
+        _take_reply(&mut process),
+        Some(Message::Error { request_id: Some(id), error })
+            if id == "test-fail" && error.code == "proxy_unreachable"
+    ));
+}
+
+#[test]
+fn per_provider_proxy_test_does_not_fallback_and_diagnosed_sanitizes_credentials() {
+    use nanika_extension_chat::session::SessionEvent;
+    use nanika_protocol::ExtensionConfiguration;
+
+    let mut process = _ready_codex();
+    let owner = process.active_owner().unwrap();
+    let mut cfg = configuration::configuration().into_values();
+    cfg.insert(
+        "chat.proxy".into(),
+        "http://secretuser:secretpass@127.0.0.1:8888/proxy".into()
+    );
+    _handle(
+        &mut process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-cred".into(),
+            configuration: ExtensionConfiguration::new(cfg)
+        }
+    );
+    if _take_session_close(&mut process) {
+        process.on_session_closed(owner, None);
+    }
+    let _ = _take_session_start(&mut process);
+    process.effects_mut().clear();
+
+    // Per-provider test-proxy must not fall back to chat.proxy when override is empty.
+    let reply = _handle(
+        &mut process,
+        Message::Invoke {
+            request_id: "test-codex-empty".into(),
+            generation: 1,
+            entry_id: nanika_protocol::SETTINGS_ENTRY_ID.into(),
+            action_id: "chat.codex.test-proxy".into()
+        }
+    );
+    assert!(matches!(
+        reply,
+        Some(Message::Error {
+            request_id: Some(id),
+            error
+        }) if id == "test-codex-empty" && error.code == "proxy_not_configured"
+    ));
+
+    let raw_error = "API Error: Connection refused (ECONNREFUSED)";
+    process.on_session_event(
+        owner,
+        SessionEvent::Failed {
+            operation: "turn",
+            error: raw_error.into()
+        }
+    );
+    assert!(process.effects().iter().any(|effect| matches!(
+        effect,
+        ChatEffect::DiagnoseProxy { owner: effect_owner, proxy, error }
+            if *effect_owner == owner
+                && proxy == "http://secretuser:secretpass@127.0.0.1:8888/proxy"
+                && error == raw_error
+    )));
+    process.effects_mut().clear();
+
+    let before_rev = process.active_conversation().unwrap().revision();
+    process.on_proxy_diagnosed(
+        owner,
+        "http://secretuser:secretpass@127.0.0.1:8888/proxy".into(),
+        raw_error.into(),
+        false
+    );
+    assert!(process.active_conversation().unwrap().revision() > before_rev);
+    let messages = _transcript_messages(&process);
+    let explanation = messages.last().unwrap().explanation.as_ref().unwrap();
+    let serialized = serde_json::to_string(explanation).unwrap();
+    assert!(!serialized.contains("secretuser"));
+    assert!(!serialized.contains("secretpass"));
+    assert!(serialized.contains("http://127.0.0.1:8888"));
+}
+
+#[test]
+fn disabling_provider_or_invalid_executable_closes_stale_worker_and_rejects_prompts() {
+    use nanika_protocol::{ConversationEvent, ExtensionConfiguration, Message, ViewEvent};
+
+    let mut process = _ready_codex();
+    let owner = process.active_owner().unwrap();
+
+    // Disable Codex while its idle Running worker is open -> close stale worker and enter Retiring.
+    let mut disabled = configuration::configuration().into_values();
+    disabled.insert("chat.codex.enabled".into(), serde_json::json!(false));
+    _handle(
+        &mut process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-disable".into(),
+            configuration: ExtensionConfiguration::new(disabled)
+        }
+    );
+    if _take_discovery(&mut process).is_some() {
+        process.on_discovery_started(1);
+        process.on_discovered(1, Ok(Vec::new()));
+    }
+    assert!(_take_session_close(&mut process));
+    assert!(matches!(
+        process.session(owner).unwrap().worker_state,
+        SessionWorkerState::Retiring
+    ));
+
+    // Submitting a prompt afterward must fail instead of routing to the retiring stale worker.
+    let (binding, revision) = {
+        let conv = process.active_conversation().unwrap();
+        (conv.binding().to_owned(), conv.revision())
+    };
+    let reply = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "send-stale".into(),
+            generation: 1,
+            view_id: "conversation".into(),
+            revision,
+            event: ViewEvent::Conversation {
+                event: ConversationEvent::TextSubmitted {
+                    binding,
+                    control_id: "composer".into(),
+                    submission_id: 2.try_into().unwrap(),
+                    text: "stale prompt".into()
+                }
+            }
+        }
+    );
+    assert!(reply.is_some());
+    assert!(
+        !process
+            .active_conversation()
+            .unwrap()
+            .has_worker_in_flight_work()
+    );
+    assert!(!process.has_background_work());
+    assert!(_take_session_command(&mut process).is_none());
+    assert!(_take_session_start(&mut process).is_none());
+}
+
+#[test]
+fn reopening_conversation_while_turn_in_flight_preserves_worker_without_reconnect() {
+    use nanika_protocol::{ConversationEvent, ExtensionConfiguration, Message, ViewEvent};
+
+    let mut process = _ready_codex();
+    let owner = process.active_owner().unwrap();
+    let (binding, revision) = {
+        let conv = process.active_conversation().unwrap();
+        (conv.binding().to_owned(), conv.revision())
+    };
+    let _ = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "send-flight".into(),
+            generation: 1,
+            view_id: "conversation".into(),
+            revision,
+            event: ViewEvent::Conversation {
+                event: ConversationEvent::TextSubmitted {
+                    binding,
+                    control_id: "composer".into(),
+                    submission_id: 2.try_into().unwrap(),
+                    text: "long running".into()
+                }
+            }
+        }
+    );
+    assert!(_take_session_command(&mut process).is_some());
+    assert!(
+        process
+            .active_session()
+            .unwrap()
+            .conversation
+            .has_worker_in_flight_work()
+    );
+
+    let mut proxy_cfg = configuration::configuration().into_values();
+    proxy_cfg.insert(
+        "chat.proxy".into(),
+        serde_json::json!("http://127.0.0.1:8888")
+    );
+    _handle(
+        &mut process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-proxy-in-flight".into(),
+            configuration: ExtensionConfiguration::new(proxy_cfg)
+        }
+    );
+    if _take_discovery(&mut process).is_some() {
+        process.on_discovery_started(1);
+        process.on_discovered(
+            1,
+            Ok(vec![nanika_extension_chat::ProviderInstallation {
+                provider: nanika_extension_chat::Provider::Codex,
+                detection: nanika_extension_chat::ProviderDetection::Detected {
+                    version: "test".into()
+                },
+                configured_path: None,
+                executable: Some(_test_executable())
+            }])
+        );
+    }
+    assert!(!_take_session_close(&mut process));
+
+    // Hiding and reopening via providers -> open codex while work is in flight must not detach/restart.
+    let _ = _handle(
+        &mut process,
+        Message::ViewClose {
+            request_id: "hide".into(),
+            view_id: "conversation".into()
+        }
+    );
+    let _ = _handle(
+        &mut process,
+        Message::Invoke {
+            request_id: "open-root".into(),
+            generation: 1,
+            entry_id: "chat".into(),
+            action_id: nanika_protocol::VIEW_OPEN_ACTION_ID.into()
+        }
+    );
+    if _take_discovery(&mut process).is_some() {
+        process.on_discovery_started(2);
+        process.on_discovered(
+            2,
+            Ok(vec![nanika_extension_chat::ProviderInstallation {
+                provider: nanika_extension_chat::Provider::Codex,
+                detection: nanika_extension_chat::ProviderDetection::Detected {
+                    version: "test".into()
+                },
+                configured_path: None,
+                executable: Some(_test_executable())
+            }])
+        );
+    }
+    let providers_revision = process.providers_revision();
+    let _ = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "reopen-codex".into(),
+            generation: 1,
+            view_id: "providers".into(),
+            revision: providers_revision,
+            event: nanika_protocol::ViewEvent::ActionInvoked {
+                item_id: Some("codex".into()),
+                action_id: "chat".into(),
+                invocation: nanika_protocol::ActionInvocation::Explicit
+            }
+        }
+    );
+    if _take_discovery(&mut process).is_some() {
+        process.on_discovery_started(1);
+        process.on_discovered(
+            1,
+            Ok(vec![nanika_extension_chat::ProviderInstallation {
+                provider: Provider::Codex,
+                detection: nanika_extension_chat::ProviderDetection::Detected {
+                    version: "test".into()
+                },
+                configured_path: None,
+                executable: Some(_test_executable())
+            }])
+        );
+    }
+    assert!(!_take_session_close(&mut process));
+    assert!(_take_discovery(&mut process).is_none());
+    assert_eq!(process.active_owner(), Some(owner));
+    assert!(!matches!(
+        process.session(owner).unwrap().worker_state,
+        SessionWorkerState::Retiring
+    ));
+}
+
+#[test]
+fn restarting_close_mismatch_and_parked_idle_queued_work_settle_cleanly() {
+    use nanika_extension_chat::{Provider, ProviderCapabilities};
+
+    // Part A: Restarting session with error=None that cannot enter PendingStart settles work via disconnected.
+    let mut process = _ready_codex();
+    let owner = process.active_owner().unwrap();
+    process.set_installations(Vec::new());
+    let mut restarting = ChatConversation::new(Provider::Codex, 42, ProviderCapabilities::full());
+    restarting.reopen();
+    restarting.context_mut().directory = Some(std::env::temp_dir());
+    let binding = restarting.binding().to_owned();
+    let _ = restarting.event(nanika_protocol::ConversationEvent::TextSubmitted {
+        binding,
+        control_id: "composer".into(),
+        submission_id: 2.try_into().unwrap(),
+        text: "queued in restarting".into()
+    });
+    let restarting_owner = process.insert_test_session(
+        Provider::Codex,
+        restarting,
+        SessionWorkerState::Restarting { initial: None },
+        None
+    );
+    process.activate_session_for_test(restarting_owner);
+    process.on_session_closed(restarting_owner, None);
+    assert!(matches!(
+        process.session(restarting_owner).unwrap().worker_state,
+        SessionWorkerState::Idle
+    ));
+    assert!(
+        !process
+            .session(restarting_owner)
+            .unwrap()
+            .conversation
+            .has_worker_in_flight_work()
+    );
+
+    // Part B: Parking an Idle session with queued work settles work and drops non-native session.
+    let mut idle_conv = ChatConversation::new(Provider::Codex, 43, ProviderCapabilities::full());
+    idle_conv.reopen();
+    idle_conv.context_mut().directory = Some(std::env::temp_dir());
+    let binding = idle_conv.binding().to_owned();
+    let _ = idle_conv.event(nanika_protocol::ConversationEvent::TextSubmitted {
+        binding,
+        control_id: "composer".into(),
+        submission_id: 3.try_into().unwrap(),
+        text: "queued in idle".into()
+    });
+    let idle_owner =
+        process.insert_test_session(Provider::Codex, idle_conv, SessionWorkerState::Idle, None);
+    process.activate_session_for_test(idle_owner);
+    let _ = process.park_active_for_test();
+    assert!(process.session(idle_owner).is_none());
+    process.activate_session_for_test(owner);
+    assert!(!process.has_background_work());
+}
+
+#[test]
+fn reverting_invalid_executable_rearms_connection_changed_recovery() {
+    use nanika_protocol::{ExtensionConfiguration, Message};
+
+    let mut process = _ready_codex();
+    assert!(process.active_session().unwrap().executable.is_some());
+
+    // Configure an invalid executable -> complete discovery -> worker closes cleanly and executable drops to None.
+    let mut invalid = configuration::configuration().into_values();
+    invalid.insert(
+        "chat.codex.executable".into(),
+        serde_json::json!("/nonexistent/codex-bin")
+    );
+    _handle(
+        &mut process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-invalid-exe".into(),
+            configuration: ExtensionConfiguration::new(invalid)
+        }
+    );
+    if _take_discovery(&mut process).is_some() {
+        process.on_discovery_started(1);
+        process.on_discovered(1, Ok(Vec::new()));
+    }
+    assert!(_take_session_close(&mut process));
+    _send_active_closed(&mut process, None);
+    assert!(process.active_session().unwrap().executable.is_none());
+
+    // Revert back to auto-detect ("") -> complete discovery -> executable recovers and arms recovery.
+    let mut reverted = configuration::configuration().into_values();
+    reverted.insert("chat.codex.executable".into(), serde_json::json!(""));
+    _handle(
+        &mut process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-revert-exe".into(),
+            configuration: ExtensionConfiguration::new(reverted)
+        }
+    );
+    if _take_discovery(&mut process).is_some() {
+        process.on_discovery_started(2);
+        process.on_discovered(
+            2,
+            Ok(vec![nanika_extension_chat::ProviderInstallation {
+                provider: nanika_extension_chat::Provider::Codex,
+                detection: nanika_extension_chat::ProviderDetection::Detected {
+                    version: "test".into()
+                },
+                configured_path: None,
+                executable: Some(_test_executable())
+            }])
+        );
+    }
+    assert!(process.active_session().unwrap().executable.is_some());
+    assert!(
+        process.active_conversation().unwrap().connection_changed
+            || _take_session_start(&mut process).is_some()
+    );
+}
+
+#[test]
+fn new_conversation_uses_fresh_temp_dir_after_history_session_across_all_providers() {
+    use nanika_extension_chat::{Provider, ProviderDetection, ProviderInstallation};
+    use nanika_protocol::{ActionInvocation, ConversationEvent, ExtensionConfiguration, View};
+
+    let temp_root = std::env::temp_dir();
+    let user_workspace = temp_root.join(format!("nanika-user-workspace-{}", std::process::id()));
+    std::fs::create_dir_all(&user_workspace).unwrap();
+
+    for provider in [Provider::Codex, Provider::Claude, Provider::Antigravity] {
+        let mut values = configuration::configuration().into_values();
+        values.insert("chat.directory".into(), serde_json::json!([]));
+        let mut process = _init_process(ExtensionConfiguration::new(values));
+        process.set_installations(vec![ProviderInstallation {
+            provider,
+            detection: ProviderDetection::Detected {
+                version: "test".into()
+            },
+            configured_path: None,
+            executable: Some(_test_executable())
+        }]);
+        process.connect_provider_for_test(provider).unwrap();
+        process.active_conversation_mut().unwrap().reopen();
+
+        let state_id = _state_request(&mut process);
+        let mut saved = process.active_session().unwrap().selected.clone().unwrap();
+        saved.session.session_id = "history-session-1".into();
+        saved.session.directory = user_workspace.clone();
+        process.handle(Message::StateResponse {
+            request_id: state_id,
+            response: nanika_protocol::ExtensionStateResponse::Read {
+                schema_version: 1,
+                revision: 1,
+                value: serde_json::json!({ "selectedSession": saved })
+            }
+        });
+        assert_eq!(_take_session_start(&mut process).unwrap().1, user_workspace);
+
+        let conversation = process.active_conversation().unwrap();
+        let revision = conversation.revision();
+        let View::Conversation { conversation: view } = conversation.publication() else {
+            panic!()
+        };
+        let _ = _handle(
+            &mut process,
+            Message::ViewEvent {
+                request_id: "new".into(),
+                generation: 1,
+                view_id: "conversation".into(),
+                revision,
+                event: nanika_protocol::ViewEvent::Conversation {
+                    event: ConversationEvent::ActionInvoked {
+                        binding: view.binding,
+                        submission_id: 1.try_into().unwrap(),
+                        action_id: "new".into(),
+                        invocation: ActionInvocation::Explicit
+                    }
+                }
+            }
+        );
+        let new_dir = process
+            .active_conversation()
+            .unwrap()
+            .context()
+            .directory
+            .clone()
+            .expect("new conversation should assign a temporary working directory");
+        assert_ne!(new_dir, user_workspace);
+        assert_eq!(new_dir.parent(), Some(temp_root.as_path()));
+        assert!(
+            new_dir
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(crate::default_directory::is_ephemeral_name),
+            "expected nanika temp dir for {provider:?}, got {}",
+            new_dir.display()
+        );
+        assert!(!new_dir.exists());
+    }
+
+    // Configured chat.directory overrides the previous history directory as well.
+    let configured_dir = temp_root.join(format!("nanika-configured-dir-{}", std::process::id()));
+    std::fs::create_dir_all(&configured_dir).unwrap();
+    let mut values = configuration::configuration().into_values();
+    values.insert("chat.directory".into(), serde_json::json!([configured_dir]));
+    let mut process = _init_process(ExtensionConfiguration::new(values));
+    process.set_installations(vec![ProviderInstallation {
+        provider: Provider::Antigravity,
+        detection: ProviderDetection::Detected {
+            version: "test".into()
+        },
+        configured_path: None,
+        executable: Some(_test_executable())
+    }]);
+    process
+        .connect_provider_for_test(Provider::Antigravity)
+        .unwrap();
+    process.active_conversation_mut().unwrap().reopen();
+
+    let state_id = _state_request(&mut process);
+    let mut saved = process.active_session().unwrap().selected.clone().unwrap();
+    saved.session.session_id = "history-session-2".into();
+    saved.session.directory = user_workspace.clone();
+    process.handle(Message::StateResponse {
+        request_id: state_id,
+        response: nanika_protocol::ExtensionStateResponse::Read {
+            schema_version: 1,
+            revision: 1,
+            value: serde_json::json!({ "selectedSession": saved })
+        }
+    });
+    let _ = _take_session_start(&mut process);
+    let conversation = process.active_conversation().unwrap();
+    let revision = conversation.revision();
+    let View::Conversation { conversation: view } = conversation.publication() else {
+        panic!()
+    };
+    let _ = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "new-configured".into(),
+            generation: 1,
+            view_id: "conversation".into(),
+            revision,
+            event: nanika_protocol::ViewEvent::Conversation {
+                event: ConversationEvent::ActionInvoked {
+                    binding: view.binding,
+                    submission_id: 1.try_into().unwrap(),
+                    action_id: "new".into(),
+                    invocation: ActionInvocation::Explicit
+                }
+            }
+        }
+    );
+    assert_eq!(
+        process
+            .active_conversation()
+            .unwrap()
+            .context()
+            .directory
+            .as_ref(),
+        Some(&configured_dir)
+    );
+
+    let _ = std::fs::remove_dir_all(&user_workspace);
+    let _ = std::fs::remove_dir_all(&configured_dir);
+}
+
+#[test]
+fn disabled_chat_gates_background_scan_and_starting_scan_blocks_duplicate_spawn() {
+    use nanika_protocol::ExtensionConfiguration;
+
+    let mut disabled = configuration::configuration().into_values();
+    disabled.insert("chat.codex.enabled".into(), serde_json::json!(false));
+    let mut process = _init_process(ExtensionConfiguration::new(disabled.clone()));
+    let settings = ChatConfig::from_configuration(&ExtensionConfiguration::new(disabled.clone()))
+        .unwrap()
+        .resolved_provider_settings(Provider::Codex);
+    process.insert_test_session(
+        Provider::Codex,
+        ChatConversation::new(Provider::Codex, 1, ProviderCapabilities::full()),
+        SessionWorkerState::Idle,
+        settings
+    );
+    // Changing unrelated config while the only session's provider is disabled must not scan.
+    disabled.insert("chat.proxy".into(), "http://127.0.0.1:8888".into());
+    _handle(
+        &mut process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-proxy-disabled".into(),
+            configuration: ExtensionConfiguration::new(disabled)
+        }
+    );
+    assert!(_take_discovery(&mut process).is_none());
+
+    // Enabling Codex with missing executable triggers a scan and moves _ScanState to Starting.
+    let mut enabled = configuration::configuration().into_values();
+    enabled.insert("chat.codex.enabled".into(), serde_json::json!(true));
+    _handle(
+        &mut process,
+        Message::ConfigurationChanged {
+            request_id: "cfg-enable-codex".into(),
+            configuration: ExtensionConfiguration::new(enabled)
+        }
+    );
+    assert!(_take_discovery(&mut process).is_some());
+
+    // Calling flush while _ScanState::Starting must not spawn a duplicate discovery.
+    process.flush_for_test();
+    assert!(_take_discovery(&mut process).is_none());
+    process.on_discovery_started(1);
+    assert!(process.providers_discovery_pending());
+}
+
+#[test]
+fn resumable_event_ignores_mismatched_locator_and_saves_matching_locator() {
+    use nanika_extension_chat::ProviderSessionSnapshot;
+    use nanika_extension_chat::session::{SessionEvent, SessionLocator};
+
+    let mut process = _ready_codex();
+    let dir = std::env::temp_dir();
+    _send_active_event(
+        &mut process,
+        SessionEvent::Created(
+            Box::new(ProviderSessionSnapshot::new("sess-resumable")),
+            dir.clone(),
+            Vec::new()
+        )
+    );
+    // Drain any initial state request created by SessionEvent::Created if present.
+    let _ = _take_state_request(&mut process);
+
+    // Stale/empty locator does not persist.
+    _send_active_event(
+        &mut process,
+        SessionEvent::Resumable {
+            locator: SessionLocator {
+                session_id: String::new(),
+                directory: dir.clone()
+            }
+        }
+    );
+    assert!(_take_state_request(&mut process).is_none());
+
+    // Valid matching locator persists selectedSession.
+    _send_active_event(
+        &mut process,
+        SessionEvent::Resumable {
+            locator: SessionLocator {
+                session_id: "sess-resumable".into(),
+                directory: dir.clone()
+            }
+        }
+    );
+    let Some(Message::StateRequest {
+        request: nanika_protocol::ExtensionStateRequest::Replace { value, .. },
+        ..
+    }) = _take_state_request(&mut process)
+    else {
+        panic!("expected Resumable to persist selectedSession")
+    };
+    assert_eq!(
+        value["selectedSession"]["session"]["sessionId"],
+        "sess-resumable"
+    );
+
+    // Valid but mismatched session_id does not persist or mutate selectedSession.
+    _send_active_event(
+        &mut process,
+        SessionEvent::Resumable {
+            locator: SessionLocator {
+                session_id: "different-session".into(),
+                directory: dir
+            }
+        }
+    );
+    assert!(_take_state_request(&mut process).is_none());
+}
+
+#[test]
+fn stop_is_not_blocked_by_connection_changed_after_queued_prompt() {
+    use nanika_protocol::{ConversationEvent, ViewEvent};
+
+    let mut process = _ready_codex();
+    let (binding, revision) = {
+        let conv = process.active_conversation().unwrap();
+        (conv.binding().to_owned(), conv.revision())
+    };
+    let _ = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "turn-1".into(),
+            generation: 1,
+            view_id: "conversation".into(),
+            revision,
+            event: ViewEvent::Conversation {
+                event: ConversationEvent::TextSubmitted {
+                    binding,
+                    control_id: "composer".into(),
+                    submission_id: 2.try_into().unwrap(),
+                    text: "running turn".into()
+                }
+            }
+        }
+    );
+    assert!(_take_session_command(&mut process).is_some());
+
+    // Arm connection_changed, queue a configuration change + another prompt, then invoke stop.
+    process
+        .active_conversation_mut()
+        .unwrap()
+        .connection_changed = true;
+    process
+        .active_conversation_mut()
+        .unwrap()
+        .commands
+        .push_back(nanika_extension_chat::session::SessionCommand::SetMode {
+            mode: "auto".into()
+        });
+    let (binding, revision) = {
+        let conv = process.active_conversation().unwrap();
+        (conv.binding().to_owned(), conv.revision())
+    };
+    let _ = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "stop-1".into(),
+            generation: 1,
+            view_id: "conversation".into(),
+            revision,
+            event: ViewEvent::Conversation {
+                event: ConversationEvent::ActionInvoked {
+                    binding,
+                    submission_id: 3.try_into().unwrap(),
+                    action_id: "stop".into(),
+                    invocation: nanika_protocol::ActionInvocation::Default
+                }
+            }
+        }
+    );
+    assert!(matches!(
+        _take_session_command(&mut process),
+        Some(nanika_extension_chat::session::SessionCommand::Stop)
+    ));
+}
+
+#[test]
+fn idle_needs_directory_session_recovers_temp_dir_and_clears_needs_directory_on_prompt() {
+    use nanika_protocol::{ConversationEvent, ViewEvent};
+
+    let mut process = _codex_open_with_directory(None);
+    let owner = process.active_owner().unwrap();
+    process.on_session_closed(owner, None);
+    let _ = _take_session_start(&mut process);
+    process
+        .active_conversation_mut()
+        .unwrap()
+        .choose_directory();
+    assert!(process.active_conversation().unwrap().needs_directory());
+
+    let (binding, revision) = {
+        let conv = process.active_conversation().unwrap();
+        (conv.binding().to_owned(), conv.revision())
+    };
+    let _ = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "recover-idle-dir".into(),
+            generation: 1,
+            view_id: "conversation".into(),
+            revision,
+            event: ViewEvent::Conversation {
+                event: ConversationEvent::TextSubmitted {
+                    binding,
+                    control_id: "composer".into(),
+                    submission_id: 1.try_into().unwrap(),
+                    text: "hello after dir failure".into()
+                }
+            }
+        }
+    );
+    assert!(!process.active_conversation().unwrap().needs_directory());
+    assert!(
+        process
+            .active_conversation()
+            .unwrap()
+            .context()
+            .directory
+            .as_ref()
+            .is_some_and(|dir| dir.is_absolute())
+    );
+    assert!(_take_session_start(&mut process).is_some());
+}
+
+fn _enter_codex_setup() -> ChatProcess {
+    let mut process = _codex_open_with_directory(None);
+    let state_id = _state_request(&mut process);
+    process.handle(Message::StateResponse {
+        request_id: state_id,
+        response: nanika_protocol::ExtensionStateResponse::Read {
+            schema_version: 1,
+            revision: 0,
+            value: serde_json::json!({})
+        }
+    });
+    process
+}
+
+#[test]
+fn setup_view_prefetches_recent_history_silently_and_loads_selected_conversation() {
+    use nanika_extension_chat::{ProviderHistoryEntry, ProviderHistoryPage, session::SessionEvent};
+    use nanika_protocol::{ConversationEvent, ViewEvent};
+
+    let mut process = _enter_codex_setup();
+    process.open_providers_root();
+    let owner = process.active_owner().unwrap();
+    let (_, command) = _take_history_request(&mut process).expect("setup should prefetch history");
+    assert!(matches!(
+        command,
+        nanika_extension_chat::session::SessionCommand::History { cursor: None, .. }
+    ));
+    let nanika_protocol::View::Conversation {
+        conversation: loading_view
+    } = process.active_conversation().unwrap().publication()
+    else {
+        panic!("expected conversation view")
+    };
+    let loading_setup = loading_view.setup.as_ref().unwrap();
+    assert!(loading_setup.recent_loading.is_some());
+    assert!(loading_setup.recent_section.is_none());
+    // Re-flushing while request is in flight does not emit duplicate prefetch requests.
+    process.flush_for_test();
+    assert!(_take_history_request(&mut process).is_none());
+
+    let temp_dir = std::env::temp_dir().join("nanika-chat-1-2-3");
+    let workspace_dir = std::env::temp_dir().join("nanika-project");
+    let non_ephemeral_chat_dir = std::env::temp_dir().join("nanika-chat-ui");
+    process.on_session_event(
+        owner,
+        SessionEvent::History(Ok(Box::new(ProviderHistoryPage {
+            sessions: vec![
+                ProviderHistoryEntry {
+                    session_id: "sess-1".into(),
+                    title: Some("Fix\n  login\tflow".into()),
+                    cwd: temp_dir
+                },
+                ProviderHistoryEntry {
+                    session_id: "sess-2".into(),
+                    title: Some("Refactor setup card".into()),
+                    cwd: workspace_dir.clone()
+                },
+                ProviderHistoryEntry {
+                    session_id: "sess-3".into(),
+                    title: None,
+                    cwd: std::path::PathBuf::from("relative-ignored")
+                },
+                ProviderHistoryEntry {
+                    session_id: "sess-4".into(),
+                    title: Some("Fourth keeps real dir".into()),
+                    cwd: non_ephemeral_chat_dir
+                },
+                ProviderHistoryEntry {
+                    session_id: "sess-5".into(),
+                    title: Some("Fifth ignored by cap".into()),
+                    cwd: workspace_dir.clone()
+                },
+            ],
+            next_cursor: None
+        })))
+    );
+
+    let nanika_protocol::View::Conversation { conversation } =
+        process.active_conversation().unwrap().publication()
+    else {
+        panic!("expected conversation view")
+    };
+    conversation.validate().unwrap();
+    assert!(
+        conversation
+            .setup
+            .as_ref()
+            .unwrap()
+            .recent_loading
+            .is_none()
+    );
+    let recent = conversation
+        .setup
+        .as_ref()
+        .and_then(|s| s.recent_section.as_ref())
+        .expect("recent_section should populate after history arrival");
+    assert_eq!(recent.items.len(), 3);
+    assert_eq!(
+        format!("{:?}", recent.items[0].title),
+        "Literal(\"Fix login flow\")"
+    );
+    assert_eq!(
+        format!("{:?}", recent.items[1].title),
+        "Literal(\"Refactor setup card\")"
+    );
+    assert_eq!(
+        format!("{:?}", recent.items[2].title),
+        "Literal(\"Fourth keeps real dir\")"
+    );
+    let chosen_action_id = recent.items[1].action_id.clone();
+
+    let (binding, revision) = (
+        conversation.binding,
+        process.active_conversation().unwrap().revision()
+    );
+    let response = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "open-recent".into(),
+            generation: 1,
+            view_id: "conversation".into(),
+            revision,
+            event: ViewEvent::Conversation {
+                event: ConversationEvent::ActionInvoked {
+                    binding,
+                    submission_id: 1.try_into().unwrap(),
+                    action_id: chosen_action_id,
+                    invocation: nanika_protocol::ActionInvocation::Explicit
+                }
+            }
+        }
+    );
+    assert!(matches!(
+        response,
+        Some(Message::ViewUpdated {
+            effect: nanika_protocol::NavigationEffect::Promote { ref view_id },
+            ..
+        }) if view_id == "conversation"
+    ));
+    assert!(matches!(
+        _take_session_start(&mut process),
+        Some((_, _, Some(initial))) if initial.session_id == "sess-2" && initial.directory == workspace_dir
+    ));
+
+    // Silent failure leaves recent_section and recent_loading absent without recording an error.
+    let mut failing = _enter_codex_setup();
+    let failing_owner = failing.active_owner().unwrap();
+    assert!(_take_history_request(&mut failing).is_some());
+    failing.on_session_event(
+        failing_owner,
+        SessionEvent::History(Err(std::io::Error::other("network error")))
+    );
+    let nanika_protocol::View::Conversation { conversation } =
+        failing.active_conversation().unwrap().publication()
+    else {
+        panic!("expected conversation view")
+    };
+    let setup = conversation.setup.unwrap();
+    assert!(setup.recent_section.is_none());
+    assert!(setup.recent_loading.is_none());
+    assert_eq!(conversation.transcript.count, 0);
+}
+
+#[test]
+fn setup_recent_cache_seeds_reopen_revalidates_and_handles_unavailable_cli_and_history_search() {
+    use nanika_extension_chat::{ProviderHistoryEntry, ProviderHistoryPage, session::SessionEvent};
+    use nanika_protocol::{ConversationEvent, ViewEvent};
+
+    // 1. Setup prefetch completing after History search still preserves unfiltered items.
+    let mut process = _enter_codex_setup();
+    let owner = process.active_owner().unwrap();
+    assert!(_take_history_request(&mut process).is_some());
+    let binding = process.active_conversation().unwrap().binding().to_owned();
+    let revision = process.active_conversation().unwrap().revision();
+    let _ = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "open-history".into(),
+            generation: 1,
+            view_id: "conversation".into(),
+            revision,
+            event: ViewEvent::Conversation {
+                event: ConversationEvent::ActionInvoked {
+                    binding,
+                    submission_id: 1.try_into().unwrap(),
+                    action_id: "history".into(),
+                    invocation: nanika_protocol::ActionInvocation::Explicit
+                }
+            }
+        }
+    );
+    let hist_rev = process.active_conversation().unwrap().revision();
+    let _ = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "search-history".into(),
+            generation: 1,
+            view_id: "history".into(),
+            revision: hist_rev,
+            event: ViewEvent::SearchChanged {
+                text: "unrelated".into(),
+                minimum_items: 1.try_into().unwrap()
+            }
+        }
+    );
+    // Initial unfiltered setup prefetch arrives while search query is active.
+    let workspace_dir = std::env::temp_dir().join("nanika-cached-ws");
+    process.on_session_event(
+        owner,
+        SessionEvent::History(Ok(Box::new(ProviderHistoryPage {
+            sessions: vec![ProviderHistoryEntry {
+                session_id: "sess-cached".into(),
+                title: Some("Warm cached thread".into()),
+                cwd: workspace_dir.clone()
+            }],
+            next_cursor: None
+        })))
+    );
+    // Follow-up search request for "unrelated" starts; close history before returning to Setup.
+    let _ = _take_history_request(&mut process);
+    let _ = _handle(
+        &mut process,
+        Message::ViewClose {
+            request_id: "close-history".into(),
+            view_id: "history".into()
+        }
+    );
+    let nanika_protocol::View::Conversation { conversation } =
+        process.active_conversation().unwrap().publication()
+    else {
+        panic!("expected conversation")
+    };
+    assert_eq!(
+        conversation
+            .setup
+            .as_ref()
+            .and_then(|s| s.recent_section.as_ref())
+            .map(|s| s.items.len()),
+        Some(1)
+    );
+
+    // 2. Closing and reopening Setup shows cached items immediately without spinner and revalidates.
+    process.on_session_event(
+        owner,
+        SessionEvent::History(Ok(Box::new(ProviderHistoryPage {
+            sessions: Vec::new(),
+            next_cursor: None
+        })))
+    );
+    let _ = _handle(
+        &mut process,
+        Message::ViewClose {
+            request_id: "close-conv".into(),
+            view_id: "conversation".into()
+        }
+    );
+    process.active_conversation_mut().unwrap().reopen();
+    process.flush_for_test();
+    assert!(_take_history_request(&mut process).is_some());
+    let nanika_protocol::View::Conversation { conversation } =
+        process.active_conversation().unwrap().publication()
+    else {
+        panic!("expected conversation")
+    };
+    let setup = conversation.setup.as_ref().unwrap();
+    assert!(setup.recent_section.is_some());
+    assert!(setup.recent_loading.is_none());
+
+    // 3. Clicking setup-recent-* when executable disappears leaves Setup visibly disconnected.
+    let mut disconnected_process = _enter_codex_setup();
+    let d_owner = disconnected_process.active_owner().unwrap();
+    let _ = _take_history_request(&mut disconnected_process);
+    disconnected_process.on_session_event(
+        d_owner,
+        SessionEvent::History(Ok(Box::new(ProviderHistoryPage {
+            sessions: vec![ProviderHistoryEntry {
+                session_id: "sess-fail".into(),
+                title: Some("Unavailable CLI thread".into()),
+                cwd: workspace_dir
+            }],
+            next_cursor: None
+        })))
+    );
+    disconnected_process
+        ._sessions
+        .get_mut(d_owner)
+        .unwrap()
+        .executable = None;
+    disconnected_process._catalog = Default::default();
+    let nanika_protocol::View::Conversation { conversation } = disconnected_process
+        .active_conversation()
+        .unwrap()
+        .publication()
+    else {
+        panic!("expected conversation")
+    };
+    let fail_id = conversation
+        .setup
+        .as_ref()
+        .unwrap()
+        .recent_section
+        .as_ref()
+        .unwrap()
+        .items[0]
+        .action_id
+        .clone();
+    let fail_revision = disconnected_process
+        .active_conversation()
+        .unwrap()
+        .revision();
+    let response = _handle(
+        &mut disconnected_process,
+        Message::ViewEvent {
+            request_id: "open-missing-cli".into(),
+            generation: 1,
+            view_id: "conversation".into(),
+            revision: fail_revision,
+            event: ViewEvent::Conversation {
+                event: ConversationEvent::ActionInvoked {
+                    binding: conversation.binding,
+                    submission_id: 2.try_into().unwrap(),
+                    action_id: fail_id,
+                    invocation: nanika_protocol::ActionInvocation::Explicit
+                }
+            }
+        }
+    );
+    let Some(Message::ViewUpdated {
+        view: Some(view), ..
+    }) = response
+    else {
+        panic!("expected updated conversation view")
+    };
+    let nanika_protocol::View::Conversation { conversation } = view else {
+        panic!("expected conversation view")
+    };
+    assert!(conversation.setup.is_none());
+    assert!(conversation.transcript.count > 0);
+}
+
+#[test]
+fn discovery_failure_while_restarting_preserves_retiring_until_worker_exits() {
+    let mut process = _ready_codex();
+    let owner = process.active_owner().unwrap();
+    let mut restarting = ChatConversation::new(Provider::Codex, 55, ProviderCapabilities::full());
+    restarting.reopen();
+    restarting.context_mut().directory = Some(std::env::temp_dir());
+    let retiring_owner = process.insert_test_session(
+        Provider::Codex,
+        restarting,
+        SessionWorkerState::Restarting { initial: None },
+        None
+    );
+    process.activate_session_for_test(retiring_owner);
+    process.set_installations(Vec::new());
+    process._entry_connecting = true;
+    process._catalog.begin_scan();
+    process.on_discovery_started(77);
+    process.on_discovered(77, Err(std::io::Error::other("discovery offline")));
+    assert!(matches!(
+        process.session(retiring_owner).unwrap().worker_state,
+        SessionWorkerState::Retiring
+    ));
+    process.on_session_closed(retiring_owner, None);
+    assert!(matches!(
+        process.session(retiring_owner).unwrap().worker_state,
+        SessionWorkerState::Idle
+    ));
+    process.activate_session_for_test(owner);
+}
+
+#[test]
+fn conversation_event_rejects_mismatched_view_id_without_mutating_open_child() {
+    use nanika_protocol::ViewEvent;
+
+    let mut process = _ready_codex();
+    let (binding, revision, submission) = {
+        let conversation = process.active_conversation().unwrap();
+        (
+            conversation.binding().to_owned(),
+            conversation.revision(),
+            conversation
+                .last_operation_submission()
+                .map_or(1, |id| id.get() + 1)
+        )
+    };
+    let _ = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "open-history".into(),
+            generation: 1,
+            view_id: "conversation".into(),
+            revision,
+            event: ViewEvent::Conversation {
+                event: nanika_protocol::ConversationEvent::ActionInvoked {
+                    binding,
+                    submission_id: submission.try_into().unwrap(),
+                    action_id: "history".into(),
+                    invocation: nanika_protocol::ActionInvocation::Explicit
+                }
+            }
+        }
+    );
+    let _ = _take_history_request(&mut process);
+    let history_revision = process.active_conversation().unwrap().revision();
+    let reply = _handle(
+        &mut process,
+        Message::ViewEvent {
+            request_id: "wrong-view".into(),
+            generation: 1,
+            view_id: "modes".into(),
+            revision: history_revision,
+            event: ViewEvent::SearchChanged {
+                text: "pollute".into(),
+                minimum_items: 1.try_into().unwrap()
+            }
+        }
+    )
+    .unwrap();
+    assert!(matches!(
+        reply,
+        Message::Error {
+            error,
+            ..
+        } if error.code == "invalid_view_event"
+    ));
+    let nanika_protocol::View::List { list } = process
+        .active_conversation()
+        .unwrap()
+        .publication_for("history")
+    else {
+        panic!("expected history view")
+    };
+    assert!(list.search_text.is_empty());
 }

@@ -57,6 +57,23 @@ impl ChatHistory {
         }
     }
 
+    /// Requests an unfiltered page without disturbing any preserved History search filter.
+    pub(crate) fn start_unfiltered_request(&mut self) -> HistoryAction {
+        if self.loading {
+            return HistoryAction::None;
+        }
+        self.requested_query.clear();
+        self.requested_cursor = None;
+        if self.error.take().is_some() {
+            self.collection += 1;
+        }
+        self.loading = true;
+        HistoryAction::Request {
+            query: String::new(),
+            cursor: None
+        }
+    }
+
     /// Processes a provider history page response and returns a follow-up request if search text
     /// changed while the previous query was in flight.
     pub(crate) fn apply_page(
@@ -65,6 +82,23 @@ impl ChatHistory {
         history_open: bool
     ) -> HistoryAction {
         self.loading = false;
+        if let Ok(page) = &result
+            && self.requested_query != self.query
+            && self.requested_query.trim().is_empty()
+            && self.requested_cursor.is_none()
+            && page.sessions.len() <= 256
+        {
+            // Preserve background unfiltered inventory even if the user started filtering History.
+            let mut seen = std::collections::HashSet::with_capacity(page.sessions.len());
+            let mut unfiltered = Vec::with_capacity(page.sessions.len());
+            for entry in &page.sessions {
+                if seen.insert(entry.session_id.as_str()) {
+                    unfiltered.push(entry.clone());
+                }
+            }
+            self.collection += 1;
+            self.unfiltered = Some(unfiltered);
+        }
         if self.requested_query != self.query {
             return if history_open {
                 self.start_request(None)
@@ -100,12 +134,13 @@ impl ChatHistory {
                     if page.sessions.is_empty() {
                         self.collection += 1;
                     }
+                    let mut seen: std::collections::HashSet<String> = self
+                        .entries
+                        .iter()
+                        .map(|old| old.session_id.clone())
+                        .collect();
                     for entry in page.sessions {
-                        if !self
-                            .entries
-                            .iter()
-                            .any(|old| old.session_id == entry.session_id)
-                        {
+                        if seen.insert(entry.session_id.clone()) {
                             self.entries.push(entry);
                         }
                     }
@@ -128,6 +163,71 @@ impl ChatHistory {
             }
         }
         HistoryAction::None
+    }
+
+    pub(crate) fn seed_recent(&mut self, entries: Vec<ProviderHistoryEntry>) {
+        if self.unfiltered.is_none() && !entries.is_empty() {
+            if self.entries.is_empty() && self.query.trim().is_empty() {
+                self.entries = entries.clone();
+            }
+            self.unfiltered = Some(entries);
+            self.collection = self.collection.wrapping_add(1);
+        }
+    }
+
+    pub(crate) fn unfiltered_snapshot(&self, limit: usize) -> Option<Vec<ProviderHistoryEntry>> {
+        self.unfiltered
+            .as_ref()
+            .map(|items| items.iter().take(limit).cloned().collect())
+    }
+
+    pub(crate) fn resolve_setup_recent(
+        &self,
+        action_id: &str,
+        provider: Provider
+    ) -> Result<(String, PathBuf, String), String> {
+        let prefix = format!("setup-recent-{}-", self.collection);
+        let index = action_id
+            .strip_prefix(&prefix)
+            .and_then(|value| value.parse::<usize>().ok())
+            .ok_or("native locator expired")?;
+        let entry = self
+            ._source_entries()
+            .get(index)
+            .filter(|entry| entry.cwd.is_absolute())
+            .ok_or("native locator expired")?;
+        let title = _sanitized_entry_title(entry, provider);
+        let session = entry.session_id.to_string();
+        let directory = entry.cwd.clone();
+        Ok((session, directory, title))
+    }
+
+    pub(crate) fn recent_setup_items(
+        &self,
+        provider: Provider,
+        limit: usize
+    ) -> Vec<(String, String)> {
+        self._source_entries()
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.cwd.is_absolute())
+            .take(limit)
+            .map(|(index, entry)| {
+                let action_id = format!("setup-recent-{}-{index}", self.collection);
+                let title = _sanitized_entry_title(entry, provider);
+                (action_id, title)
+            })
+            .collect()
+    }
+
+    fn _source_entries(&self) -> &[ProviderHistoryEntry] {
+        self.unfiltered.as_deref().unwrap_or_else(|| {
+            if self.query.trim().is_empty() {
+                &self.entries
+            } else {
+                &[]
+            }
+        })
     }
 
     /// Handles a host `ViewEvent` targeting the `history` list view.
@@ -194,14 +294,7 @@ impl ChatHistory {
                             .and_then(|value| value.parse::<usize>().ok())
                             .ok_or("invalid native locator")?;
                         let entry = self.entries.get(index).ok_or("native locator expired")?;
-                        let title = entry
-                            .title
-                            .clone()
-                            .unwrap_or_else(|| provider.name().into())
-                            .chars()
-                            .filter(|c| !c.is_control())
-                            .take(256)
-                            .collect();
+                        let title = _sanitized_entry_title(entry, provider);
                         self.error = None;
                         Ok(HistoryAction::Load {
                             session: entry.session_id.to_string(),
@@ -273,6 +366,7 @@ impl ChatHistory {
                                 .into()
                         ),
                         icon: Some(nanika_protocol::ViewItemIcon::Chat),
+                        muted: false,
                         actions: vec![action]
                     }
                 })
@@ -286,6 +380,7 @@ impl ChatHistory {
                 title: message("history-read-failed", []),
                 subtitle: Some(error.clone().into()),
                 icon: Some(nanika_protocol::ViewItemIcon::Text),
+                muted: false,
                 actions: vec![retry]
             });
         }
@@ -351,4 +446,44 @@ impl ChatHistory {
             })
         }
     }
+}
+
+fn _sanitize_text(value: &str, max_chars: usize) -> Option<String> {
+    if max_chars == 0 {
+        return None;
+    }
+    let normalized: String = value
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect();
+    let mut out = String::new();
+    let mut remaining = max_chars;
+    for word in normalized.split_whitespace() {
+        if !out.is_empty() {
+            if remaining <= 1 {
+                break;
+            }
+            out.push(' ');
+            remaining -= 1;
+        }
+        for ch in word.chars() {
+            if remaining == 0 {
+                break;
+            }
+            out.push(ch);
+            remaining -= 1;
+        }
+        if remaining == 0 {
+            break;
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+fn _sanitized_entry_title(entry: &ProviderHistoryEntry, provider: Provider) -> String {
+    entry
+        .title
+        .as_deref()
+        .and_then(|title| _sanitize_text(title, 256))
+        .unwrap_or_else(|| provider.name().into())
 }

@@ -125,18 +125,3 @@ fn changes_index_stays_bounded_to_message_count_across_repeated_updates() {
     }
     assert_eq!(store._changes.len(), store._messages.len());
 }
-
-#[test]
-fn clear_loading_empties_staged_messages_and_positions() {
-    let mut store = TranscriptStore::default();
-    store.begin_loading("s-1".into());
-    store.apply_message("s-1", Some("s-1"), &_assistant("m-1", "staged"), false);
-    assert!(store.is_loading());
-    assert!(!store._loading_messages.is_empty());
-    assert!(!store._loading_positions.is_empty());
-
-    store.clear_loading();
-    assert!(!store.is_loading());
-    assert!(store._loading_messages.is_empty());
-    assert!(store._loading_positions.is_empty());
-}

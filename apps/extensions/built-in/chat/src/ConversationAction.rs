@@ -4,6 +4,7 @@ pub(crate) enum ConversationAction {
     None,
     SwitchProvider,
     UseDefaultDirectory,
+    LoadSetupRecent,
     RetryConnection,
     RetryState
 }

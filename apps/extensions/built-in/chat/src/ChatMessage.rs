@@ -72,7 +72,9 @@ impl ChatMessage {
                 )
                 .unwrap();
             }
-            self.append(&message.text, revision);
+            if !append || !message.text.is_empty() {
+                self.append(&message.text, revision);
+            }
         }
         if let Some(status) = message.status {
             let interrupted = self.tool.as_ref().is_some_and(|tool| tool.interrupted);
@@ -81,15 +83,23 @@ impl ChatMessage {
                 interrupted
             });
         }
+        if message.activity {
+            self.details.activity = true;
+        }
+        if message.turn_id.is_some() {
+            self.details.turn_id = message.turn_id.clone();
+        }
+        if message.timestamp.is_some() {
+            self.details.timestamp = message.timestamp;
+        }
         if append {
             return;
         }
-        self.details.timestamp = message.timestamp;
         self.details.duration_ms = message.duration_ms;
-        self.details.activity = message.activity;
-        self.details.turn_id = message.turn_id.clone();
         self.details.turn_duration_ms = message.turn_duration_ms;
-        self.details.summary = message.summary.clone();
+        if message.summary.is_some() {
+            self.details.summary = message.summary.clone();
+        }
         self.attachments.clear();
         self.details.attachments.clear();
         for (position, attachment) in message.attachments.iter().take(8).enumerate() {
@@ -101,6 +111,10 @@ impl ChatMessage {
                 revision.to_string(),
                 &attachment.source
             ) {
+                if index.document.utf16_length > nanika_protocol::MAX_CONVERSATION_ATTACHMENT_CHARS
+                {
+                    continue;
+                }
                 self.details
                     .attachments
                     .push(nanika_protocol::ConversationAttachment {

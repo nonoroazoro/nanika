@@ -22,12 +22,12 @@ pub async fn run_session<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     mut commands: Receiver<SessionCommand>,
     events: impl Fn(SessionEvent) -> std::io::Result<()>
 ) -> io::Result<()> {
-    let mut connection = CodexConnection::new(reader, writer, 1_048_576.try_into().unwrap());
+    let mut connection = super::open_connection(reader, writer, 1_048_576.try_into().unwrap());
     let mut request = 0;
     exchange(&mut connection, &mut request, "initialize", json!({
         "clientInfo": {"name": "nanika", "version": env!("CARGO_PKG_VERSION")}, "capabilities": {}
     })).await?;
-    connection.notify("initialized").await?;
+    connection.notify("initialized", None).await?;
     let account = exchange(
         &mut connection,
         &mut request,
@@ -47,7 +47,7 @@ pub async fn run_session<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         ));
     }
     let mut pending_restore = initial;
-    let mut selected = None;
+    let mut selected: Option<CodexSession> = None;
     let mut draft = None;
     if pending_restore.is_none() {
         updates::publish(
@@ -83,46 +83,56 @@ pub async fn run_session<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         }
     }
     loop {
-        let incoming = futures_lite::future::race(async { Ok(connection.next().await) }, async {
-            Err(commands.next().await)
-        })
-        .await;
-        let command = match incoming {
-            Ok(Ok(CodexMessage::Notification { method, params })) => {
-                if let Some(session) = selected.as_mut() {
-                    session.notify(&method, &params, None, None, &events)?;
+        let command = if let Some((submission, text)) = selected
+            .as_mut()
+            .and_then(|session| session.pending_prompts.pop_front())
+        {
+            SessionCommand::Prompt { submission, text }
+        } else {
+            let incoming =
+                futures_lite::future::race(async { Ok(connection.next().await) }, async {
+                    Err(commands.next().await)
+                })
+                .await;
+            match incoming {
+                Ok(Ok(CodexMessage::Notification { method, params })) => {
+                    if let Some(session) = selected.as_mut() {
+                        session.notify(&method, &params, None, &events)?;
+                    }
+                    continue;
                 }
-                continue;
+                Ok(Ok(CodexMessage::Request { id, .. })) => {
+                    connection
+                        .respond(
+                            id,
+                            Err(CodexRpcError {
+                                code: -32602,
+                                message: "No active Nanika turn can authorize this request.".into(),
+                                data: None
+                            })
+                        )
+                        .await?;
+                    continue;
+                }
+                Ok(Ok(CodexMessage::Response { .. })) => {
+                    return Err(io::Error::other("Unsolicited Codex response."));
+                }
+                Ok(Err(error)) => return Err(error),
+                Err(None) => return Ok(()),
+                Err(Some(command)) => command
             }
-            Ok(Ok(CodexMessage::Request { id, .. })) => {
-                connection
-                    .respond(
-                        id,
-                        Err(CodexRpcError {
-                            code: -32602,
-                            message: "No active Nanika turn can authorize this request.".into(),
-                            data: None
-                        })
-                    )
-                    .await?;
-                continue;
-            }
-            Ok(Ok(CodexMessage::Response { .. })) => {
-                return Err(io::Error::other("Unsolicited Codex response."));
-            }
-            Ok(Err(error)) => return Err(error),
-            Err(None) => return Ok(()),
-            Err(Some(command)) => command
         };
         // Native identity is an internal dependency of both sending and renaming.
         // Creating it must never require the user to submit a throwaway message first.
         if selected.is_none()
             && (matches!(
                 &command,
-                SessionCommand::Prompt { .. }
-                    | SessionCommand::Rename { .. }
-                    | SessionCommand::SetMode { .. }
-            ) || draft.is_none() && matches!(&command, SessionCommand::SetModel { .. }))
+                SessionCommand::Prompt { .. } | SessionCommand::Rename { .. }
+            ) || draft.is_none()
+                && matches!(
+                    &command,
+                    SessionCommand::SetConfig { .. } | SessionCommand::SetMode { .. }
+                ))
         {
             match _select_model(
                 &mut connection,
@@ -130,9 +140,7 @@ pub async fn run_session<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 &events,
                 pending_restore.clone(),
                 directory.clone(),
-                draft
-                    .as_ref()
-                    .map(|draft: &super::codex_draft::CodexDraft| draft.model.as_str())
+                draft.as_ref()
             )
             .await
             {
@@ -154,7 +162,7 @@ pub async fn run_session<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                                 title: title.clone(),
                                 result: Err(error)
                             },
-                            SessionCommand::SetMode { .. } | SessionCommand::SetModel { .. } => {
+                            SessionCommand::SetMode { .. } | SessionCommand::SetConfig { .. } => {
                                 SessionEvent::Failed {
                                     operation: "configure",
                                     error: error.to_string()
@@ -186,9 +194,7 @@ pub async fn run_session<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 .await?;
             }
             SessionCommand::Stop => {}
-            SessionCommand::New { .. }
-            | SessionCommand::Load { .. }
-            | SessionCommand::History { .. } => {
+            SessionCommand::New | SessionCommand::Load { .. } | SessionCommand::History { .. } => {
                 return Err(io::Error::other(
                     "Navigation or history command sent to session transport."
                 ));
@@ -202,7 +208,7 @@ pub async fn run_session<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     &mut request,
                     "thread/name/set",
                     json!({"threadId": selected.locator.session_id, "name": title}),
-                    |method, params| selected.notify(method, params, None, None, &events)
+                    |method, params| selected.notify(method, params, None, &events)
                 )
                 .await
                 .map(|_| ());
@@ -233,28 +239,31 @@ pub async fn run_session<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     ));
                 }
             }
-            command @ (SessionCommand::SetModel { .. } | SessionCommand::SetMode { .. }) => {
+            command @ (SessionCommand::SetConfig { .. } | SessionCommand::SetMode { .. }) => {
                 if let Some(selected) = selected.as_mut() {
                     selected.reconfigure(&events, command)?;
-                } else if let (Some(draft), SessionCommand::SetModel { config, value }) =
-                    (&mut draft, &command)
-                {
-                    if config == "model" {
-                        match draft.choose(value) {
-                            Ok(()) => updates::publish(
-                                &events,
-                                SessionEvent::DraftConfigured {
-                                    config: Some(draft.config()?)
-                                }
-                            )?,
-                            Err(error) => updates::publish(
-                                &events,
-                                SessionEvent::Failed {
-                                    operation: "configure",
-                                    error: error.to_string()
-                                }
-                            )?
-                        }
+                } else if let Some(draft) = draft.as_mut() {
+                    let result = match &command {
+                        SessionCommand::SetConfig { config, value } => draft.choose(config, value),
+                        SessionCommand::SetMode { mode } => draft.choose_mode(mode),
+                        _ => unreachable!()
+                    };
+                    match result {
+                        Ok(()) => updates::publish(
+                            &events,
+                            SessionEvent::DraftConfigured {
+                                config: draft.controls()?,
+                                modes: Some(draft.modes()),
+                                metadata: Vec::new()
+                            }
+                        )?,
+                        Err(error) => updates::publish(
+                            &events,
+                            SessionEvent::Failed {
+                                operation: "configure",
+                                error: error.to_string()
+                            }
+                        )?
                     }
                 } else {
                     unreachable!(
@@ -281,44 +290,34 @@ pub(super) async fn exchange_observed<R: AsyncRead + Unpin, W: AsyncWrite + Unpi
     request: &mut u32,
     method: &str,
     params: Value,
-    mut notify: impl FnMut(&str, &Value) -> io::Result<()>
+    notify: impl FnMut(&str, &Value) -> io::Result<()>
 ) -> io::Result<Value> {
-    let id = next_id(request)?;
-    let received = connection.received_bytes();
-    futures_lite::future::race(async {
-        connection.request(id, method, params).await?;
-        for _ in 0..128 {
-            let message = connection.next().await?;
-            if connection.received_bytes().saturating_sub(received) > 8_388_608 {
-                return Err(io::Error::other("Native control response exceeded its byte budget."));
-            }
-            match message {
-                CodexMessage::Response { id: response, result } if response.as_u64() == Some(u64::from(id)) => return result.map_err(io::Error::other),
-                CodexMessage::Response { .. } => return Err(io::Error::other("Unexpected Codex response ID.")),
-                CodexMessage::Notification { method, params } => notify(&method, &params)?,
-                CodexMessage::Request { id, .. } => connection.respond(id, Err(CodexRpcError {
-                    code: -32601, message: "This control operation cannot authorize server requests.".into(), data: None
-                })).await?
-            }
-        }
-        Err(io::Error::other("Native control response exceeded its frame budget."))
-    }, async {
-        async_io::Timer::after(Duration::from_secs(30)).await;
-        Err(io::Error::new(io::ErrorKind::TimedOut, "Native operation completion was not confirmed. Reconnect to restore confirmed state."))
-    }).await
+    connection
+        .exchange(
+            request,
+            method,
+            params,
+            crate::jsonrpc::JsonRpcExchangeOptions {
+                max_frames: 128,
+                max_bytes: 8_388_608,
+                timeout: Duration::from_secs(30),
+                byte_budget_error: "Native control response exceeded its byte budget.",
+                frame_budget_error: "Native control response exceeded its frame budget.",
+                timeout_error:
+                    "Native operation completion was not confirmed. Reconnect to restore confirmed state."
+            },
+            notify,
+            |_, _| Err(io::Error::other("Unexpected Codex response ID."))
+        )
+        .await
 }
 
 pub(super) fn next_id(request: &mut u32) -> io::Result<u32> {
-    *request = request
-        .checked_add(1)
-        .ok_or_else(|| io::Error::other("Codex request ID space exhausted."))?;
-    Ok(*request)
+    crate::jsonrpc::next_id(request, "Codex")
 }
 
 fn _remote_error(error: &io::Error) -> bool {
-    error
-        .get_ref()
-        .is_some_and(|error| error.is::<CodexRpcError>())
+    crate::jsonrpc::is_remote_error(error)
 }
 
 async fn _select<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
@@ -337,8 +336,9 @@ async fn _select_model<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     events: &impl Fn(SessionEvent) -> std::io::Result<()>,
     initial: Option<SessionLocator>,
     directory: PathBuf,
-    model: Option<&str>
+    draft: Option<&super::codex_draft::CodexDraft>
 ) -> io::Result<CodexSession> {
+    let model = draft.map(|draft| draft.model.as_str());
     let restoring = initial.is_some();
     if let Some(locator) = &initial {
         locator.validate().map_err(io::Error::other)?;
@@ -381,13 +381,25 @@ async fn _select_model<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     let setup = async {
         let mut settings = CodexSettings::new(result.clone())?;
         settings.load_models(connection, request).await?;
-        let config = settings.config()?;
+        if let Some(draft) = draft {
+            if let Some(mode) = draft.mode_overridden.then_some(draft.mode.as_str()) {
+                settings.stage(None, None, Some(mode))?;
+            }
+            if let Some(effort) = draft
+                .effort_overridden
+                .then_some(draft.effort.as_deref())
+                .flatten()
+            {
+                let _ = settings.stage(None, Some(effort), None);
+            }
+        }
+        let controls = settings.controls()?;
         let modes = settings.modes()?;
         let metadata = settings.metadata()?;
-        Ok::<_, io::Error>((settings, config, modes, metadata))
+        Ok::<_, io::Error>((settings, controls, modes, metadata))
     }
     .await;
-    let (settings, config, modes, metadata) = match setup {
+    let (settings, controls, modes, metadata) = match setup {
         Ok(ready) => ready,
         Err(error) => {
             if !restoring {
@@ -417,7 +429,7 @@ async fn _select_model<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                 metadata,
                 result: Ok(Box::new(
                     ProviderSessionSnapshot::new(locator.session_id.clone())
-                        .model_config(config)
+                        .controls(controls)
                         .modes(modes)
                 ))
             }
@@ -428,7 +440,7 @@ async fn _select_model<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
             SessionEvent::Created(
                 Box::new(
                     ProviderSessionSnapshot::new(locator.session_id.clone())
-                        .model_config(config)
+                        .controls(controls)
                         .modes(modes)
                 ),
                 locator.directory.clone(),
@@ -436,7 +448,11 @@ async fn _select_model<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
             )
         )?;
     }
-    Ok(CodexSession { locator, settings })
+    Ok(CodexSession {
+        locator,
+        settings,
+        pending_prompts: crate::PendingPromptQueue::new()
+    })
 }
 
 #[cfg(test)]
@@ -454,7 +470,9 @@ async fn _draft<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
             updates::publish(
                 events,
                 SessionEvent::DraftConfigured {
-                    config: Some(draft.config()?)
+                    config: draft.controls()?,
+                    modes: Some(draft.modes()),
+                    metadata: Vec::new()
                 }
             )?;
             Ok(Some(draft))

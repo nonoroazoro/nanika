@@ -12,23 +12,16 @@ mod fixture;
 use fixture::DiscoveryFixture;
 
 #[test]
-fn five_provider_contracts_keep_path_and_environment_without_claiming_authentication() {
+fn three_provider_contracts_keep_path_and_environment_without_claiming_authentication() {
     let fixture = DiscoveryFixture::new();
     for (provider, version, help, expected) in [
         (Provider::Codex, "codex-cli 0.99.0", "", "0.99.0"),
         (Provider::Claude, "2.1.0 (Claude Code)", "", "2.1.0"),
-        (Provider::Grok, "1.0.70", "Grok Build", "1.0.70"),
         (
-            Provider::OpenCode,
-            "2.0.1",
-            "  opencode acp   start ACP server",
-            "2.0.1"
-        ),
-        (
-            Provider::Cursor,
-            "2026.10.22-27dcf5f",
-            "Usage: agent [options]\n\nCursor Agent\n",
-            "2026.10.22-27dcf5f"
+            Provider::Antigravity,
+            "1.5.26",
+            "Usage of agy:\n\nAvailable subcommands:\n  acp             Start the Agent Client Protocol (ACP) stdio server\n",
+            "1.5.26"
         )
     ] {
         let path = fixture.executable(
@@ -42,7 +35,8 @@ fn five_provider_contracts_keep_path_and_environment_without_claiming_authentica
                 &ProviderSettings {
                     provider,
                     enabled: true,
-                    executable: Some(path.clone())
+                    executable: Some(path.clone()),
+                    proxy: None
                 },
                 || false
             )
@@ -60,7 +54,7 @@ fn five_provider_contracts_keep_path_and_environment_without_claiming_authentica
 }
 
 #[test]
-fn override_failure_and_wrong_cursor_identity_never_fall_back() {
+fn override_failure_and_wrong_antigravity_identity_never_fall_back() {
     let fixture = DiscoveryFixture::new();
     fixture.executable("codex", "codex-cli 0.99.0", "");
     let result = fixture
@@ -69,7 +63,8 @@ fn override_failure_and_wrong_cursor_identity_never_fall_back() {
             &ProviderSettings {
                 provider: Provider::Codex,
                 enabled: true,
-                executable: Some(fixture.root.join("missing"))
+                executable: Some(fixture.root.join("missing")),
+                proxy: None
             },
             || false
         )
@@ -79,14 +74,15 @@ fn override_failure_and_wrong_cursor_identity_never_fall_back() {
         ProviderDetection::InvalidOverride(_)
     ));
     assert!(result.executable.is_none());
-    fixture.executable("agent", "1.2.3", "Unrelated deployment agent");
+    fixture.executable("agy", "1.2.3", "Unrelated deployment tool");
     let result = fixture
         .discovery()
         .detect(
             &ProviderSettings {
-                provider: Provider::Cursor,
+                provider: Provider::Antigravity,
                 enabled: true,
-                executable: None
+                executable: None,
+                proxy: None
             },
             || false
         )
@@ -94,7 +90,7 @@ fn override_failure_and_wrong_cursor_identity_never_fall_back() {
     assert_eq!(result.detection, ProviderDetection::WrongExecutable);
     assert_eq!(
         result.executable.unwrap().candidate.launch_path,
-        fixture.root.join("agent")
+        fixture.root.join("agy")
     );
 }
 
@@ -102,9 +98,10 @@ fn override_failure_and_wrong_cursor_identity_never_fall_back() {
 fn disabled_and_cancelled_scans_execute_nothing_and_failures_do_not_hide_other_providers() {
     let fixture = DiscoveryFixture::new();
     let missing = ProviderSettings {
-        provider: Provider::Grok,
+        provider: Provider::Antigravity,
         enabled: false,
-        executable: Some(fixture.root.join("missing"))
+        executable: Some(fixture.root.join("missing")),
+        proxy: None
     };
     assert_eq!(
         fixture
@@ -125,6 +122,7 @@ fn disabled_and_cancelled_scans_execute_nothing_and_failures_do_not_hide_other_p
     let codex = fixture.executable("codex", "codex-cli 0.99.0", "");
     let config = ChatConfig {
         directory: None,
+        proxy: None,
         providers: vec![
             ProviderSettings {
                 enabled: true,
@@ -133,7 +131,8 @@ fn disabled_and_cancelled_scans_execute_nothing_and_failures_do_not_hide_other_p
             ProviderSettings {
                 provider: Provider::Codex,
                 enabled: true,
-                executable: Some(codex)
+                executable: Some(codex),
+                proxy: None
             },
         ]
     };
@@ -165,7 +164,8 @@ fn malformed_versions_and_failed_commands_are_explicit() {
                 &ProviderSettings {
                     provider: Provider::Codex,
                     enabled: true,
-                    executable: Some(path)
+                    executable: Some(path),
+                    proxy: None
                 },
                 || false
             )
@@ -184,7 +184,8 @@ fn malformed_versions_and_failed_commands_are_explicit() {
             &ProviderSettings {
                 provider: Provider::Codex,
                 enabled: true,
-                executable: Some(path)
+                executable: Some(path),
+                proxy: None
             },
             || false
         )
@@ -210,13 +211,56 @@ fn local_cli_smoke() {
                 &ProviderSettings {
                     provider,
                     enabled: true,
-                    executable: None
+                    executable: None,
+                    proxy: None
                 },
                 || false
             )
             .unwrap();
         println!("{}: {:?}", provider.name(), result.detection);
+        assert!(
+            matches!(result.detection, ProviderDetection::Detected { .. }),
+            "{} not detected: {:?}",
+            provider.name(),
+            result.detection
+        );
     }
+}
+
+#[test]
+fn help_probe_reads_stderr_when_stdout_is_empty() {
+    let fixture = DiscoveryFixture::new();
+    let path = fixture.root.join("agy");
+    std::fs::write(
+        &path,
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  printf '1.5.26\\n'\n  exit 0\nfi\nprintf 'Usage of agy:\\n  acp\\n' >&2\n"
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(&path).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&path, perms).unwrap();
+    }
+    let result = fixture
+        .discovery()
+        .detect(
+            &ProviderSettings {
+                provider: Provider::Antigravity,
+                enabled: true,
+                executable: Some(path),
+                proxy: None
+            },
+            || false
+        )
+        .unwrap();
+    assert_eq!(
+        result.detection,
+        ProviderDetection::Detected {
+            version: "1.5.26".into()
+        }
+    );
 }
 
 #[test]
@@ -225,11 +269,16 @@ fn provider_owned_locations_follow_path_and_never_replace_explicit_overrides() {
     for (provider, relative, version, help) in [
         (
             Provider::Claude,
-            ".claude/local/claude",
+            ".local/bin/claude",
             "2.1.0 (Claude Code)",
             ""
         ),
-        (Provider::Grok, ".grok/bin/grok", "1.0.70", "Grok Build")
+        (
+            Provider::Antigravity,
+            ".local/bin/agy",
+            "1.5.26",
+            "Usage of agy:\n  acp\n"
+        )
     ] {
         let local = fixture.root.join(relative);
         std::fs::create_dir_all(local.parent().unwrap()).unwrap();
@@ -238,7 +287,8 @@ fn provider_owned_locations_follow_path_and_never_replace_explicit_overrides() {
         let settings = ProviderSettings {
             provider,
             enabled: true,
-            executable: None
+            executable: None,
+            proxy: None
         };
         let result = fixture.discovery().detect(&settings, || false).unwrap();
         assert_eq!(result.executable.unwrap().candidate.launch_path, local);

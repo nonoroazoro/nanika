@@ -6,31 +6,27 @@ use nanika_protocol::{ActionInvocation, View, ViewEvent};
 fn native_mode_list_uses_shared_layout_and_revokes_stale_choices() {
     let mut modes = ChatModes::default();
     modes.replace(Some(_state()));
-    let provider = nanika_extension_chat::Provider::Codex;
-    let view = modes.publication(provider);
+    let view = modes.publication();
     view.validate().unwrap();
     let View::List { list } = view else { panic!() };
     let readonly = list.sections[0].items[0].id.clone();
     let workspace = list.sections[0].items[1].id.clone();
     assert_eq!(
-        modes.event(_select(workspace), provider).unwrap(),
+        modes.event(_select(workspace)).unwrap(),
         Some("workspace-write".into())
     );
     assert_eq!(
-        modes.event(_select(readonly.clone()), provider).unwrap(),
+        modes.event(_select(readonly.clone())).unwrap(),
         Some("read-only".into())
     );
     modes
-        .event(
-            ViewEvent::SearchChanged {
-                text: "Read".into(),
-                minimum_items: 1.try_into().unwrap()
-            },
-            provider
-        )
+        .event(ViewEvent::SearchChanged {
+            text: "Read".into(),
+            minimum_items: 1.try_into().unwrap()
+        })
         .unwrap();
-    assert!(modes.event(_select(readonly), provider).is_err());
-    let View::List { list } = modes.publication(nanika_extension_chat::Provider::Codex) else {
+    assert!(modes.event(_select(readonly)).is_err());
+    let View::List { list } = modes.publication() else {
         panic!()
     };
     assert_eq!(list.total(), 1);
@@ -50,15 +46,13 @@ fn invalid_native_mode_collections_are_not_selectable() {
         ProviderModes::new(
             "read-only",
             vec![ProviderMode::new("read-only", "Bad\0name")]
-        )
+        ),
+        ProviderModes::new("bad id", vec![ProviderMode::new("bad id", "Bad ID")])
     ] {
         let mut modes = ChatModes::default();
         modes.replace(Some(state));
         assert!(modes.state.is_none());
-        modes
-            .publication(nanika_extension_chat::Provider::Codex)
-            .validate()
-            .unwrap();
+        modes.publication().validate().unwrap();
     }
 }
 

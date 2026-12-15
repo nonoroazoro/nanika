@@ -57,3 +57,23 @@ fn external_cleanup_of_temporary_parent_is_repaired_on_use() {
     std::fs::remove_dir(&owned).unwrap();
     std::fs::remove_dir(&root).unwrap();
 }
+
+#[test]
+fn allocate_returns_unique_ephemeral_paths_without_disk_io_and_restore_materializes_them() {
+    let root = super::create(&std::env::temp_dir()).unwrap();
+    let first = super::allocate(&root).unwrap();
+    let second = super::allocate(&root).unwrap();
+    assert_ne!(first, second);
+    assert!(!first.exists());
+    assert!(!second.exists());
+    assert!(
+        first
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(super::is_ephemeral_name)
+    );
+    super::restore(&root, &first).unwrap();
+    assert!(first.is_dir());
+    std::fs::remove_dir(&first).unwrap();
+    std::fs::remove_dir(&root).unwrap();
+}

@@ -21,12 +21,15 @@ pub enum SessionEvent {
         reset: bool
     },
     DraftConfigured {
-        config: Option<nanika_extension_chat::ProviderSelect>
+        config: Vec<nanika_extension_chat::ProviderSelect>,
+        modes: Option<nanika_extension_chat::ProviderModes>,
+        metadata: Vec<nanika_protocol::ViewMetadata>
     },
+    Commands(Vec<String>),
     Configured {
         session: String,
-        config: Option<nanika_extension_chat::ProviderSelect>,
-        modes: nanika_extension_chat::ProviderModes,
+        config: Vec<nanika_extension_chat::ProviderSelect>,
+        modes: Option<nanika_extension_chat::ProviderModes>,
         metadata: Vec<nanika_protocol::ViewMetadata>,
         pending: bool
     },
@@ -51,7 +54,7 @@ pub enum SessionEvent {
         error: String
     },
     Permission {
-        description_key: &'static str,
+        description: nanika_protocol::LocalizedText,
         labels: Vec<nanika_protocol::LocalizedText>,
         native_id: String,
         request: Box<nanika_extension_chat::ProviderPermission>,
@@ -75,6 +78,10 @@ pub enum SessionEvent {
         session: String,
         title: Option<String>
     },
+    TurnStarted,
+    TurnFinished {
+        result: std::io::Result<ProviderTurnOutcome>
+    },
     Finished {
         submission: u32,
         result: std::io::Result<ProviderTurnOutcome>
@@ -86,5 +93,32 @@ pub enum SessionEvent {
     Rejected {
         submission: u32,
         reason: &'static str
+    }
+}
+
+impl SessionEvent {
+    /// Returns failure text carried directly by transport, turn, or command events.
+    pub fn error_text(&self) -> Option<String> {
+        match self {
+            Self::Failed { error, .. } | Self::CreationIncomplete { error, .. } => {
+                Some(error.clone())
+            }
+            Self::Finished {
+                result: Err(error), ..
+            }
+            | Self::TurnFinished { result: Err(error) }
+            | Self::Steered {
+                result: Err(error), ..
+            }
+            | Self::Loaded {
+                result: Err(error), ..
+            }
+            | Self::Renamed {
+                result: Err(error), ..
+            }
+            | Self::Account(Err(error)) => Some(error.to_string()),
+            Self::Rejected { reason, .. } => Some((*reason).into()),
+            _ => None
+        }
     }
 }

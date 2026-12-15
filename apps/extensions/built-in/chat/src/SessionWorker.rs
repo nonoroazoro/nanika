@@ -24,6 +24,7 @@ impl SessionWorker {
         owner: u64,
         provider: Provider,
         executable: nanika_platform::ResolvedExecutable,
+        proxy: Option<String>,
         directory: PathBuf,
         initial_session: Option<SessionLocator>,
         output: EventSender<ChatEvent>
@@ -37,9 +38,10 @@ impl SessionWorker {
                 let error = _worker_error(|| -> Result<(), Box<dyn std::error::Error>> {
                     crate::default_directory::restore(&std::env::temp_dir(), &directory)?;
                     let updates = output.clone();
-                    let adapter = provider.adapter()?;
+                    let adapter = provider.adapter();
                     let ctx = SessionLaunchContext {
                         executable,
+                        proxy,
                         directory,
                         initial: initial_session,
                         commands: input,
@@ -74,6 +76,7 @@ impl SessionWorker {
     pub(crate) fn start_history(
         provider: Provider,
         executable: nanika_platform::ResolvedExecutable,
+        proxy: Option<String>,
         output: EventSender<ChatEvent>
     ) -> io::Result<Self> {
         let (commands, input) = futures_channel::mpsc::channel(32);
@@ -83,9 +86,10 @@ impl SessionWorker {
             .spawn(move || {
                 let error = _worker_error(|| -> Result<(), Box<dyn std::error::Error>> {
                     let updates = output.clone();
-                    let adapter = provider.adapter()?;
+                    let adapter = provider.adapter();
                     let ctx = HistoryLaunchContext {
                         executable,
+                        proxy,
                         commands: input,
                         events: Box::new(move |event| {
                             updates

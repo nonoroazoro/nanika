@@ -1,6 +1,8 @@
 //! Chat's ordinary extension boundary. The host never owns provider discovery or execution.
 #[path = "ChatContext.rs"]
 mod chat_context;
+#[path = "ChatControls.rs"]
+mod chat_controls;
 #[path = "ChatConversation.rs"]
 mod chat_conversation;
 #[path = "ChatEffect.rs"]
@@ -11,8 +13,6 @@ mod chat_event;
 mod chat_history;
 #[path = "ChatMessage.rs"]
 mod chat_message;
-#[path = "ChatModels.rs"]
-mod chat_models;
 #[path = "ChatModes.rs"]
 mod chat_modes;
 #[path = "ChatPermission.rs"]
@@ -32,8 +32,12 @@ mod history_requests;
 mod history_runtime;
 #[path = "ManagedSession.rs"]
 mod managed_session;
+#[path = "ProviderCatalog.rs"]
+mod provider_catalog;
 #[path = "ProviderView.rs"]
 mod provider_view;
+#[path = "SessionPool.rs"]
+mod session_pool;
 #[path = "SessionWorker.rs"]
 mod session_worker;
 #[path = "SubmissionTracker.rs"]
@@ -41,8 +45,11 @@ mod submission_tracker;
 #[path = "TranscriptStore.rs"]
 mod transcript_store;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, atomic::AtomicBool};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicUsize, Ordering}
+};
 use std::time::Duration;
 
 use chat_effect::ChatEffect;
@@ -60,6 +67,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ExtensionRuntime::run(ChatExtension::default())
 }
 
+const MAX_PROXY_PROBES: usize = 4;
+
+struct ProxyProbePermit {
+    active: Arc<AtomicUsize>
+}
+
+impl Drop for ProxyProbePermit {
+    fn drop(&mut self) {
+        self.active.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// Thin runtime adapter connecting [`ChatProcess`] effects to SDK framing and provider workers.
 #[derive(Default)]
 pub(crate) struct ChatExtension {
@@ -67,10 +86,33 @@ pub(crate) struct ChatExtension {
     discovery: Option<DiscoveryWorker>,
     sessions: BTreeMap<u64, SessionWorker>,
     history: HistoryRuntime,
-    resolver: Option<ExecutableResolver>
+    resolver: Option<ExecutableResolver>,
+    proxy_probes_active: Arc<AtomicUsize>,
+    diagnosing_proxies: HashSet<(u64, String)>
 }
 
 impl ChatExtension {
+    fn _try_acquire_proxy_probe(&self) -> Option<ProxyProbePermit> {
+        let mut current = self.proxy_probes_active.load(Ordering::Acquire);
+        loop {
+            if current >= MAX_PROXY_PROBES {
+                return None;
+            }
+            match self.proxy_probes_active.compare_exchange_weak(
+                current,
+                current + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire
+            ) {
+                Ok(_) => {
+                    return Some(ProxyProbePermit {
+                        active: Arc::clone(&self.proxy_probes_active)
+                    });
+                }
+                Err(observed) => current = observed
+            }
+        }
+    }
     #[cfg(test)]
     pub(crate) fn with_resolver(resolver: ExecutableResolver) -> Self {
         Self {
@@ -107,6 +149,7 @@ impl ChatExtension {
                         owner,
                         provider,
                         executable,
+                        proxy,
                         directory,
                         initial
                     } => {
@@ -114,6 +157,7 @@ impl ChatExtension {
                             owner,
                             provider,
                             executable,
+                            proxy,
                             directory,
                             initial,
                             ctx.event_sender()
@@ -167,6 +211,81 @@ impl ChatExtension {
                     }
                     ChatEffect::CloseHistory => {
                         self.history.close_worker();
+                    }
+                    ChatEffect::TestProxy {
+                        request_id,
+                        generation,
+                        proxy
+                    } => {
+                        let Some(permit) = self._try_acquire_proxy_probe() else {
+                            self.process.on_proxy_tested(
+                                request_id,
+                                generation,
+                                Err("Too many proxy checks are already running.".into())
+                            );
+                            continue;
+                        };
+                        let sender = ctx.event_sender();
+                        let fallback_request_id = request_id.clone();
+                        if std::thread::Builder::new()
+                            .name("chat-proxy-test".into())
+                            .spawn(move || {
+                                let result =
+                                    nanika_extension_chat::proxy_probe::probe_proxy_guarded(
+                                        &proxy,
+                                        Duration::from_secs(2),
+                                        permit
+                                    );
+                                let _ = sender.send(ChatEvent::ProxyTested {
+                                    request_id,
+                                    generation,
+                                    result
+                                });
+                            })
+                            .is_err()
+                        {
+                            self.process.on_proxy_tested(
+                                fallback_request_id,
+                                generation,
+                                Err("Could not start proxy connectivity check.".into())
+                            );
+                        }
+                    }
+                    ChatEffect::DiagnoseProxy {
+                        owner,
+                        proxy,
+                        error
+                    } => {
+                        let key = (owner, proxy.clone());
+                        if !self.diagnosing_proxies.insert(key.clone()) {
+                            continue;
+                        }
+                        let Some(permit) = self._try_acquire_proxy_probe() else {
+                            self.diagnosing_proxies.remove(&key);
+                            continue;
+                        };
+                        let sender = ctx.event_sender();
+                        if std::thread::Builder::new()
+                            .name("chat-proxy-diagnose".into())
+                            .spawn(move || {
+                                let reachable =
+                                    nanika_extension_chat::proxy_probe::probe_proxy_guarded(
+                                        &proxy,
+                                        Duration::from_millis(1200),
+                                        permit
+                                    )
+                                    .is_ok();
+                                let _ = sender.send(ChatEvent::ProxyDiagnosed {
+                                    owner,
+                                    proxy,
+                                    error,
+                                    reachable
+                                });
+                            })
+                            .is_err()
+                        {
+                            self.diagnosing_proxies.remove(&key);
+                        }
                     }
                 }
             }
@@ -327,6 +446,23 @@ impl ExtensionHandler for ChatExtension {
             }
             ChatEvent::HistoryClosed { error } => {
                 self.history.handle_closed(error, &mut self.process);
+            }
+            ChatEvent::ProxyTested {
+                request_id,
+                generation,
+                result
+            } => {
+                self.process.on_proxy_tested(request_id, generation, result);
+            }
+            ChatEvent::ProxyDiagnosed {
+                owner,
+                proxy,
+                error,
+                reachable
+            } => {
+                self.diagnosing_proxies.remove(&(owner, proxy.clone()));
+                self.process
+                    .on_proxy_diagnosed(owner, proxy, error, reachable);
             }
         }
         Ok(())

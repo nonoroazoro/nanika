@@ -1,4 +1,5 @@
 use super::*;
+use crate::codex::open_connection;
 use futures_lite::{future::block_on, io::Cursor};
 use std::sync::Mutex;
 
@@ -116,7 +117,7 @@ fn missing_rollout_from_post_resume_reads_never_replaces_the_saved_conversation(
                 })
                 .collect();
             let mut output = Vec::new();
-            let mut connection = CodexConnection::new(
+            let mut connection = open_connection(
                 Cursor::new(wire),
                 &mut output,
                 1_048_576.try_into().unwrap()
@@ -183,7 +184,7 @@ fn acknowledged_creation_survives_later_setup_failure_without_becoming_ready() {
                 })
                 .collect();
             let mut output = Vec::new();
-            let mut connection = CodexConnection::new(
+            let mut connection = open_connection(
                 Cursor::new(wire),
                 &mut output,
                 1_048_576.try_into().unwrap()
@@ -243,7 +244,7 @@ fn saved_selection_errors_are_returned_without_creating_a_replacement() {
             let mut wire = serde_json::to_vec(&frame).unwrap();
             wire.push(b'\n');
             let mut output = Vec::new();
-            let mut connection = CodexConnection::new(
+            let mut connection = open_connection(
                 Cursor::new(wire),
                 &mut output,
                 1_048_576.try_into().unwrap()
@@ -297,7 +298,7 @@ fn turn_completion_never_depends_on_settings_confirmation_or_compatibility_resum
                 })
                 .collect();
             let mut output = Vec::new();
-            let mut connection = CodexConnection::new(
+            let mut connection = open_connection(
                 Cursor::new(wire),
                 &mut output,
                 1_048_576.try_into().unwrap()
@@ -320,7 +321,7 @@ fn turn_completion_never_depends_on_settings_confirmation_or_compatibility_resum
             selected
                 .reconfigure(
                     &events,
-                    SessionCommand::SetModel {
+                    SessionCommand::SetConfig {
                         config: "model".into(),
                         value: "model-b".into()
                     }
@@ -397,11 +398,10 @@ fn installed_codex_loads_catalog_and_stages_controls_before_the_first_prompt() -
         let mut process = crate::session::AgentProcess::spawn(command)?;
         let (writer, reader) = process.take_stdio()?;
         let result = block_on(async {
-            let mut connection =
-                CodexConnection::new(reader, writer, 1_048_576.try_into().unwrap());
+            let mut connection = open_connection(reader, writer, 1_048_576.try_into().unwrap());
             let mut request = 0;
             exchange(&mut connection, &mut request, "initialize", json!({"clientInfo":{"name":"nanika-controls-test","version":env!("CARGO_PKG_VERSION")},"capabilities":{}})).await?;
-            connection.notify("initialized").await?;
+            connection.notify("initialized", None).await?;
             let events = |_| Ok(());
             let mut selected = _select(
                 &mut connection,
@@ -411,7 +411,7 @@ fn installed_codex_loads_catalog_and_stages_controls_before_the_first_prompt() -
                 directory.clone()
             )
             .await?;
-            let options = serde_json::to_value(selected.settings.config()?)?;
+            let options = serde_json::to_value(&selected.settings.controls()?[0])?;
             let current = options["currentValue"]
                 .as_str()
                 .ok_or_else(|| io::Error::other("No current model."))?;
@@ -425,7 +425,7 @@ fn installed_codex_loads_catalog_and_stages_controls_before_the_first_prompt() -
                 .ok_or_else(|| io::Error::other("Native catalog has no alternative model."))?;
             selected.reconfigure(
                 &events,
-                SessionCommand::SetModel {
+                SessionCommand::SetConfig {
                     config: "model".into(),
                     value: next.into()
                 }
@@ -475,12 +475,12 @@ fn installed_codex_releases_writer_ownership_before_another_connection_restores(
     let mut second = spawn()?;
     let result = block_on(async {
         let (writer, reader) = first.take_stdio()?;
-        let mut owner = CodexConnection::new(reader, writer, 1_048_576.try_into().unwrap());
+        let mut owner = open_connection(reader, writer, 1_048_576.try_into().unwrap());
         let (writer, reader) = second.take_stdio()?;
-        let mut contender = CodexConnection::new(reader, writer, 1_048_576.try_into().unwrap());
+        let mut contender = open_connection(reader, writer, 1_048_576.try_into().unwrap());
         for connection in [&mut owner, &mut contender] {
             exchange(connection, &mut 0, "initialize", json!({"clientInfo":{"name":"nanika-writer-test","version":env!("CARGO_PKG_VERSION")},"capabilities":{}})).await?;
-            connection.notify("initialized").await?;
+            connection.notify("initialized", None).await?;
         }
         let mut owner_request = 1;
         let mut contender_request = 1;
@@ -558,11 +558,11 @@ fn draft_waits_for_input_and_remote_errors_allow_explicit_retries_without_login_
         let events = |event| {
             let mut sender = sender.lock().unwrap();
             match &event {
-                SessionEvent::DraftConfigured { config } => {
-                    let encoded = serde_json::to_value(config).unwrap();
+                SessionEvent::DraftConfigured { config, .. } => {
+                    let encoded = serde_json::to_value(&config[0]).unwrap();
                     if encoded["currentValue"] == "model-a" {
                         sender
-                            .try_send(SessionCommand::SetModel {
+                            .try_send(SessionCommand::SetConfig {
                                 config: "model".into(),
                                 value: "model-b".into()
                             })
@@ -690,18 +690,17 @@ fn installed_codex_draft_reads_model_without_creating_a_thread() -> io::Result<(
         let mut process = crate::session::AgentProcess::spawn(command)?;
         let (writer, reader) = process.take_stdio()?;
         let result = block_on(async {
-            let mut connection =
-                CodexConnection::new(reader, writer, 1_048_576.try_into().unwrap());
+            let mut connection = open_connection(reader, writer, 1_048_576.try_into().unwrap());
             let mut request = 0;
             exchange(&mut connection, &mut request, "initialize", json!({"clientInfo":{"name":"nanika-draft-test","version":env!("CARGO_PKG_VERSION")},"capabilities":{}})).await?;
-            connection.notify("initialized").await?;
+            connection.notify("initialized", None).await?;
             let mut draft = super::super::codex_draft::CodexDraft::load(
                 &mut connection,
                 &mut request,
                 &directory
             )
             .await?;
-            let options = serde_json::to_value(draft.config()?)?;
+            let options = serde_json::to_value(&draft.controls()?[0])?;
             assert!(!draft.model.is_empty());
             let alternative = options["options"]
                 .as_array()
@@ -715,9 +714,9 @@ fn installed_codex_draft_reads_model_without_creating_a_thread() -> io::Result<(
                 .ok_or_else(|| {
                     io::Error::other("No alternative model in installed CLI catalog.")
                 })?;
-            draft.choose(alternative)?;
+            draft.choose("model", alternative)?;
             assert_eq!(
-                serde_json::to_value(draft.config()?)?["currentValue"],
+                serde_json::to_value(&draft.controls()?[0])?["currentValue"],
                 alternative
             );
             Ok(())
@@ -794,11 +793,10 @@ fn installed_codex_renames_before_first_prompt() -> io::Result<()> {
         let mut reopened = crate::session::AgentProcess::spawn(command)?;
         let (writer, reader) = reopened.take_stdio()?;
         let result = block_on(async {
-            let mut connection =
-                CodexConnection::new(reader, writer, 1_048_576.try_into().unwrap());
+            let mut connection = open_connection(reader, writer, 1_048_576.try_into().unwrap());
             let mut request = 0;
             exchange(&mut connection, &mut request, "initialize", json!({"clientInfo":{"name":"nanika-rename-test","version":env!("CARGO_PKG_VERSION")},"capabilities":{}})).await?;
-            connection.notify("initialized").await?;
+            connection.notify("initialized", None).await?;
             let restored = exchange(
                 &mut connection,
                 &mut request,
@@ -878,10 +876,11 @@ fn settings_notifications_are_processed_after_completion_and_inside_control_repl
                         text: "hello".into()
                     })
                     .unwrap(),
-                SessionEvent::Configured {
-                    config: Some(config),
-                    ..
-                } if config.current_value == "model-b" => {
+                SessionEvent::Configured { config, .. }
+                    if config
+                        .iter()
+                        .any(|c| c.id == "model" && c.current_value == "model-b") =>
+                {
                     sender
                         .try_send(SessionCommand::Rename {
                             submission: 2,
@@ -958,8 +957,8 @@ fn settings_notifications_are_processed_after_completion_and_inside_control_repl
             .iter()
             .position(|event| matches!(event, SessionEvent::Finished { result: Ok(_), .. }))
             .unwrap();
-        let idle=events.iter().position(|event|matches!(event,SessionEvent::Configured{config:Some(config),..} if config.current_value=="model-b")).unwrap();
-        let during_control=events.iter().position(|event|matches!(event,SessionEvent::Configured{config:Some(config),..} if config.current_value=="model-c")).unwrap();
+        let idle = events.iter().position(|event| matches!(event, SessionEvent::Configured { config, .. } if config.iter().any(|c| c.id == "model" && c.current_value == "model-b"))).unwrap();
+        let during_control = events.iter().position(|event| matches!(event, SessionEvent::Configured { config, .. } if config.iter().any(|c| c.id == "model" && c.current_value == "model-c"))).unwrap();
         assert!(finished < idle && idle < during_control);
         assert!(
             !events
@@ -982,9 +981,7 @@ fn navigation_and_history_commands_are_rejected_by_session_transport() {
     block_on(async {
         let directory = std::env::temp_dir();
         for rejected in [
-            SessionCommand::New {
-                directory: directory.clone()
-            },
+            SessionCommand::New,
             SessionCommand::Load {
                 session: "thread-1".into(),
                 directory: directory.clone()
@@ -1053,5 +1050,124 @@ fn navigation_and_history_commands_are_rejected_by_session_transport() {
                 "{error}"
             );
         }
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn draft_stages_effort_and_sends_it_on_first_turn_start() {
+    use futures_lite::{
+        future::{race, zip},
+        io::{AsyncBufReadExt, AsyncWriteExt, BufReader}
+    };
+    use std::os::unix::net::UnixStream;
+    block_on(async {
+        let (client, peer) = UnixStream::pair().unwrap();
+        let reader = async_io::Async::new(client.try_clone().unwrap()).unwrap();
+        let writer = async_io::Async::new(client).unwrap();
+        let mut peer_reader =
+            BufReader::new(async_io::Async::new(peer.try_clone().unwrap()).unwrap());
+        let mut peer_writer = async_io::Async::new(peer).unwrap();
+        let (sender, commands) = futures_channel::mpsc::channel(8);
+        let sender = Mutex::new(sender);
+        let observed = Mutex::new(Vec::new());
+        let directory = std::env::temp_dir();
+        let stage = Mutex::new(0u8);
+        let events = |event| {
+            let mut sender = sender.lock().unwrap();
+            match &event {
+                SessionEvent::DraftConfigured { config, .. } => {
+                    let mut step = stage.lock().unwrap();
+                    if *step == 0 {
+                        *step = 1;
+                        assert_eq!(config.len(), 2);
+                        assert_eq!(config[1].id, "effort");
+                        assert_eq!(config[1].current_value, "medium");
+                        sender
+                            .try_send(SessionCommand::SetConfig {
+                                config: "effort".into(),
+                                value: "high".into()
+                            })
+                            .unwrap();
+                    } else if *step == 1 {
+                        *step = 2;
+                        assert_eq!(config[1].current_value, "high");
+                        sender
+                            .try_send(SessionCommand::Prompt {
+                                submission: 1,
+                                text: "hello".into()
+                            })
+                            .unwrap();
+                    }
+                }
+                SessionEvent::Finished { result: Ok(_), .. } => sender.close_channel(),
+                _ => {}
+            }
+            observed.lock().unwrap().push(event);
+            Ok(())
+        };
+        let task = run_session(reader, writer, directory.clone(), None, commands, events);
+        let mut seen_turn_start = None;
+        let server = async {
+            let snapshot = json!({"thread":{"id":"native"}, "cwd":directory,"model":"model-a","modelProvider":"openai","reasoningEffort":"medium","sandbox":{"type":"workspaceWrite","networkAccess":false},"approvalPolicy":"on-request","approvalsReviewer":"user"});
+            for method in [
+                "initialize",
+                "initialized",
+                "account/read",
+                "config/read",
+                "model/list",
+                "thread/start",
+                "model/list",
+                "turn/start"
+            ] {
+                let mut line = String::new();
+                peer_reader.read_line(&mut line).await.unwrap();
+                let request: Value = serde_json::from_str(&line).unwrap();
+                assert_eq!(request["method"], method);
+                if method == "initialized" {
+                    continue;
+                }
+                if method == "turn/start" {
+                    seen_turn_start = Some(request["params"].clone());
+                }
+                let result = match method {
+                    "initialize" => json!({}),
+                    "account/read" => json!({"account":null,"requiresOpenaiAuth":false}),
+                    "config/read" => {
+                        json!({"config":{"model":"model-a","model_reasoning_effort":"medium"}})
+                    }
+                    "model/list" => json!({
+                        "data":[{
+                            "model":"model-a",
+                            "displayName":"Model A",
+                            "defaultReasoningEffort":"medium",
+                            "supportedReasoningEfforts":[
+                                {"reasoningEffort":"low","description":"Fast"},
+                                {"reasoningEffort":"medium","description":"Balanced"},
+                                {"reasoningEffort":"high","description":"Deep"}
+                            ]
+                        }],
+                        "nextCursor":null
+                    }),
+                    "thread/start" => snapshot.clone(),
+                    "turn/start" => json!({"turn":{"id":"turn-1","status":"completed"}}),
+                    _ => unreachable!()
+                };
+                peer_writer
+                    .write_all(
+                        format!("{}\n", json!({"id":request["id"],"result":result})).as_bytes()
+                    )
+                    .await
+                    .unwrap();
+            }
+        };
+        let (result, ()) = race(zip(task, server), async {
+            async_io::Timer::after(Duration::from_secs(3)).await;
+            panic!("codex draft effort test timed out");
+        })
+        .await;
+        result.unwrap();
+        let params = seen_turn_start.expect("turn/start params");
+        assert_eq!(params["effort"], "high");
     });
 }

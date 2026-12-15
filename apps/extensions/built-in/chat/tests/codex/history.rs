@@ -1,4 +1,5 @@
 use super::*;
+use crate::codex::open_connection;
 use futures_lite::{future::block_on, io::Cursor};
 use std::sync::Mutex;
 
@@ -17,7 +18,7 @@ fn paginated_history_replays_every_item_in_native_order_without_eviction() {
         }
         wire.extend(b"{\"id\":6,\"result\":{\"data\":[],\"nextCursor\":null}}\n");
         let mut output = Vec::new();
-        let mut connection = CodexConnection::new(
+        let mut connection = open_connection(
             Cursor::new(wire),
             &mut output,
             1_048_576.try_into().unwrap()
@@ -63,7 +64,7 @@ fn legacy_history_uses_full_turn_pages_and_a_cursor_cycle_publishes_no_partial_r
         );
         let mut output = Vec::new();
         let mut connection =
-            CodexConnection::new(Cursor::new(wire), &mut output, 4096.try_into().unwrap());
+            open_connection(Cursor::new(wire), &mut output, 4096.try_into().unwrap());
         let events = Mutex::new(Vec::new());
         let callback = |event| {
             events.lock().unwrap().push(event);
@@ -84,7 +85,7 @@ fn legacy_history_uses_full_turn_pages_and_a_cursor_cycle_publishes_no_partial_r
         assert_eq!(first["params"]["itemsView"], "full");
         let repeated = wire.replace("\"nextCursor\":null", "\"nextCursor\":\"older\"");
         let mut connection =
-            CodexConnection::new(Cursor::new(repeated), Vec::new(), 4096.try_into().unwrap());
+            open_connection(Cursor::new(repeated), Vec::new(), 4096.try_into().unwrap());
         let events = Mutex::new(Vec::new());
         let callback = |event| {
             events.lock().unwrap().push(event);
@@ -127,7 +128,7 @@ fn list_forwards_native_title_search_and_opaque_cursor_without_local_filtering()
             json!({"id":1,"result":{"data":[{"id":"native-match","cwd":"/tmp","name":"Native matching result"}],"nextCursor":"opaque-next"}})
         );
         let mut output = Vec::new();
-        let mut connection = CodexConnection::new(
+        let mut connection = open_connection(
             Cursor::new(wire.into_bytes()),
             &mut output,
             1_048_576.try_into().unwrap()

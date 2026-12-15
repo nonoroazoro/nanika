@@ -11,16 +11,30 @@ pub trait ProviderAdapter: Sync {
     fn explain_error(&self, _error: &str) -> Option<nanika_protocol::LocalizedText> {
         None
     }
-    fn model_group(&self, _value: &str) -> Option<String> {
-        None
+    /// Reports whether an error reflects a transient transport disconnect/network issue.
+    fn is_retryable_error(&self, error: &str) -> bool {
+        let error = error.to_ascii_lowercase();
+        [
+            "connection reset",
+            "connection refused",
+            "connection timed out",
+            "network is unreachable",
+            "temporary failure in name resolution",
+            "closed its output",
+            "timed out",
+            "http 502",
+            "http 503",
+            "http 504"
+        ]
+        .iter()
+        .any(|cause| error.contains(cause))
     }
-    fn mode_copy(
-        &self,
-        _id: &str
-    ) -> Option<(
-        nanika_protocol::LocalizedText,
-        nanika_protocol::LocalizedText
-    )> {
+
+    /// Reports whether a failure indicates an unreachable proxy or transport layer error.
+    fn looks_like_network_error(&self, error: &str) -> bool {
+        crate::proxy_probe::looks_like_network_error(error)
+    }
+    fn model_group(&self, _value: &str) -> Option<String> {
         None
     }
     fn sign_in_hint(&self) -> nanika_protocol::LocalizedText {
@@ -28,7 +42,11 @@ pub trait ProviderAdapter: Sync {
     }
     fn data_root(&self) -> io::Result<std::path::PathBuf>;
     fn completions(&self) -> Vec<String>;
-    fn parse_input(&self, prompt: &crate::ProviderPrompt) -> Result<ProviderInput, String>;
+    fn parse_input(
+        &self,
+        prompt: &crate::ProviderPrompt,
+        native_commands: &[String]
+    ) -> Result<ProviderInput, String>;
 
     /// Runs a read-only history transport with adapter-owned process/transport lifetime.
     fn run_history(

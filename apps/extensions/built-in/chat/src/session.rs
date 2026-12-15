@@ -12,3 +12,6 @@ pub use session_locator::SessionLocator;
 #[path = "AgentProcess.rs"]
 mod agent_process;
 pub use agent_process::AgentProcess;
+#[path = "NdjsonStream.rs"]
+mod ndjson_stream;
+pub use ndjson_stream::NdjsonStream;
