@@ -38,7 +38,7 @@ test("concurrent builds stage independent copies and repeated builds preserve un
             const providerIcons = icons.filter(([, path]) => path.startsWith(providerRoot));
             const providerNames = providerIcons.map(([, path]) => path.slice(path.lastIndexOf("/") + 1));
             providerNames.sort((left, right) => left.localeCompare(right));
-            expect(providerNames).toEqual(["claude.png", "codex.png", "cursor.png", "grok.png", "opencode.png"]);
+            expect(providerNames).toEqual(["antigravity.png", "claude.png", "codex.png"]);
             for (const [source, destination] of icons)
             {
                 expect(destination).toMatch(/^extensions\/com\.nanika\.[a-z]+\/assets\/[a-z/]+\.png$/);

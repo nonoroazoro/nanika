@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 
 import { removePath } from "../../build/remove-path.ts";
 import { withBuildLock } from "../../build/with-build-lock.ts";
+import { resolveResetPaths } from "../../development/resolve-reset-paths.ts";
 
 test("reset removes Nanika data without touching build outputs or requiring build locks", async () =>
 {
@@ -19,6 +20,7 @@ test("reset removes Nanika data without touching build outputs or requiring buil
                 "tooling/runtime.ts",
                 "tooling/development/reset.ts",
                 "tooling/development/reset-data.ts",
+                "tooling/development/resolve-reset-paths.ts",
                 "tooling/build/cleanup-step.ts",
                 "tooling/build/remove-path.ts"
             ]
@@ -33,13 +35,17 @@ test("reset removes Nanika data without touching build outputs or requiring buil
         await Bun.write(join(fixture, "package.json"), JSON.stringify({ engines: { bun: ">=1.3.6" } }));
 
         const home = join(fixture, "home");
-        const dataFiles = process.platform === "darwin"
-            ? [
-                join(home, "Library/Application Support/Nanika/databases/nanika.db"),
-                join(home, "Library/Caches/Nanika/state"),
-                join(home, "Library/WebKit/app.nanika/cookies")
-            ]
-            : [join(home, "Nanika/databases/nanika.db"), join(home, "app.nanika/cookies")];
+        const dataFiles = [
+            join(home, ".nanika/config/nanika.jsonc"),
+            join(home, ".nanika/config/extensions/com.nanika.chat.jsonc"),
+            join(home, ".nanika/data/host.db"),
+            join(home, ".nanika/cache/backups/config/nanika.jsonc"),
+            join(home, ".nanika/logs/nanika.log"),
+            join(home, ".nanika/run/nanika.instance.sock"),
+            ...(process.platform === "darwin"
+                ? [join(home, "Library/Preferences/app.nanika.plist")]
+                : [join(home, ".nanika/cache/webview/cookies")])
+        ];
         for (const file of dataFiles)
         {
             await Bun.write(file, "user-state");
@@ -63,11 +69,12 @@ test("reset removes Nanika data without touching build outputs or requiring buil
                 env: {
                     ...process.env,
                     HOME: home,
-                    LOCALAPPDATA: home
+                    USERPROFILE: home
                 }
             });
             return {
                 code: await child.exited,
+                stdout: await new Response(child.stdout).text(),
                 stderr: await new Response(child.stderr).text()
             };
         };
@@ -91,6 +98,12 @@ test("reset removes Nanika data without touching build outputs or requiring buil
         {
             const result = await run();
             expect(result.code, result.stderr).toBe(0);
+            expect(result.stdout).toContain(`Remove ${join(home, ".nanika")}`);
+            if (process.platform === "darwin")
+            {
+                expect(result.stdout).toContain(`Remove ${join(home, "Library/Preferences/app.nanika.plist")}`);
+                expect(result.stdout).not.toContain("nanika-desktop.binarycookies");
+            }
         });
 
         for (const file of dataFiles)
@@ -106,4 +119,43 @@ test("reset removes Nanika data without touching build outputs or requiring buil
     {
         await removePath(fixture);
     }
+});
+
+test("resolveResetPaths resolves ~/.nanika on supported platforms and validates home directories", () =>
+{
+    const darwin = resolveResetPaths({ HOME: "  /Users/alice  " }, "darwin");
+    expect(darwin.at(-1)).toBe("/Users/alice/.nanika");
+    expect(darwin).not.toContain("/Users/alice/.config/nanika");
+    expect(darwin).not.toContain("/Users/alice/Library/Application Support/Nanika");
+    expect(darwin).not.toContain("/Users/alice/Library/Caches/Nanika");
+    expect(darwin).not.toContain("/Users/alice/Library/Logs/Nanika");
+    expect(darwin).toContain("/Users/alice/Library/WebKit/app.nanika");
+    expect(darwin).toContain("/Users/alice/Library/Preferences/nanika-desktop.plist");
+
+    expect(resolveResetPaths({ USERPROFILE: "  C:\\Users\\alice  " }, "win32")).toEqual([
+        "C:\\Users\\alice\\.nanika"
+    ]);
+
+    expect(() => resolveResetPaths({ HOME: "/Users/alice" }, "linux")).toThrow(
+        /Unsupported development platform/
+    );
+    expect(() => resolveResetPaths({}, "darwin")).toThrow(/HOME/);
+    expect(() => resolveResetPaths({ HOME: "/" }, "darwin")).toThrow(/HOME/);
+    expect(() => resolveResetPaths({ HOME: "/Users/../alice" }, "darwin")).toThrow(/HOME/);
+    expect(() => resolveResetPaths({ HOME: "relative/home" }, "darwin")).toThrow(/HOME/);
+    expect(() => resolveResetPaths({ HOME: "/Users/alice\0/sub" }, "darwin")).toThrow(/HOME/);
+
+    expect(() => resolveResetPaths({}, "win32")).toThrow(/USERPROFILE/);
+    expect(() => resolveResetPaths({ USERPROFILE: "C:\\" }, "win32")).toThrow(/USERPROFILE/);
+    expect(() => resolveResetPaths({ USERPROFILE: "\\no-drive" }, "win32")).toThrow(/USERPROFILE/);
+    expect(() => resolveResetPaths({ USERPROFILE: "\\\\?\\C:\\Users\\alice" }, "win32")).toThrow(
+        /USERPROFILE/
+    );
+    expect(() => resolveResetPaths({ USERPROFILE: "\\\\.\\C:\\Users\\alice" }, "win32")).toThrow(
+        /USERPROFILE/
+    );
+    expect(() => resolveResetPaths({ USERPROFILE: "\\\\server\\..\\share" }, "win32")).toThrow(
+        /USERPROFILE/
+    );
+    expect(() => resolveResetPaths({ USERPROFILE: "C:\\Users\\alice\0" }, "win32")).toThrow(/USERPROFILE/);
 });
