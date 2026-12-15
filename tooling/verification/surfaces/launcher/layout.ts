@@ -219,7 +219,7 @@ export async function verifyLongLabels(browser: BrowserCommand, output: string):
         await browser("wait", ".filter [role=radio]:first-of-type[aria-checked=true]");
     }
     await openSurface(browser, "?surface=launcher");
-    await browser("set", "viewport", "920", "680");
+    await browser("set", "viewport", "760", "520");
     await browser("wait", "input[aria-label='Search for apps and commands']");
 }
 
@@ -292,7 +292,7 @@ export async function verifyScrollLayout(browser: BrowserCommand, output: string
     );
     await verifyScrollGutters(browser);
     await openSurface(browser, "?surface=launcher");
-    await browser("set", "viewport", "920", "680");
+    await browser("set", "viewport", "760", "520");
     await browser("wait", "input[aria-label='Search for apps and commands']");
 }
 

@@ -303,6 +303,7 @@ export async function verifyConversationNavigation(browser: BrowserCommand, outp
             "eval",
             `window.fullDirectoryHeight = document.querySelector('.question-directory').offsetHeight; window.searchHeights=[]; window.searchTops=[]; window.measureSearch=true; (() => { const sample=()=>{window.searchHeights.push(document.querySelector('.question-directory').getBoundingClientRect().height); window.searchTops.push(document.querySelector('.question-filter').getBoundingClientRect().top); if(window.measureSearch)requestAnimationFrame(sample);};requestAnimationFrame(sample);})(); true`
         );
+        let capturedEmpty = false;
         for (const value of Array.from({ length: 8 }, () => ["asd", "Earlier", "", "asd", ""]).flat())
         {
             await browser("fill", ".question-filter", value);
@@ -320,7 +321,11 @@ export async function verifyConversationNavigation(browser: BrowserCommand, outp
                     "eval",
                     "(() => { if(!document.querySelector('.question-results .empty-state .empty-icon svg')) throw Error('Outline does not reuse the shared empty state'); const viewport=document.querySelector('.question-list .scroll-viewport'); if(viewport.scrollHeight > viewport.clientHeight+1) throw Error('Empty results retain phantom scroll height'); const region=document.querySelector('.question-results .scroll-viewport').getBoundingClientRect(); const empty=document.querySelector('.question-results .empty-state').getBoundingClientRect(); if(Math.abs((region.top+parseFloat(getComputedStyle(document.querySelector('.question-options')).paddingTop)+region.bottom-empty.top-empty.bottom)/2)>1 || Math.abs((region.left+region.right-empty.left-empty.right)/2)>1) throw Error('Empty content is not centered in the results area'); return true; })()"
                 );
-                await browser("screenshot", join(output, `questions-empty-${theme}.png`));
+                if (!capturedEmpty)
+                {
+                    await browser("screenshot", join(output, `questions-empty-${theme}.png`));
+                    capturedEmpty = true;
+                }
             }
         }
         await browser(
@@ -445,5 +450,6 @@ export async function verifyConversationNavigation(browser: BrowserCommand, outp
         "if (!matchMedia('(prefers-reduced-motion: reduce)').matches) throw new Error('Reduced motion was not applied live'); if (document.querySelector('.latest-surface').getAnimations({subtree:true}).some(animation => animation.playState === 'running')) throw new Error('Latest motion continues under reduced motion'); true"
     );
     await browser("press", "Escape");
+    await browser("set", "media", "light", "no-preference");
     await verifyContinuousTranscript(browser, output);
 }

@@ -1,6 +1,7 @@
 import applicationIcon from "../../../../../extensions/built-in/application/assets/icon.png?url";
 import { ResourceSet } from "../../../src/localization/ResourceSet";
 import { conversation, setupConversation } from "../conversation";
+import { configConversation, configMultiConversation } from "../conversation-config";
 import { richConversation } from "../conversation-rich";
 import { systemResources, systemScope } from "../localization";
 import { loadingProviders, noProviders, providers } from "../providers";
@@ -30,6 +31,18 @@ export function createCatalogState(search: string): {
         "chat-providers-empty": noProviders,
         "chat-providers-loading": loadingProviders,
         "conversation-setup": { kind: "conversation", conversation: setupConversation },
+        "conversation-setup-loading": {
+            kind: "conversation",
+            conversation: {
+                ...setupConversation,
+                setup: {
+                    title: { message: "setup-directory-title" },
+                    primaryActionId: "use-default-directory",
+                    secondaryActionIds: ["history"],
+                    recentLoading: { message: "setup-recent-title" }
+                }
+            }
+        },
         "conversation-loading": {
             kind: "conversation",
             conversation: {
@@ -46,6 +59,8 @@ export function createCatalogState(search: string): {
         conversation: { kind: "conversation", conversation },
         "conversation-providers-loading": { kind: "conversation", conversation },
         "conversation-submit": { kind: "conversation", conversation: { ...conversation, permissions: [] } },
+        "conversation-config": { kind: "conversation", conversation: configConversation },
+        "conversation-config-multi": { kind: "conversation", conversation: configMultiConversation },
         "conversation-rich": { kind: "conversation", conversation: richConversation },
         "conversation-refinements": { kind: "conversation", conversation },
         "localized-list": localizedList,

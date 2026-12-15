@@ -4,6 +4,7 @@ export const conversation: ConversationView = {
     transcript: { id: "fixture-transcript", revision: 1, count: 0 },
     binding: "fixture-native-session",
     title: "Chat fixture",
+    icon: { package: { path: "assets/providers/codex.png" } },
     summary: [
         { title: "Directory", value: "~/Workspace/OpenSource/Projects/Project with spaces" },
         { title: "Model", value: "GPT-5.4" },
@@ -60,7 +61,7 @@ export const conversation: ConversationView = {
     actions: [
         {
             id: "providers",
-            title: "Switch provider",
+            title: { message: "action-switch-provider" },
             style: "secondary" as const,
             enabled: true,
             allow_default_execution: false,
@@ -85,13 +86,17 @@ export const conversation: ConversationView = {
     operation: null,
     permissions: [{
         id: "read-file",
-        description: { message: "permission-command" },
+        description: { message: "permission-command", args: { provider: "Codex" } },
         details:
             "command:\nprintf NANIKA_APPROVED > permission-allowed.txt\n\ncwd:\n/Users/Example/Workspace/Project with spaces",
         options: [
-            { id: "allow", title: { message: "permission-allow-once" } },
-            { id: "always", title: "Yes, and don't ask again for commands that start with printf NANIKA_APPROVED" },
-            { id: "deny", title: "Deny" }
+            { id: "allow", title: { message: "permission-allow-once" }, tone: "allow" },
+            {
+                id: "always",
+                title: "Yes, and don't ask again for commands that start with printf NANIKA_APPROVED",
+                tone: "allow"
+            },
+            { id: "deny", title: "Deny", tone: "deny" }
         ]
     }]
 };
@@ -127,14 +132,33 @@ export const setupConversation: ConversationView = {
     rename: null,
     setup: {
         title: { message: "setup-directory-title" },
-        description: { message: "setup-directory-description" },
         primaryActionId: "use-default-directory",
-        secondaryActionIds: ["history"]
+        secondaryActionIds: ["history"],
+        recentSection: {
+            title: { message: "setup-recent-title" },
+            items: [
+                {
+                    actionId: "setup-recent-0-0",
+                    title: "Fix proxy timeout diagnostics"
+                },
+                {
+                    actionId: "setup-recent-0-1",
+                    title: "Refactor conversation empty onboarding card"
+                },
+                {
+                    actionId: "setup-recent-0-2",
+                    title: "Review Windows reset path protections for long temp paths"
+                }
+            ]
+        }
     },
     actions: [
         { ...sendAction, enabled: false },
         { ...sendAction, id: "use-default-directory", title: { message: "conversation-new" } },
-        { ...sendAction, id: "history", icon: "history", title: { message: "action-open-history" } }
+        { ...sendAction, id: "history", icon: "history", title: { message: "action-open-history" } },
+        { ...sendAction, id: "setup-recent-0-0", title: { message: "history-load" } },
+        { ...sendAction, id: "setup-recent-0-1", title: { message: "history-load" } },
+        { ...sendAction, id: "setup-recent-0-2", title: { message: "history-load" } }
     ],
-    disabledReason: { message: "setup-directory-status" }
+    disabledReason: { message: "setup-directory-title" }
 };

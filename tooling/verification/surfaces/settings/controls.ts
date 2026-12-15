@@ -94,7 +94,7 @@ export async function verifyLanguageLayout(browser: BrowserCommand, output: stri
             await browser("screenshot", join(output, `language-layout-${width}-${locale}-${reduced}.png`));
         }
     }
-    await browser("set", "media", "dark");
+    await browser("set", "media", "dark", "no-preference");
     await openSurface(browser, "?surface=settings");
     await browser("set", "viewport", "920", "680");
     await browser("wait", "input[aria-label='Maximum history entries']");
@@ -266,7 +266,7 @@ export async function verifyThemeControl(browser: BrowserCommand, output: string
     })`
     );
     await browser("screenshot", join(output, "theme-segmented-zh-narrow.png"));
-    await browser("set", "media", "dark");
+    await browser("set", "media", "dark", "no-preference");
     await openSurface(browser, "?surface=settings");
     await browser("set", "viewport", "920", "680");
     await browser("wait", "input[aria-label='Maximum history entries']");
@@ -309,7 +309,7 @@ export async function verifyLongSettingsText(browser: BrowserCommand, output: st
         await browser("screenshot", join(output, `settings-long-action-${locale}.png`));
         await browser("eval", "document.querySelector('.extension-heading').scrollIntoView({block:'start'}); true");
     }
-    await browser("set", "media", "dark");
+    await browser("set", "media", "dark", "no-preference");
     await openSurface(browser, "?surface=settings");
     await browser("set", "viewport", "920", "680");
     await browser("wait", "input[aria-label='Maximum history entries']");

@@ -4,7 +4,10 @@ import type { BrowserCommand } from "../BrowserCommand.ts";
  * Verify visible intermediate states, interruption and toolbar geometry on the product composer.
  * @param browser Owned headless browser session
  */
-export async function verifyComposerMotion(browser: BrowserCommand): Promise<void>
+export async function verifyComposerMotion(
+    browser: BrowserCommand,
+    theme: "dark" | "light" = "light"
+): Promise<void>
 {
     await browser(
         "eval",
@@ -13,21 +16,22 @@ export async function verifyComposerMotion(browser: BrowserCommand): Promise<voi
         const form = input.closest('form');
         const send = form.querySelector('.send-button');
         const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-        const settle = async element => Promise.allSettled(element.getAnimations().map(animation => animation.finished));
+        const settle = async element => Promise.allSettled(element.getAnimations({ subtree: true }).map(animation => animation.finished));
         input.blur();
         await settle(form);
-        const unfocused = getComputedStyle(form).boxShadow;
+        const unfocused = Number.parseFloat(getComputedStyle(form, '::after').opacity);
         input.focus();
         await frame();
         await frame();
-        const focus = form.getAnimations().find(animation => animation.transitionProperty === 'box-shadow');
-        if (!focus) throw new Error('Focus shadow jumps without a transition');
+        const focus = form.getAnimations({ subtree: true }).find(animation => animation.effect?.pseudoElement === '::after' && animation.transitionProperty === 'opacity');
+        if (!focus) throw new Error('Focus elevation jumps without an opacity transition');
         focus.pause();
-        focus.currentTime = 110;
-        const middle = getComputedStyle(form).boxShadow;
+        focus.currentTime = 140;
+        const middle = Number.parseFloat(getComputedStyle(form, '::after').opacity);
         focus.finish();
-        const focused = getComputedStyle(form).boxShadow;
-        if (middle === unfocused || middle === focused) throw new Error('Focus has no intermediate shadow');
+        const focused = Number.parseFloat(getComputedStyle(form, '::after').opacity);
+        if (!(middle > unfocused && middle < focused)) throw new Error('Focus elevation has no intermediate opacity: ' + JSON.stringify({ unfocused, middle, focused }));
+        if (getComputedStyle(form, '::after').boxShadow === 'none') throw new Error('Focused composer elevation lacks diffuse shadow');
         const disabled = getComputedStyle(send).backgroundColor;
         document.execCommand('insertText', false, 'x');
         await frame();
@@ -58,16 +62,16 @@ export async function verifyComposerMotion(browser: BrowserCommand): Promise<voi
         return { gaps, disabled, partial };
     })()`
     );
-    await browser("set", "media", "light", "reduced-motion");
+    await browser("set", "media", theme, "reduced-motion");
     await browser(
         "eval",
         `(async () => {
         const input = document.querySelector('[data-composer]');
         input.blur(); input.focus();
         await new Promise(resolve => requestAnimationFrame(resolve));
-        if (input.closest('form').getAnimations().some(animation => animation.playState === 'running')) throw new Error('Focus motion ignores reduced motion');
+        if (input.closest('form').getAnimations({ subtree: true }).some(animation => animation.playState === 'running')) throw new Error('Focus motion ignores reduced motion');
         return true;
     })()`
     );
-    await browser("set", "media", "light", "no-preference");
+    await browser("set", "media", theme, "no-preference");
 }

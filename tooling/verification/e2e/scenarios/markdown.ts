@@ -201,9 +201,6 @@ export async function runMarkdownScenario(session: E2eSession, driver: E2eDriver
     {
         throw new Error("Clearing history search failed to restore cached inventory immediately and quietly");
     }
-    await driver.waitUntil(async () => !(await (await driver.$(".extension-view .scan-progress")).isExisting()), {
-        timeout: 15000
-    });
     session.assertions.push(
         "History search shows pending feedback; clearing restores cached inventory immediately without a scan"
     );
@@ -326,12 +323,25 @@ export async function runMarkdownScenario(session: E2eSession, driver: E2eDriver
             throw new Error(`Native navigation lost continuity: ${JSON.stringify(continuity)}`);
         }
     }
-    await driver.execute(() =>
+    await driver.execute(async () =>
     {
-        const viewport = document.querySelector(".conversation-scroll .scroll-viewport");
+        const viewport = document.querySelector<HTMLElement>(".conversation-scroll .scroll-viewport");
         if (!viewport)
         {
             throw new Error("Missing conversation viewport");
+        }
+        for (let step = 0; step < 8 && viewport.scrollTop > 0; step++)
+        {
+            const delta = -Math.max(40, Math.ceil(viewport.scrollTop / Math.max(1, 8 - step)));
+            viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: delta, bubbles: true, cancelable: true }));
+            viewport.scrollTop = Math.max(0, viewport.scrollTop + delta);
+            await new Promise<void>(resolve =>
+            {
+                requestAnimationFrame(() =>
+                {
+                    setTimeout(resolve, 0);
+                });
+            });
         }
         viewport.scrollTop = 0;
         viewport.dispatchEvent(new Event("scroll"));
@@ -341,12 +351,26 @@ export async function runMarkdownScenario(session: E2eSession, driver: E2eDriver
         {
             return document.querySelectorAll(".rail-mark")[0]?.classList.contains("current");
         }), { timeout: 5000 });
-    await driver.execute(() =>
+    await driver.execute(async () =>
     {
-        const viewport = document.querySelector(".conversation-scroll .scroll-viewport");
+        const viewport = document.querySelector<HTMLElement>(".conversation-scroll .scroll-viewport");
         if (!viewport)
         {
             throw new Error("Missing conversation viewport");
+        }
+        const maxTop = viewport.scrollHeight - viewport.clientHeight;
+        for (let step = 0; step < 8 && viewport.scrollTop < maxTop; step++)
+        {
+            const delta = Math.max(40, Math.ceil((maxTop - viewport.scrollTop) / Math.max(1, 8 - step)));
+            viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: delta, bubbles: true, cancelable: true }));
+            viewport.scrollTop = Math.min(maxTop, viewport.scrollTop + delta);
+            await new Promise<void>(resolve =>
+            {
+                requestAnimationFrame(() =>
+                {
+                    setTimeout(resolve, 0);
+                });
+            });
         }
         viewport.scrollTop = viewport.scrollHeight;
         viewport.dispatchEvent(new Event("scroll"));
@@ -418,6 +442,64 @@ export async function runMarkdownScenario(session: E2eSession, driver: E2eDriver
             throw new Error("Native transcript edge loading isolated a question");
         }
     }
+    await driver.execute(async () =>
+    {
+        const viewport = document.querySelector<HTMLElement>(".conversation-scroll .scroll-viewport");
+        if (!viewport)
+        {
+            throw new Error("Missing transcript viewport");
+        }
+        for (let step = 0; step < 6; step++)
+        {
+            const delta = step < 3 ? -36 : 36;
+            const vpRect = viewport.getBoundingClientRect();
+            const anchor = Array.from(viewport.querySelectorAll<HTMLElement>("article[data-message-id]"))
+                .find(node =>
+                {
+                    const box = node.getBoundingClientRect();
+                    return box.height > 0 && box.bottom > vpRect.top + 2 && box.top < vpRect.bottom - 2;
+                });
+            if (!anchor)
+            {
+                throw new Error("Missing visible transcript anchor before wheel scroll");
+            }
+            const beforeTop = anchor.getBoundingClientRect().top;
+            const beforeScrollTop = viewport.scrollTop;
+            const maxScroll = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+            const clampedDelta = Math.max(-beforeScrollTop, Math.min(maxScroll - beforeScrollTop, delta));
+            viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: delta, bubbles: true, cancelable: true }));
+            viewport.scrollTop += delta;
+            let previousTop = beforeTop;
+            for (let frame = 0; frame < 4; frame++)
+            {
+                await new Promise<void>(resolve =>
+                {
+                    requestAnimationFrame(() =>
+                    {
+                        setTimeout(resolve, 0);
+                    });
+                });
+                if (!anchor.isConnected)
+                {
+                    throw new Error("Transcript anchor detached during small wheel scroll");
+                }
+                const currentTop = anchor.getBoundingClientRect().top;
+                if (frame === 0)
+                {
+                    const expectedTop = beforeTop - clampedDelta;
+                    if (Math.abs(currentTop - expectedTop) > 2)
+                    {
+                        throw new Error(`Transcript anchor jumped ${currentTop - expectedTop}px on first frame`);
+                    }
+                }
+                else if (Math.abs(currentTop - previousTop) > 2)
+                {
+                    throw new Error(`Transcript anchor jumped ${currentTop - previousTop}px during scroll`);
+                }
+                previousTop = currentTop;
+            }
+        }
+    });
     session.assertions.push(
         "An unloaded native question loads a contiguous window; repeated backward and forward edge loads keep the same conversation scrollable"
     );

@@ -61,7 +61,7 @@ export async function verifyViewFailure(browser: BrowserCommand, output: string)
         window.changeLauncherLanguage('en'); return true;
     })()`
     );
-    await browser("wait", "--text", "Clipboard History could not be updated.");
+    await browser("wait", "--text", "Could not update Clipboard History");
     await browser(
         "eval",
         `(() => {
@@ -84,7 +84,7 @@ export async function verifyViewFailure(browser: BrowserCommand, output: string)
         "document.querySelector('.extension-view .content')?.getAttribute('aria-busy') === 'true'"
     );
     await browser("eval", "window.completeViewFailure(); true");
-    await browser("wait", "--text", "释放新视图也失败了：");
+    await browser("wait", "--text", "释放新视图也失败：");
     await browser(
         "eval",
         `(() => {
@@ -121,9 +121,9 @@ export async function verifyInvocationFailure(
 {
     const state = hostService ? "host-service-error" : "invocation-error";
     const english = hostService
-        ? "Nanika could not confirm whether the history item was copied."
-        : "Clipboard History could not be opened.";
-    const chinese = hostService ? "Nanika 无法确认历史条目是否已复制" : "无法打开剪贴板历史";
+        ? "Copy outcome unconfirmed."
+        : "Could not open Clipboard History.";
+    const chinese = hostService ? "复制结果未确认" : "无法打开剪贴板历史";
     const detail = hostService ? "host service closed before replying" : "EACCES: /Example/历史.db";
     if (hostService)
     {
@@ -190,7 +190,7 @@ export async function verifyInvocationFailure(
             const failure = document.querySelector('.operation-failure');
             const bounds = failure.getBoundingClientRect();
             if (bounds.left < 0 || bounds.right > innerWidth || bounds.bottom > innerHeight || failure.scrollWidth > failure.clientWidth + 1) throw new Error('Host service failure overflows narrow launcher');
-            if (!failure.textContent.includes('请先检查剪贴板内容')) throw new Error('Unconfirmed outcome lost recovery guidance');
+            if (!failure.textContent.includes('请先检查剪贴板')) throw new Error('Unconfirmed outcome lost recovery guidance');
             return true;
         })()`
         );
@@ -207,7 +207,7 @@ export async function verifyInvocationFailure(
     );
     if (hostService)
     {
-        await browser("set", "viewport", "920", "680");
+        await browser("set", "viewport", "760", "520");
     }
 }
 
@@ -231,7 +231,7 @@ export async function verifyTextReadFailure(browser: BrowserCommand, output: str
         "eval",
         "document.querySelector('.detail-pane .scroll-viewport').scrollTop = document.querySelector('.detail-pane .scroll-viewport').scrollHeight; true"
     );
-    await browser("wait", "--text", "Clipboard text could not be loaded.");
+    await browser("wait", "--text", "Could not load clipboard text.");
     await browser(
         "eval",
         `(() => {
@@ -326,7 +326,7 @@ export async function verifyConfigurationFailure(browser: BrowserCommand, output
 export async function verifyStartupFailure(browser: BrowserCommand, output: string): Promise<void>
 {
     await openSurface(browser, "?surface=launcher&state=startup-failure");
-    await browser("wait", "--text", "Nanika could not open or update its database.");
+    await browser("wait", "--text", "Could not open or update database.");
     await browser(
         "eval",
         `(() => {
@@ -348,7 +348,7 @@ export async function verifyStartupFailure(browser: BrowserCommand, output: stri
         window.changeLauncherLanguage('zh-Hans'); return true;
     })()`
     );
-    await browser("wait", "--text", "Nanika 无法打开或更新数据库。");
+    await browser("wait", "--text", "无法打开或更新数据库。");
     await browser(
         "eval",
         `(() => {
@@ -379,8 +379,8 @@ export async function verifyStartupFailure(browser: BrowserCommand, output: stri
         window.changeLauncherLanguage('en'); return true;
     })()`
     );
-    await browser("wait", "--text", "Nanika could not open or update its database.");
-    await browser("set", "viewport", "920", "680");
+    await browser("wait", "--text", "Could not open or update database.");
+    await browser("set", "viewport", "760", "520");
 }
 
 /**
@@ -390,15 +390,15 @@ export async function verifyStartupFailure(browser: BrowserCommand, output: stri
 export async function verifyStartupDiagnosticFailure(browser: BrowserCommand): Promise<void>
 {
     await openSurface(browser, "?surface=launcher&state=startup-diagnostic-error");
-    await browser("wait", "--text", "Nanika could not open or update its database.");
+    await browser("wait", "--text", "Could not open or update database.");
     await browser("find", "role", "button", "click", "--name", "Show diagnostics", "--exact");
-    await browser("wait", "--text", "Startup diagnostics are unavailable.");
+    await browser("wait", "--text", "Startup diagnostics unavailable.");
     await browser("eval", "window.changeLauncherLanguage('zh-Hans'); true");
     await browser("wait", "--text", "启动诊断不可用。");
     await browser(
         "eval",
         `(() => {
-        if (!document.querySelector('.explanation').textContent.includes('Nanika 无法打开或更新数据库。')) throw new Error('Diagnostic read replaced the original startup cause');
+        if (!document.querySelector('.explanation').textContent.includes('无法打开或更新数据库。')) throw new Error('Diagnostic read replaced the original startup cause');
         if (document.documentElement.dataset.startupDiagnosticReads !== '1') throw new Error('Language retried the failed diagnostic read');
         return true;
     })()`
@@ -428,7 +428,7 @@ export async function verifyQueryFailure(browser: BrowserCommand, output: string
         "input[aria-label='Search for apps and commands']"
     );
     await browser("fill", "input[aria-label='Search for apps and commands']", "app");
-    await browser("wait", "--text", "Search could not be updated.");
+    await browser("wait", "--text", "Could not update search.");
     await browser(
         "eval",
         `(() => {
@@ -455,7 +455,7 @@ export async function verifyQueryFailure(browser: BrowserCommand, output: string
     await browser("fill", "input[aria-label='搜索应用和命令']", "apple");
     await browser("wait", "--fn", "!document.querySelector('#query-error')");
     await browser("fill", "input[aria-label='搜索应用和命令']", "界".repeat(1025));
-    await browser("wait", "--text", "搜索最多支持");
+    await browser("wait", "--text", "最多支持");
     await browser(
         "eval",
         `(() => {
@@ -465,7 +465,7 @@ export async function verifyQueryFailure(browser: BrowserCommand, output: string
         window.changeLauncherLanguage('en'); return true;
     })()`
     );
-    await browser("wait", "--text", "Search supports up to");
+    await browser("wait", "--text", "Up to");
     await browser(
         "eval",
         `(() => {

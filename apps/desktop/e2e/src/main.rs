@@ -65,7 +65,13 @@ fn _run() -> Result<(), Box<dyn std::error::Error>> {
             Ok(())
         },
         [command, directory, identity, pid] if command == "activate" => {
-            nanika_platform::signal_activate(identity, &PathBuf::from(directory).join("data"), Some(pid.parse()?))?;
+            let directory = PathBuf::from(directory);
+            let directory = directory.canonicalize().unwrap_or(directory);
+            nanika_platform::signal_activate(
+                identity,
+                nanika_storage::NanikaPaths::from_home(&directory).runtime_root(),
+                Some(pid.parse()?)
+            )?;
             Ok(())
         }
         [command, directory, identity, port] if command == "run" || command == "restart" => {
@@ -103,9 +109,8 @@ fn _launch(
             "locale": nanika_localization::LanguagePreference::System.resolve(languages.as_deref(), None)
         }))?
     )?;
-    let paths =
-        nanika_storage::NanikaPaths::from_roots(directory.join("data"), directory.join("cache"));
-    let store = nanika_config::ConfigStore::open(paths.app_data_root())?;
+    let paths = nanika_storage::NanikaPaths::from_home(&directory);
+    let store = nanika_config::ConfigStore::open(paths.config_root(), paths.config_backups_dir())?;
     let mut preferences = nanika_config::LauncherPreferences::load(&store, "Alt+F9")?;
     preferences.launcher_shortcut = "Alt+F9".into();
     preferences.language = nanika_localization::LanguagePreference::English;
@@ -148,9 +153,7 @@ fn _launch(
                         }
                     ),
                     ("chat.claude.enabled".into(), false.into()),
-                    ("chat.grok.enabled".into(), false.into()),
-                    ("chat.opencode.enabled".into(), false.into()),
-                    ("chat.cursor.enabled".into(), false.into())
+                    ("chat.antigravity.enabled".into(), false.into())
                 ]
                 .into()
             )

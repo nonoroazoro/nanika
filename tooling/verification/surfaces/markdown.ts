@@ -162,6 +162,57 @@ export async function verifyMarkdown(browser: BrowserCommand, output: string): P
     );
     await browser("screenshot", join(output, "markdown-cjk-table-720.png"));
 
+    await browser(
+        "eval",
+        `window.setMarkdown(${
+            JSON.stringify(
+                "| 地区 | 图表整体 WAU | 图表事件中 `tool_name` 含 `replay` 的 UV | 客户端执行过 `tea replay` 的 UV |\n| :--- | ---: | ---: | ---: |\n| CN | 3,359 | 0 | **30** |\n| SG | 975 | 0 | **22** |"
+            )
+        }); true`
+    );
+    await browser("wait", "--text", "tea replay");
+    await browser("set", "viewport", "768", "640");
+    await browser(
+        "eval",
+        `(() => {
+        const scroll = document.querySelector('.table-scroll');
+        const table = scroll.querySelector('table');
+        const codes = [...table.querySelectorAll('th code')].map(node => node.textContent);
+        if (JSON.stringify(codes) !== JSON.stringify(['tool_name', 'replay', 'tea replay'])) {
+            throw new Error('Header code nodes contain stray whitespace: ' + JSON.stringify(codes));
+        }
+        const headerHeights = [...table.querySelectorAll('th')].map(node => node.getBoundingClientRect().height);
+        const maxHeight = Math.max(...headerHeights);
+        const minHeight = Math.min(...headerHeights);
+        if (maxHeight > 40 || maxHeight - minHeight > 1) {
+            throw new Error('Metric table headers wrapped or misaligned at 768px: ' + JSON.stringify(headerHeights));
+        }
+        if (table.scrollWidth > scroll.clientWidth + 1) throw new Error('Metric table overflowed wrapper at 768px: ' + table.scrollWidth + ' > ' + scroll.clientWidth);
+        if (document.documentElement.scrollWidth > innerWidth) throw new Error('Metric table overflows page at 768px');
+        return true;
+    })()`
+    );
+    await browser("screenshot", join(output, "markdown-metric-table-768.png"));
+
+    await browser("set", "viewport", "560", "640");
+    await browser(
+        "eval",
+        `(() => {
+        const table = document.querySelector('.table-scroll table');
+        const headerHeights = [...table.querySelectorAll('th')].map(node => node.getBoundingClientRect().height);
+        if (Math.max(...headerHeights) <= 40) {
+            throw new Error('Expected metric table headers to wrap at 560px: ' + JSON.stringify(headerHeights));
+        }
+        if (getComputedStyle(table.querySelector('th')).verticalAlign !== 'bottom') {
+            throw new Error('Expected bottom-aligned wrapped table headers');
+        }
+        if (document.documentElement.scrollWidth > innerWidth) throw new Error('Metric table overflows page at 560px');
+        return true;
+    })()`
+    );
+    await browser("screenshot", join(output, "markdown-metric-table-560.png"));
+    await browser("set", "viewport", "720", "640");
+
     await browser("eval", "window.testMarkdownFailure(true); true");
     await browser("wait", "--text", "FAILED_RAW_TEXT");
     await browser(

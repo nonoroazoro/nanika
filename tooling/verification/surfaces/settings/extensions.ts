@@ -84,7 +84,8 @@ export async function verifyValidation(browser: BrowserCommand, output: string):
         `(() => {
         const input = document.querySelector('input[aria-label="Sample count"]');
         input.focus(); input.setSelectionRange(1, 1);
-        window.retainedValidation = { input, toast: document.querySelector('.toast'), reads: document.documentElement.dataset.localizationReads };
+        window.retainedValidation = { input, error: input.closest('.property').querySelector('.setting-error-indicator'), reads: document.documentElement.dataset.localizationReads };
+        if (document.querySelector('.toast') || document.querySelector('.settings-banner')) throw new Error('Unexpected floating toast for field validation');
         return window.changeSettingsLanguage('zh-Hans');
     })()`
     );
@@ -100,20 +101,35 @@ export async function verifyValidation(browser: BrowserCommand, output: string):
         const input = document.querySelector('input[aria-label="Sample count"]');
         if (input !== kept.input || input.value !== '-' || input.selectionStart !== 1 || document.activeElement !== input) throw new Error('Locale replaced the invalid draft or caret');
         if (input.getAttribute('aria-invalid') !== 'true' || !input.validity.customError) throw new Error('Locale cleared validation state');
-        if (document.querySelector('.toast') !== kept.toast || !kept.toast.textContent.includes('请输入整数')) throw new Error('Validation notification did not update in place');
+        if (input.closest('.property').querySelector('.setting-error-indicator') !== kept.error || !kept.error.textContent.includes('请输入整数')) throw new Error('Validation notification did not update in place');
         if (Number(document.documentElement.dataset.settingsWrites ?? 0) !== 0) throw new Error('Invalid draft entered the operation queue');
         if (document.documentElement.dataset.localizationReads !== kept.reads) throw new Error('Validation translation fetched resources');
         return true;
     })()`
     );
     await browser("screenshot", join(output, "settings-validation-chinese.png"));
-    await browser("find", "role", "button", "click", "--name", "关闭通知", "--exact");
+    await browser("hover", '[id="settings/com.nanika.clipboard/field/fixture.count"] button.setting-error-trigger');
+    await browser("wait", ".setting-tooltip.is-error");
+    await browser(
+        "eval",
+        `(() => {
+        const tip = document.querySelector('.setting-tooltip.is-error');
+        if (!tip?.textContent?.includes('请输入整数')) throw new Error('Expected integer error tooltip on hover');
+        const box = tip.getBoundingClientRect();
+        if (box.right > innerWidth || box.left < 0) throw new Error('Validation tooltip clipped horizontally');
+        return true;
+    })()`
+    );
     await browser("fill", "input[aria-label='Sample count']", "6");
     await browser("press", "Tab");
     await browser("wait", "--fn", "document.documentElement.dataset.settingsWrites === '1'");
     await browser("fill", "input[aria-label='Sample text']", "你好");
     await browser("press", "Tab");
-    await browser("wait", "--fn", "document.querySelector('.toast')?.textContent.includes('UTF-8')");
+    await browser(
+        "wait",
+        "--fn",
+        "document.querySelector('[id=\"settings/com.nanika.clipboard/field/fixture.text\"] .setting-error-indicator')?.textContent.includes('UTF-8')"
+    );
     await browser(
         "eval",
         `(() => {
@@ -139,12 +155,15 @@ export async function verifyValidation(browser: BrowserCommand, output: string):
     );
     await browser("fill", "input[aria-label='Sample text']", "ok");
     await browser("press", "Tab");
-    await browser("find", "role", "button", "click", "--name", "Dismiss notification", "--exact");
     await browser("find", "role", "button", "click", "--name", "Show more");
     await browser("wait", "input[id='setting-fixture.options-20-count']");
     await browser("fill", "input[id='setting-fixture.options-20-count']", "0");
     await browser("find", "role", "button", "click", "--name", "Add entry", "--exact");
-    await browser("wait", "--fn", "document.querySelector('.toast')?.textContent.includes('Entry')");
+    await browser(
+        "wait",
+        "--fn",
+        "document.querySelector('[id=\"settings/com.nanika.clipboard/field/fixture.options\"] .setting-error-indicator')?.textContent.includes('Entry')"
+    );
     await browser(
         "eval",
         `(() => {
@@ -154,14 +173,19 @@ export async function verifyValidation(browser: BrowserCommand, output: string):
         return window.changeSettingsLanguage('zh-Hans');
     })()`
     );
-    await browser("wait", "--fn", "document.querySelector('.toast')?.textContent.includes('个条目')");
+    await browser(
+        "wait",
+        "--fn",
+        "document.querySelector('[id=\"settings/com.nanika.clipboard/field/fixture.options\"] .setting-error-indicator')?.textContent.includes('个条目')"
+    );
     await browser(
         "eval",
         `(() => {
         const kept = window.retainedArrayValidation;
         if (document.querySelector('.array') !== kept.group || document.querySelector('input[id="setting-fixture.options-20-count"]') !== kept.input || kept.input.value !== '0') throw new Error('Locale discarded the expanded array draft');
         if (document.activeElement !== kept.input || kept.input.selectionStart !== 1) throw new Error('Locale moved nested field focus');
-        if (!document.querySelector('.toast').textContent.includes('21') || !document.querySelector('.toast').textContent.includes('count')) throw new Error('Nested error lost its exact field path');
+        const optionsError = document.querySelector('[id="settings/com.nanika.clipboard/field/fixture.options"] .setting-error-indicator');
+        if (!optionsError.textContent.includes('21') || !optionsError.textContent.includes('count')) throw new Error('Nested error lost its exact field path');
         if (!kept.group.textContent.includes('添加条目') || !kept.group.textContent.includes('移除') || !kept.group.textContent.includes('包含')) throw new Error('Structured field controls did not translate');
         if (document.documentElement.dataset.settingsWrites !== kept.writes || kept.writes !== '1') throw new Error('Invalid array was saved');
         if (!Array.isArray(window.verificationErrors)) throw new Error('Missing verificationErrors');
@@ -245,7 +269,7 @@ export async function verifyHostCopy(browser: BrowserCommand, output: string): P
     await browser(
         "eval",
         `(() => {
-        if (!document.querySelector('.about-page').textContent.includes('版本') || !document.querySelector('.about-page').textContent.includes('应用、命令和扩展的统一入口。')) throw new Error('About copy did not translate');
+        if (!document.querySelector('.about-page').textContent.includes('版本') || !document.querySelector('.about-page').textContent.includes('管理你的应用、命令和扩展。')) throw new Error('About copy did not translate');
         return true;
     })()`
     );
@@ -275,7 +299,7 @@ export async function verifyHostCopy(browser: BrowserCommand, output: string): P
 export async function verifyLifecycle(browser: BrowserCommand, output: string): Promise<void>
 {
     await browser("eval", "window.publishLifecycleFailure('restarting')");
-    await browser("wait", "--text", "One automatic restart is in progress.");
+    await browser("wait", "--text", "Restarting automatically…");
     await browser(
         "eval",
         `(() => {
@@ -288,7 +312,7 @@ export async function verifyLifecycle(browser: BrowserCommand, output: string): 
         return window.changeSettingsLanguage('zh-Hans');
     })()`
     );
-    await browser("wait", "--text", "正在进行一次自动重启");
+    await browser("wait", "--text", "正在自动重启");
     await browser(
         "eval",
         `(() => {
@@ -301,7 +325,7 @@ export async function verifyLifecycle(browser: BrowserCommand, output: string): 
         return window.publishLifecycleFailure('restartLimitReached');
     })()`
     );
-    await browser("wait", "--text", "已停止自动重启");
+    await browser("wait", "--text", "扩展重启后再次失败");
     await browser(
         "eval",
         `(() => {
@@ -322,13 +346,13 @@ export async function verifyLifecycle(browser: BrowserCommand, output: string): 
         window.finishLifecycleFailure(); return true;
     })()`
     );
-    await browser("wait", "--text", "The extension's enabled setting could not be saved.");
+    await browser("wait", "--text", "Could not save the enabled state.");
     await browser("eval", "window.changeSettingsLanguage('zh-Hans')");
-    await browser("wait", "--text", "无法保存扩展的启用设置");
+    await browser("wait", "--text", "启用设置保存失败");
     await browser(
         "eval",
         `(() => {
-        if (!document.querySelector('.toast').textContent.includes('EACCES: /Example/config.json')) throw new Error('Lifecycle command lost diagnostic');
+        if (document.querySelector('.toast') || !document.querySelector('.settings-banner').textContent.includes('EACCES: /Example/config.json')) throw new Error('Lifecycle command lost diagnostic');
         if (document.documentElement.dataset.lifecycleChanges !== '1') throw new Error('Retained error retried lifecycle change');
         return true;
     })()`
@@ -360,25 +384,27 @@ export async function verifyConfigurationAdmission(browser: BrowserCommand, outp
         await browser("eval", `window.failNextSettingsWrite('${code}'); true`);
         await browser("fill", "input[aria-label='Maximum history entries']", "88");
         await browser("click", "input[aria-label='Maximum age in days']");
-        await browser("wait", "--text", code === "rejected" ? "The change was not accepted" : "It is unclear whether");
+        await browser("wait", "--text", code === "rejected" ? "Change rejected" : "Could not confirm whether");
         await browser(
             "eval",
             `(() => {
             const input = document.querySelector('input[aria-label="Maximum history entries"]');
             if (input.value !== '88' || input.closest('fieldset').disabled) throw new Error('Failure discarded or disabled the draft');
             input.focus(); input.setSelectionRange(1, 2);
-            window.retainedAdmission = { input, toast: document.querySelector('.toast'), reads: document.documentElement.dataset.localizationReads };
+            window.retainedAdmission = { input, error: input.closest('.property').querySelector('.setting-error-indicator'), reads: document.documentElement.dataset.localizationReads };
+            if (document.querySelector('.toast') || document.querySelector('.settings-banner')) throw new Error('Unexpected floating toast for field admission error');
             return window.changeSettingsLanguage('zh-Hans');
         })()`
         );
-        await browser("wait", "--text", code === "rejected" ? "此更改未被接受" : "无法确认更改是否已保存或生效");
+        await browser("wait", "--text", code === "rejected" ? "更改被拒绝" : "更改是否保存或生效未确认");
         await browser(
             "eval",
             `(() => {
             const kept = window.retainedAdmission;
             if (!kept.input.isConnected || kept.input.value !== '88' || kept.input.selectionStart !== 1 || kept.input.selectionEnd !== 2
                 || document.activeElement !== kept.input) throw new Error('Language change lost the rejected edit or selection');
-            if (document.querySelector('.toast') !== kept.toast || !kept.toast.textContent.includes('fixture original diagnostic <retained>')) throw new Error('Failure cause was flattened or replaced');
+            const error = kept.input.closest('.property').querySelector('.setting-error-indicator');
+            if (error !== kept.error || !error.textContent.includes('fixture original diagnostic <retained>')) throw new Error('Failure cause was flattened or replaced');
             if (document.documentElement.dataset.settingsWrites !== '1' || document.documentElement.dataset.localizationReads !== kept.reads) throw new Error('Presentation retried configuration work');
             if (!Array.isArray(window.verificationErrors)) throw new Error('Missing verificationErrors');
             if (window.verificationErrors.length) throw new Error(window.verificationErrors.join('; '));
@@ -386,13 +412,12 @@ export async function verifyConfigurationAdmission(browser: BrowserCommand, outp
         })()`
         );
         await browser("screenshot", join(output, `configuration-${code}-chinese.png`));
-        await browser("find", "role", "button", "click", "--name", "关闭通知", "--exact");
         await browser("eval", "window.changeSettingsLanguage('en')");
         await browser("wait", "input[aria-label='Maximum history entries']");
         await browser(
             "eval",
             `(() => {
-            if (document.documentElement.dataset.settingsWrites !== '1' || window.retainedAdmission.input.value !== '88') throw new Error('Dismissal implicitly retried or discarded the draft');
+            if (document.documentElement.dataset.settingsWrites !== '1' || window.retainedAdmission.input.value !== '88') throw new Error('Language switch implicitly retried or discarded the draft');
             return true;
         })()`
         );
@@ -402,7 +427,7 @@ export async function verifyConfigurationAdmission(browser: BrowserCommand, outp
         await browser(
             "eval",
             `(() => {
-            if (window.retainedAdmission.input.value !== '89' || document.querySelector('.toast')) throw new Error('Explicit configuration retry failed');
+            if (window.retainedAdmission.input.value !== '89' || window.retainedAdmission.input.closest('.property').querySelector('.setting-error-indicator') || document.querySelector('.toast')) throw new Error('Explicit configuration retry failed');
             return true;
         })()`
         );

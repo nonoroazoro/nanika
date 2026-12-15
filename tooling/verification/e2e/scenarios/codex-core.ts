@@ -28,10 +28,10 @@ export async function runCodexOnboardingScenario(session: E2eSession, driver: E2
     }, { timeout: 30000 });
     await session.key("enter", async () =>
     {
-        await (await driver.$(".setup-paths")).waitForExist({ timeout: 30000 });
+        await (await driver.$(".setup-menu")).waitForExist({ timeout: 30000 });
     });
     await (await driver.$("button.setup-start")).click();
-    await (await driver.$(".setup-paths")).waitForExist({ reverse: true, timeout: 30000 });
+    await (await driver.$(".setup-menu")).waitForExist({ reverse: true, timeout: 30000 });
     await (await driver.$("[data-composer]")).waitForEnabled({ timeout: 30000 });
     await (await driver.$("button[aria-label='Open conversation history']")).waitForEnabled({ timeout: 30000 });
     await driver.saveScreenshot(join(session.output, "codex-onboarding-ready.png"));
@@ -296,12 +296,6 @@ export async function runCodexScenario(session: E2eSession, driver: E2eDriver): 
     {
         throw new Error("Remembered provider reopened the inventory during continuation");
     }
-    await driver.execute(`
-        const frame = document.querySelector('#__tauri_isolation__');
-        if (!frame || getComputedStyle(frame).display !== 'none' || frame.getBoundingClientRect().height !== 0) {
-            throw new Error('Native isolation frame participates in window layout');
-        }
-    `);
     const composer = await driver.$("[data-composer]");
     await driver.waitUntil(
         async () =>
@@ -736,10 +730,10 @@ export async function runCodexScenario(session: E2eSession, driver: E2eDriver): 
     await restarted.waitUntil(async () =>
         await extensionEnabled.getAttribute("aria-checked") === "true"
         && await extensionEnabled.isEnabled(), { timeout: 5000 });
-    await (await restarted.$(".toast")).waitForExist({ timeout: 5000 });
-    await (await restarted.$(".toast button")).click();
+    await (await restarted.$(".settings-banner")).waitForExist({ timeout: 5000 });
+    await (await restarted.$(".settings-banner button")).click();
     await providerEnabled.click();
-    await (await restarted.$(".toast")).waitForExist({ timeout: 5000 });
+    await (await restarted.$(".setting-error-indicator")).waitForExist({ timeout: 5000 });
     await providerEnabled.waitForEnabled({ timeout: 5000 });
     const guardedSettings = await restarted.execute<SettingsSnapshot, []>(
         "return window.__TAURI_INTERNALS__.invoke('read_settings', {updates:null})"
@@ -819,7 +813,8 @@ export async function runCodexScenario(session: E2eSession, driver: E2eDriver): 
         await restarted.execute(() =>
         {
             const viewport = document.querySelector<HTMLElement>(".conversation-scroll .scroll-viewport");
-            return !!viewport && Math.abs(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop) <= 2;
+            return !!viewport && viewport.scrollHeight > viewport.clientHeight
+                && Math.abs(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop) <= 2;
         }), { timeout: 3000, timeoutMsg: "Native transcript did not follow the completed reply" });
     await restarted.saveScreenshot(join(session.output, "codex-after-stop.png"));
     session.assertions.push("native Stop interrupts an executing command and permits the next turn");

@@ -1,6 +1,7 @@
 import { historyPrefix } from "./catalog";
 import { DETAIL_TEXT_BATCH_CHARS } from "../../../src/generated/limits";
 import { conversation, conversationText, historyPrompts, setupConversation } from "../conversation";
+import { effortControl, executorControl } from "../conversation-config";
 import { richConversation, richText } from "../conversation-rich";
 import { loadingProviders, providers } from "../providers";
 
@@ -36,6 +37,7 @@ export function createConversationFixture(
 }
 {
     let conversationReadFailed = false;
+    let lastExecutorValue = executorControl.selectedValue;
 
     const readText: NanikaBridge["readText"] = async request =>
     {
@@ -64,7 +66,8 @@ export function createConversationFixture(
         }
         if (
             state.variant === "conversation" || state.variant === "conversation-loading"
-            || state.variant === "conversation-submit"
+            || state.variant === "conversation-submit" || state.variant === "conversation-config"
+            || state.variant === "conversation-config-multi"
         )
         {
             if (request.read.revision !== "1")
@@ -263,10 +266,32 @@ export function createConversationFixture(
         const updated = { ...current.view.conversation };
         if (event.kind === "optionSelected")
         {
+            if (state.variant === "conversation-config" && event.control_id === "executor")
+            {
+                lastExecutorValue = event.value;
+            }
             updated.selects = updated.selects.map(select =>
             {
                 return select.id === event.control_id ? { ...select, selectedValue: event.value } : select;
             });
+            if (state.variant === "conversation-config" && event.control_id === "model")
+            {
+                updated.selects = updated.selects.filter(
+                    select => select.id !== "thought_level" && select.id !== "executor"
+                );
+                const modelIndex = updated.selects.findIndex(select => select.id === "model");
+                if (event.value === "__orchestrator__")
+                {
+                    updated.selects.splice(modelIndex + 1, 0, {
+                        ...executorControl,
+                        selectedValue: lastExecutorValue
+                    });
+                }
+                else if (event.value !== "claude-haiku-5-5")
+                {
+                    updated.selects.splice(modelIndex + 1, 0, effortControl);
+                }
+            }
             updated.operation = { submissionId: event.submission_id, state: { kind: "completed" } };
             state.snapshot.navigation.conversationInput = {
                 routeId: current.routeId,
@@ -340,11 +365,22 @@ export function createConversationFixture(
                 setTimeout(resolve, 300);
             });
         }
-        if (event.kind === "actionInvoked" && event.action_id === "use-default-directory")
+        const isSetupAction = event.kind === "actionInvoked"
+            && (event.action_id === "use-default-directory" || event.action_id.startsWith("setup-recent-"));
+        if (isSetupAction)
         {
-            document.documentElement.dataset.defaultDirectoryChosen = "true";
+            if (event.action_id === "use-default-directory")
+            {
+                document.documentElement.dataset.defaultDirectoryChosen = "true";
+            }
+            else
+            {
+                document.documentElement.dataset.recentSessionChosen = event.action_id;
+            }
             delete updated.setup;
-            updated.actions = updated.actions.filter(action => action.id !== "use-default-directory");
+            const keepAction = (id: string): boolean =>
+                id !== "use-default-directory" && !id.startsWith("setup-recent-");
+            updated.actions = updated.actions.filter(action => keepAction(action.id));
             updated.disabledReason = { message: "conversation-connecting", args: { provider: "Codex" } };
         }
         if (event.kind === "textSubmitted")
@@ -611,16 +647,20 @@ export function createConversationFixture(
                 const completed = phase === 3 ? [user, tool, answer] : [user, answer, tool, search];
                 view.messages = phase === 0 ? [user] : completed;
                 view.working = phase < 2;
-                view.actions.push({
-                    id: "stop",
-                    title: "Stop",
-                    icon: "square",
-                    role: "stop",
-                    style: "secondary",
-                    enabled: true,
-                    allow_default_execution: false,
-                    group: null
-                });
+                view.actions = view.actions.filter(action => action.role !== "stop");
+                if (view.working)
+                {
+                    view.actions.push({
+                        id: "stop",
+                        title: "Stop",
+                        icon: "square",
+                        role: "stop",
+                        style: "secondary",
+                        enabled: true,
+                        allow_default_execution: false,
+                        group: null
+                    });
+                }
                 state.snapshot.navigation = {
                     ...state.snapshot.navigation,
                     revision: state.snapshot.navigation.revision + 1,

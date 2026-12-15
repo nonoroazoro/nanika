@@ -187,7 +187,7 @@ export async function verifyConversationRich(browser: BrowserCommand, output: st
         return true;
     })()`
     );
-    await browser("set", "media", "light");
+    await browser("set", "media", "light", "no-preference");
     await browser(
         "eval",
         `(async () => {
@@ -238,7 +238,7 @@ export async function verifyConversationRich(browser: BrowserCommand, output: st
     await browser("wait", "500");
     await browser("screenshot", join(output, "rich-light.png"));
     await browser("set", "viewport", "460", "720");
-    await browser("set", "media", "dark");
+    await browser("set", "media", "dark", "no-preference");
     await browser("wait", "500");
     await browser("screenshot", join(output, "rich-narrow.png"));
     await verifyConversationActivity(browser, output);

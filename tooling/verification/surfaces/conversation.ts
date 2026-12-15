@@ -1,6 +1,8 @@
 import { join } from "node:path";
 
 import { verifyChatProviders } from "./chat-providers.ts";
+import { verifyNoVerificationErrors } from "../browser-assertions.ts";
+import { openVerifiedSurface } from "../layout-shift.ts";
 
 import type { BrowserCommand } from "../BrowserCommand.ts";
 
@@ -13,14 +15,17 @@ export async function verifyConversation(browser: BrowserCommand, output: string
 {
     await _verifyOnboarding(browser, output);
     await verifyChatProviders(browser, output);
-    await browser("eval", "location.search = '?surface=launcher&state=conversation'; true");
-    await browser("wait", "input[aria-label='Search for apps and commands']");
+    await openVerifiedSurface(
+        browser,
+        "?surface=launcher&state=conversation",
+        "input[aria-label='Search for apps and commands']"
+    );
     await browser("press", "Enter");
     await browser("wait", "[data-composer]");
     await browser("wait", "--text", "How can I help?");
     await browser(
         "eval",
-        "if (document.activeElement !== document.querySelector('[data-composer]')) throw new Error('Conversation did not autofocus on entry'); if (!document.querySelector('.conversation-status-bar [role=combobox]') || !document.querySelector('footer [role=combobox]')) throw new Error('Model switch must live inside the composer'); true"
+        "if (document.activeElement !== document.querySelector('[data-composer]')) throw new Error('Conversation did not autofocus on entry'); if (!document.querySelector('.conversation-status-bar [role=combobox]') || !document.querySelector('footer [role=combobox]')) throw new Error('Model switch must live inside the composer'); const markImg = document.querySelector('.conversation-mark img'); if (!markImg?.complete || markImg.naturalWidth === 0) throw new Error('Conversation mark image did not load'); true"
     );
     await browser(
         "eval",
@@ -45,7 +50,11 @@ export async function verifyConversation(browser: BrowserCommand, output: string
         "eval",
         "window.permissionDetails = document.querySelector('.permission-description').textContent; window.changeLauncherLanguage('zh-Hans'); true"
     );
-    await browser("wait", "--text", "Codex 请求执行命令");
+    await browser(
+        "wait",
+        "--fn",
+        "document.body.innerText.replace(/[\\u2068\\u2069]/g, '').includes('Codex 请求执行命令')"
+    );
     await browser("wait", "--text", "仅允许此次");
     await browser(
         "eval",
@@ -53,7 +62,47 @@ export async function verifyConversation(browser: BrowserCommand, output: string
     );
     await browser("screenshot", join(output, "conversation-permission-zh.png"));
     await browser("eval", "window.changeLauncherLanguage('en'); true");
-    await browser("wait", "--text", "Codex requests command approval");
+    await browser(
+        "wait",
+        "--fn",
+        "document.body.innerText.replace(/[\\u2068\\u2069]/g, '').includes('Codex requests command approval')"
+    );
+    await browser(
+        "eval",
+        `(() => {
+        const presence = document.querySelector('.permission-presence');
+        const card = document.querySelector('.permission-card');
+        const headerEl = document.querySelector('.conversation > header');
+        const footerEl = document.querySelector('footer');
+        const allowBtn = document.querySelector('.permission-footer button[data-tone="allow"]');
+        const denyBtn = document.querySelector('.permission-footer button[data-tone="deny"]');
+        if (!presence || !card || !headerEl || !footerEl || !allowBtn || !denyBtn) {
+            throw new Error('Floating permission dialog or Allow/Deny tone buttons missing');
+        }
+        if (getComputedStyle(presence).position !== 'absolute') {
+            throw new Error('Permission dialog must float out of footer flow');
+        }
+        if (card.getBoundingClientRect().top < headerEl.getBoundingClientRect().bottom - 1) {
+            throw new Error('Floating permission card overlapped conversation header');
+        }
+        if (card.getBoundingClientRect().bottom > footerEl.getBoundingClientRect().top + 1) {
+            throw new Error('Floating permission card must sit above the footer without pushing composer down');
+        }
+        const rootStyle = getComputedStyle(document.documentElement);
+        const permZ = Number(rootStyle.getPropertyValue('--z-conversation-permissions'));
+        const compZ = Number(rootStyle.getPropertyValue('--z-conversation-completions'));
+        if (!Number.isFinite(permZ) || !Number.isFinite(compZ) || compZ <= permZ) {
+            throw new Error('Command completions overlay must layer above permissions overlay');
+        }
+        const allowColor = getComputedStyle(allowBtn).color;
+        const denyColor = getComputedStyle(denyBtn).color;
+        if (allowColor === denyColor) {
+            throw new Error('Allow and Deny buttons must have distinct semantic colors');
+        }
+        return true;
+    })()`
+    );
+    await browser("screenshot", join(output, "conversation-permission-dark.png"));
 
     await browser("fill", "[data-composer]", "Draft survives model choice 中文");
     await browser("find", "role", "combobox", "click", "--name", "Model", "--exact");
@@ -84,7 +133,7 @@ export async function verifyConversation(browser: BrowserCommand, output: string
     })()`
     );
     await browser("wait", "--fn", "document.activeElement === document.querySelector('[data-composer]')");
-    await browser("find", "role", "button", "click", "--name", "Switch provider", "--exact");
+    await browser("find", "role", "button", "click", "--name", "Switch agent", "--exact");
     await browser("wait", "--text", "1.2.3");
     await browser("press", "Enter");
     await browser("wait", "[data-composer]");
@@ -117,6 +166,40 @@ export async function verifyConversation(browser: BrowserCommand, output: string
         if (panel.querySelectorAll('dl > div').length !== 6 || !panel.textContent.includes('/Users/Example/Workspace/Project with spaces')) throw new Error('Details lost the complete execution context');
         const bounds = panel.getBoundingClientRect();
         if (bounds.left < 0 || bounds.right > innerWidth || bounds.bottom > innerHeight) throw new Error('Details exceed the window');
+        const scrollViewport = panel.querySelector('.conversation-details-scroll .scroll-viewport');
+        if (!scrollViewport || scrollViewport.scrollHeight > scrollViewport.clientHeight + 1) {
+            throw new Error('Details popover overflowed unexpectedly: ' + JSON.stringify({
+                scrollHeight: scrollViewport?.scrollHeight,
+                clientHeight: scrollViewport?.clientHeight
+            }));
+        }
+        if (panel.querySelector('.conversation-details-scroll .scroll-thumb')) {
+            throw new Error('Details popover rendered a spurious scrollbar thumb');
+        }
+        for (const dd of panel.querySelectorAll('.conversation-context dd')) {
+            const copySvg = dd.querySelector('.copy-button svg');
+            if (!copySvg) continue;
+            const valueEl = dd.querySelector('.metadata-value');
+            let lineRect = valueEl?.getBoundingClientRect();
+            const textNode = valueEl?.firstChild;
+            if (textNode && textNode.nodeType === Node.TEXT_NODE && textNode.textContent) {
+                const range = document.createRange();
+                range.setStart(textNode, 0);
+                range.setEnd(textNode, textNode.textContent.length);
+                lineRect = range.getClientRects()[0] ?? lineRect;
+            }
+            const iconRect = copySvg.getBoundingClientRect();
+            if (!lineRect || Math.abs((iconRect.top + iconRect.bottom) / 2 - (lineRect.top + lineRect.bottom) / 2) > 1.5) {
+                throw new Error('Copy icon is not vertically centered with metadata text: ' + JSON.stringify({ iconRect, lineRect }));
+            }
+        }
+        const wrapper = panel.closest('[data-bits-floating-content-wrapper]');
+        if (getComputedStyle(panel).position !== 'relative' || Number(getComputedStyle(panel).zIndex) < 20) {
+            throw new Error('Details panel stacking style is invalid');
+        }
+        if (!wrapper || Number(getComputedStyle(wrapper).zIndex) < 20) {
+            throw new Error('Details portal wrapper did not inherit elevated z-index');
+        }
         return true;
     })()`
     );
@@ -131,6 +214,33 @@ export async function verifyConversation(browser: BrowserCommand, output: string
         return true;
     })()`
     );
+    await browser("click", "article[data-role=assistant] .markdown-body");
+    await browser("hover", "button[aria-label=Details]");
+    await browser("wait", ".conversation-details");
+    await browser(
+        "eval",
+        `(async () => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const panel = document.querySelector('.conversation-details');
+        const footer = document.querySelector('.conversation footer');
+        if (!panel || !footer) throw new Error('Missing details panel or footer');
+        const pRect = panel.getBoundingClientRect();
+        const fRect = footer.getBoundingClientRect();
+        const overlapLeft = Math.max(pRect.left, fRect.left);
+        const overlapRight = Math.min(pRect.right, fRect.right);
+        const overlapTop = Math.max(pRect.top, fRect.top);
+        const overlapBottom = Math.min(pRect.bottom, fRect.bottom);
+        const hitX = overlapRight > overlapLeft ? (overlapLeft + overlapRight) / 2 : (pRect.left + pRect.right) / 2;
+        const hitY = overlapBottom > overlapTop ? (overlapTop + overlapBottom) / 2 : pRect.bottom - 8;
+        const hit = document.elementFromPoint(hitX, hitY);
+        if (!hit || !panel.contains(hit)) {
+            throw new Error('Details popover covered by composer or outside element: ' + hit?.outerHTML);
+        }
+        return true;
+    })()`
+    );
+    await browser("press", "Escape");
+    await browser("wait", "--fn", "!document.querySelector('.conversation-details')");
     await browser("focus", "[data-composer]");
     await browser("fill", "[data-composer]", "Keep this draft while choosing a session 中文");
     await browser("find", "role", "button", "click", "--name", "History", "--exact");
@@ -252,6 +362,31 @@ export async function verifyConversation(browser: BrowserCommand, output: string
     );
     await browser("screenshot", join(output, "conversation-draft.png"));
     await browser("set", "media", "light");
+    await browser(
+        "eval",
+        `(async () => {
+        const desc = document.querySelector('.permission-description');
+        window.originalPermissionDesc = desc.textContent;
+        desc.textContent = Array.from({ length: 30 }, (_, i) => 'command step ' + (i + 1) + ': echo verifying fixed action bar').join('\\n');
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const card = document.querySelector('.permission-card').getBoundingClientRect();
+        const detailViewport = document.querySelector('.permission-detail-scroll .scroll-viewport');
+        const permFooter = document.querySelector('.permission-footer').getBoundingClientRect();
+        const denyRect = document.querySelector('.permission-footer button[data-tone="deny"]').getBoundingClientRect();
+        if (detailViewport.scrollHeight <= detailViewport.clientHeight) {
+            throw new Error('Tall permission payload did not scroll inside detail body');
+        }
+        if (permFooter.bottom > card.bottom + 1 || denyRect.bottom > innerHeight || denyRect.bottom > card.bottom + 1) {
+            throw new Error('Allow/Deny footer scrolled out of permission card or viewport');
+        }
+        return true;
+    })()`
+    );
+    await browser("screenshot", join(output, "conversation-permission-tall-light.png"));
+    await browser(
+        "eval",
+        "document.querySelector('.permission-description').textContent = window.originalPermissionDesc; true"
+    );
     await browser("screenshot", join(output, "conversation-light.png"));
     await browser("set", "viewport", "460", "420");
     await browser(
@@ -264,10 +399,18 @@ export async function verifyConversation(browser: BrowserCommand, output: string
         `(() => {
         const panel = document.querySelector('.permissions');
         const button = document.activeElement;
+        const headerEl = document.querySelector('.conversation > header');
         const bounds = button.getBoundingClientRect();
         const visible = panel.getBoundingClientRect();
         if (bounds.top < visible.top - 1 || bounds.bottom > visible.bottom + 1) {
             throw new Error('Keyboard focus cannot reveal the last permission choice');
+        }
+        if (headerEl && visible.top < headerEl.getBoundingClientRect().bottom - 1) {
+            throw new Error('Narrow permission panel overlapped conversation header');
+        }
+        const buttonStyle = getComputedStyle(button);
+        if (buttonStyle.outlineStyle === 'none') {
+            throw new Error('Focused permission option must render a visible focus ring');
         }
         const composer = document.querySelector('.composer-row').getBoundingClientRect();
         const transcript = document.querySelector('.transcript').getBoundingClientRect();
@@ -275,6 +418,10 @@ export async function verifyConversation(browser: BrowserCommand, output: string
             throw new Error('Permission panel or composer displaced the transcript outside the window');
         }
         if (panel.scrollWidth > panel.clientWidth || scrollY !== 0) throw new Error('Permission details overflow the window');
+        const detailViewport = panel.querySelector('.permission-detail-scroll .scroll-viewport');
+        if (!detailViewport || detailViewport.getBoundingClientRect().height < 36) {
+            throw new Error('Permission details collapsed on narrow viewport');
+        }
         if (!panel.textContent.includes('permission-allowed.txt') || panel.querySelectorAll('button').length !== 3) {
             throw new Error('Permission scope or choices were omitted');
         }
@@ -300,14 +447,23 @@ export async function verifyConversation(browser: BrowserCommand, output: string
     await browser("press", "Escape");
     await browser("wait", "--fn", "!document.querySelector('.conversation-details')");
     await browser("set", "viewport", "920", "680");
-    await browser("set", "media", "dark");
+    await browser("set", "media", "dark", "no-preference");
     await browser("find", "role", "button", "click", "--name", "Rename conversation", "--exact");
     await browser("wait", "input[aria-label='Conversation title']");
     await browser("set", "media", "dark", "reduced-motion");
     await browser(
         "eval",
-        "(() => { if (!document.querySelector('.conversation > header .title-editor')) throw new Error('Rename input is not in the title header'); return true; })()"
+        `(async () => {
+        await new Promise(requestAnimationFrame);
+        const editor = document.querySelector('.conversation > header .title-editor');
+        if (!editor) throw new Error('Rename input is not in the title header');
+        if (editor.getAnimations({ subtree: true }).some(animation => animation.playState === 'running')) {
+            throw new Error('Rename editor ignores live reduced motion');
+        }
+        return true;
+    })()`
     );
+    await browser("set", "media", "dark", "no-preference");
     await browser("press", "Escape");
     await browser(
         "wait",
@@ -473,8 +629,11 @@ async function _verifyOnboarding(browser: BrowserCommand, output: string): Promi
         "eval",
         "if (document.querySelector('[role=option]') || document.querySelector('.list-empty button') || document.querySelector('.list-empty').textContent.includes('No agents')) throw new Error('Initial discovery shows a false missing-provider state'); true"
     );
-    await browser("eval", "location.search = '?surface=launcher&state=chat-providers-empty'; true");
-    await browser("wait", "input[aria-label='Search for apps and commands']");
+    await openVerifiedSurface(
+        browser,
+        "?surface=launcher&state=chat-providers-empty",
+        "input[aria-label='Search for apps and commands']"
+    );
     await browser("press", "Enter");
     await browser("wait", "--text", "No agents found");
     await browser(
@@ -484,13 +643,124 @@ async function _verifyOnboarding(browser: BrowserCommand, output: string): Promi
     await browser("screenshot", join(output, "chat-providers-empty.png"));
     await browser("find", "role", "button", "click", "--name", "Open Chat settings", "--exact");
     await browser("wait", "--fn", "new URLSearchParams(location.search).get('extension') === 'com.nanika.chat'");
-    await browser("eval", "location.search = '?surface=launcher&state=conversation-setup'; true");
-    await browser("wait", "input[aria-label='Search for apps and commands']");
+    await openVerifiedSurface(
+        browser,
+        "?surface=launcher&state=conversation-setup-loading",
+        "input[aria-label='Search for apps and commands']"
+    );
+    await browser("press", "Enter");
+    await browser("wait", "--text", "Recent");
+    await browser(
+        "wait",
+        "--fn",
+        "(() => { const el = document.querySelector('.setup-recent-loading'); return Boolean(el) && getComputedStyle(el).opacity === '1'; })()"
+    );
+    await browser(
+        "eval",
+        `(() => {
+        const rows = [...document.querySelectorAll('.setup-skeleton-row')];
+        if (rows.length !== 3) throw new Error('Expected 3 skeleton rows, got ' + rows.length);
+        const expectedDelays = ['0s', '0.06s', '0.12s'];
+        rows.forEach((row, index) => {
+            const dot = row.querySelector('.setup-skeleton-dot');
+            const bar = row.querySelector('.setup-skeleton-bar');
+            const dotAfter = dot ? getComputedStyle(dot, '::after') : null;
+            const barAfter = bar ? getComputedStyle(bar, '::after') : null;
+            if (!dotAfter || !dotAfter.animationName.includes('setup-skeleton-dot-sweep')) {
+                throw new Error('Skeleton dot missing sweep animation on row ' + index + ': ' + dotAfter?.animationName);
+            }
+            if (!barAfter || !barAfter.animationName.includes('setup-skeleton-bar-sweep')) {
+                throw new Error('Skeleton bar missing sweep animation on row ' + index + ': ' + barAfter?.animationName);
+            }
+            if (dotAfter.animationDelay !== expectedDelays[index] || barAfter.animationDelay !== expectedDelays[index]) {
+                throw new Error('Unexpected skeleton delay on row ' + index + ': ' + JSON.stringify({ dotDelay: dotAfter.animationDelay, barDelay: barAfter.animationDelay }));
+            }
+        });
+        return true;
+    })()`
+    );
+    await browser("set", "media", "light");
+    await browser("wait", "100");
+    await browser("screenshot", join(output, "conversation-setup-loading-light.png"));
+    await browser("set", "media", "dark");
+    await browser("wait", "100");
+    await browser("screenshot", join(output, "conversation-setup-loading-dark.png"));
+    await browser("set", "media", "light", "reduced-motion");
+    await browser(
+        "eval",
+        `(() => {
+        for (const el of document.querySelectorAll('.setup-skeleton-dot, .setup-skeleton-bar')) {
+            const after = getComputedStyle(el, '::after');
+            if (after.animationName !== 'none' || after.opacity !== '0') {
+                throw new Error('Skeleton shimmer ignored reduced motion: ' + JSON.stringify({ animationName: after.animationName, opacity: after.opacity }));
+            }
+        }
+        return true;
+    })()`
+    );
+    await browser("set", "media", "light", "no-preference");
+    await browser(
+        "eval",
+        `(() => {
+        for (const el of document.querySelectorAll('.setup-skeleton-dot, .setup-skeleton-bar')) {
+            const after = getComputedStyle(el, '::after');
+            const expected = el.classList.contains('setup-skeleton-dot') ? 'setup-skeleton-dot-sweep' : 'setup-skeleton-bar-sweep';
+            if (!after.animationName.includes(expected) || after.opacity !== '1') {
+                throw new Error('Skeleton shimmer did not resume after leaving reduced-motion: ' + JSON.stringify({ animationName: after.animationName, opacity: after.opacity }));
+            }
+        }
+        return true;
+    })()`
+    );
+    await browser(
+        "eval",
+        `(() => {
+        window.verificationVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+        return true;
+    })()`
+    );
+    await browser("wait", "--fn", "document.documentElement.dataset.uiActive === 'false'");
+    await browser(
+        "eval",
+        `(() => {
+        for (const el of document.querySelectorAll('.setup-skeleton-dot, .setup-skeleton-bar')) {
+            const after = getComputedStyle(el, '::after');
+            if (after.animationName !== 'none' || after.opacity !== '0') {
+                throw new Error('Skeleton shimmer kept running while hidden: ' + JSON.stringify({ animationName: after.animationName, opacity: after.opacity }));
+            }
+        }
+        if (window.verificationVisibility) Object.defineProperty(document, 'visibilityState', window.verificationVisibility);
+        else delete document.visibilityState;
+        document.dispatchEvent(new Event('visibilitychange'));
+        return true;
+    })()`
+    );
+    await browser("wait", "--fn", "document.documentElement.dataset.uiActive === 'true'");
+    await browser(
+        "eval",
+        `(() => {
+        for (const el of document.querySelectorAll('.setup-skeleton-dot, .setup-skeleton-bar')) {
+            const after = getComputedStyle(el, '::after');
+            const expected = el.classList.contains('setup-skeleton-dot') ? 'setup-skeleton-dot-sweep' : 'setup-skeleton-bar-sweep';
+            if (!after.animationName.includes(expected) || after.opacity !== '1') {
+                throw new Error('Skeleton shimmer did not resume after window reactivated: ' + JSON.stringify({ animationName: after.animationName, opacity: after.opacity }));
+            }
+        }
+        return true;
+    })()`
+    );
+    await openVerifiedSurface(
+        browser,
+        "?surface=launcher&state=conversation-setup",
+        "input[aria-label='Search for apps and commands']"
+    );
     await browser("press", "Enter");
     await browser("wait", "--text", "Start a conversation");
     await browser("eval", "delete window.previousSetupGeometry; true");
-    // Native entry expands from the 520px launcher preset. Content must not switch
-    // structure at that boundary while its centered position tracks window height.
+    // Native entry expands from the 520px launcher preset. Top-anchored onboarding
+    // must keep structure and top coordinate stable without centering jumps.
     for (const height of [500, 519, 520, 521, 560, 720, 560, 521, 520, 519, 500])
     {
         await browser("set", "viewport", "960", String(height));
@@ -500,16 +770,17 @@ async function _verifyOnboarding(browser: BrowserCommand, output: string): Promi
             await new Promise(requestAnimationFrame);
             const rect = document.querySelector('.conversation-empty').getBoundingClientRect();
             const previous = window.previousSetupGeometry;
-            const next = { height: innerHeight, top: rect.top, contentHeight: rect.height };
+            const next = { top: rect.top, contentHeight: rect.height };
             window.previousSetupGeometry = next;
             if (previous && (Math.abs(next.contentHeight - previous.contentHeight) > 1
-                || Math.abs(next.top - previous.top - (next.height - previous.height) / 2) > 1))
-                throw Error('Onboarding structure jumped during entry resize');
+                || Math.abs(next.top - previous.top) > 1))
+                throw Error('Onboarding structure jumped during entry resize: ' + JSON.stringify({ previous, next }));
             return true;
         })()`
         );
     }
     await browser("set", "viewport", "1152", "864");
+    await browser("set", "media", "light");
     for (const locale of ["en", "zh-Hans"])
     {
         await browser("eval", `window.changeLauncherLanguage('${locale}')`);
@@ -518,22 +789,88 @@ async function _verifyOnboarding(browser: BrowserCommand, output: string): Promi
             "eval",
             `(() => {
             if (document.querySelector('.conversation-status-bar, [data-composer], .message-log, .question-navigation')) throw new Error('Setup mounted conversation controls');
-            const buttons = [...document.querySelectorAll('.setup-paths button')];
-            if (buttons.length !== 2 || buttons.some(button => button.disabled)) throw new Error('Setup choices are unavailable');
-            for (const button of buttons) {
-                const bounds = button.getBoundingClientRect();
+            const emptyRect = document.querySelector('.conversation-empty').getBoundingClientRect();
+            if (Math.abs(emptyRect.left - (innerWidth - emptyRect.right)) > 2) throw new Error('Setup card is not horizontally centered: ' + JSON.stringify({ left: emptyRect.left, right: innerWidth - emptyRect.right }));
+            const options = [...document.querySelectorAll('.setup-menu [role=option]')];
+            if (options.length !== 5 || options.some(button => button.disabled)) throw new Error('Expected 5 enabled setup options (2 actions + 3 recent), got ' + options.length);
+            for (const option of options) {
+                const bounds = option.getBoundingClientRect();
                 if (bounds.left < 0 || bounds.right > innerWidth || bounds.bottom > innerHeight) throw new Error('Setup choice exceeds the window');
             }
+            if (document.querySelectorAll('.setup-recent-subtitle').length !== 0) throw new Error('Setup recent items should not show folder basenames');
+            const startIcon = document.querySelector('.setup-start .setup-row-icon').getBoundingClientRect();
+            const recentIcon = document.querySelector('.setup-recent-item .setup-row-icon').getBoundingClientRect();
+            if (Math.abs(startIcon.left - recentIcon.left) > 1) throw new Error('Setup icon column misaligned across cards: ' + JSON.stringify({ startIconLeft: startIcon.left, recentIconLeft: recentIcon.left }));
+            const startArrow = getComputedStyle(document.querySelector('.setup-start .setup-row-arrow')).opacity;
+            const historyArrow = getComputedStyle(document.querySelector('.setup-history .setup-row-arrow')).opacity;
+            const recentArrow = getComputedStyle(document.querySelector('.setup-recent-item .setup-row-arrow')).opacity;
+            if (startArrow !== '1' || historyArrow !== '0' || recentArrow !== '0') throw new Error('Unexpected setup row arrow visibility: ' + JSON.stringify({ startArrow, historyArrow, recentArrow }));
             if (document.body.textContent.includes('Unknown')) throw new Error('Setup exposes unknown placeholders');
+            const emptyImg = document.querySelector('.empty-mark img');
+            if (!emptyImg?.complete || emptyImg.naturalWidth === 0) throw new Error('Setup empty mark image did not load');
             if (window.verificationErrors.length) throw new Error(window.verificationErrors.join('\\n'));
             return true;
         })()`
         );
         await browser("screenshot", join(output, `conversation-setup-${locale}.png`));
     }
+    await browser("set", "media", "dark");
+    await browser("wait", "100");
+    await browser("screenshot", join(output, "conversation-setup-dark.png"));
+    await browser("set", "media", "light");
     await browser("eval", "window.changeLauncherLanguage('en')");
     await browser("wait", "--fn", "document.documentElement.lang === 'en'");
-    await browser("find", "role", "button", "click", "--name", "New conversation", "--exact");
+
+    // Auto-focus lands on "New conversation", pointer hover previews without overriding keyboard selection,
+    // ArrowDown/Home/Shift+Tab/Tab track keyboard focus, and clicking whitespace preserves keyboard nav.
+    await browser(
+        "wait",
+        "--fn",
+        "document.activeElement?.classList.contains('setup-start') && document.activeElement?.getAttribute('aria-selected') === 'true'"
+    );
+    await browser("hover", "button.setup-history");
+    await browser(
+        "wait",
+        "--fn",
+        "getComputedStyle(document.querySelector('.setup-history')).backgroundColor !== 'rgba(0, 0, 0, 0)'"
+    );
+    await browser(
+        "eval",
+        "if (!document.activeElement?.classList.contains('setup-start') || document.querySelector('.setup-start')?.getAttribute('aria-selected') !== 'true' || document.querySelector('.setup-history')?.getAttribute('aria-selected') !== 'false') throw new Error('Pointer hover overrode setup keyboard selection'); true"
+    );
+    await browser("press", "ArrowDown");
+    await browser(
+        "wait",
+        "--fn",
+        "document.activeElement?.classList.contains('setup-history') && document.activeElement?.getAttribute('aria-selected') === 'true'"
+    );
+    await browser("press", "Shift+Tab");
+    await browser("press", "Tab");
+    await browser(
+        "wait",
+        "--fn",
+        "document.activeElement?.classList.contains('setup-history') && document.activeElement?.getAttribute('aria-selected') === 'true'"
+    );
+    await browser("press", "ArrowUp");
+    await browser(
+        "wait",
+        "--fn",
+        "document.activeElement?.classList.contains('setup-start') && document.activeElement?.getAttribute('aria-selected') === 'true'"
+    );
+    await browser("click", ".empty-mark");
+    await browser("press", "ArrowDown");
+    await browser(
+        "wait",
+        "--fn",
+        "document.activeElement?.classList.contains('setup-history') && document.activeElement?.getAttribute('aria-selected') === 'true'"
+    );
+    await browser("press", "Home");
+    await browser(
+        "wait",
+        "--fn",
+        "document.activeElement?.classList.contains('setup-start') && document.activeElement?.getAttribute('aria-selected') === 'true'"
+    );
+    await browser("press", "Enter");
     await browser(
         "wait",
         "--fn",
@@ -542,6 +879,29 @@ async function _verifyOnboarding(browser: BrowserCommand, output: string): Promi
     await browser(
         "eval",
         "if (!document.querySelector('[data-composer]') || !document.querySelector('.message-log')) throw new Error('Default choice did not enter conversation'); true"
+    );
+
+    // Selecting a recent item directly activates and loads the historical conversation.
+    await verifyNoVerificationErrors(browser, "\n");
+    await browser(
+        "eval",
+        "delete document.documentElement.dataset.recentSessionChosen; location.search = '?surface=launcher&state=conversation-setup'; true"
+    );
+    await browser("wait", "input[aria-label='Search for apps and commands']");
+    await browser("press", "Enter");
+    await browser("wait", "--text", "Start a conversation");
+    await browser("press", "ArrowDown");
+    await browser("press", "ArrowDown");
+    await browser(
+        "wait",
+        "--fn",
+        "document.activeElement?.classList.contains('setup-recent-item') && document.activeElement?.textContent.includes('Fix proxy timeout diagnostics')"
+    );
+    await browser("press", "Enter");
+    await browser(
+        "wait",
+        "--fn",
+        "document.documentElement.dataset.recentSessionChosen === 'setup-recent-0-0' && !document.querySelector('.setup-menu')"
     );
 }
 
@@ -589,7 +949,7 @@ export async function verifyConversationEntry(browser: BrowserCommand, output: s
         "eval",
         "if (getComputedStyle(document.querySelector('.conversation > header .scan-beam')).animationName !== 'none') throw new Error('Restore motion ignores reduced motion'); true"
     );
-    await browser("set", "media", "dark");
+    await browser("set", "media", "dark", "no-preference");
     await browser("focus", "button[aria-label='Back to previous view']");
     await browser("eval", "window.completeConversationRestore(); true");
     await browser("wait", "--text", "How can I help?");
@@ -786,7 +1146,7 @@ async function _verifyFeedback(browser: BrowserCommand, output: string): Promise
         "eval",
         "if (getComputedStyle(document.querySelector('.working-mark')).animationName !== 'none') throw new Error('Working ignores reduced motion'); true"
     );
-    await browser("set", "media", "dark");
+    await browser("set", "media", "dark", "no-preference");
     await browser(
         "eval",
         `(() => {

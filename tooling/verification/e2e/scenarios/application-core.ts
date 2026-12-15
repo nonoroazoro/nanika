@@ -241,7 +241,7 @@ export async function runApplicationScenario(session: E2eSession, driver: E2eDri
     const directories = await driver.$("[role=group][aria-label=Folders]");
     await directories.waitForExist({ timeout: 10000 });
     const previousPaths = await directories.getText();
-    const configFile = Bun.file(join(session.stateDir, "data/config/extensions/com.nanika.application/settings.jsonc"));
+    const configFile = Bun.file(join(session.stateDir, "config/extensions/com.nanika.application.jsonc"));
     const previousConfig = await configFile.exists() ? await configFile.text() : null;
     await (await directories.$(".directory-toolbar button")).click();
     await session.wait(async () => session.pickerOpen(), "native folder picker");
@@ -671,7 +671,7 @@ async function _selectLanguage(
     {
         await session.wait(
             async () =>
-                (await Bun.file(join(session.stateDir, "data/config/nanika.jsonc")).text())
+                (await Bun.file(join(session.stateDir, "config/nanika.jsonc")).text())
                     .match(/"language"\s*:\s*"([^"]+)"/u)?.[1] === preference,
             "persisted language preference"
         );

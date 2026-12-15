@@ -11,6 +11,8 @@ export const configuration: ConfigurationContribution = {
     title: "Clipboard History",
     quickMenu: [],
     actions: [{
+        property: null,
+        successLabel: null,
         buttonLabel: { message: "setting-clipboard-clear-button-label" },
         description: { message: "setting-clipboard-clear-description" },
         action: {
@@ -188,6 +190,7 @@ export const settings: SettingsSnapshot = {
     lifecycleRevision: 1,
     maximized: false,
     version: "0.1.0",
+    resourceOrigin: location.origin,
     general: {
         formatVersion: 1,
         launcherShortcut: "Control+Space",

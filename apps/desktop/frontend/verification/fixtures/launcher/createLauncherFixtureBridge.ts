@@ -257,6 +257,7 @@ export function createLauncherFixtureBridge(
         readConfigurationMenu: listFixture.readConfigurationMenu,
         invokeConfigurationMenu: listFixture.invokeConfigurationMenu,
         pickComposerFiles: composerFixture.pickComposerFiles,
+        openLocalFile: async () => undefined,
         subscribeComposerDrops: composerFixture.subscribeComposerDrops
     };
 

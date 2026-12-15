@@ -135,7 +135,7 @@ export async function verifySettings(browser: BrowserCommand, output: string): P
         if (document.querySelector('[role=alertdialog]') !== window.retainedConfirmation) throw new Error('Language replaced the confirmation');
         if (document.activeElement !== window.retainedConfirmationFocus || !document.activeElement.textContent.includes('清除历史记录')) throw new Error('Language changed confirmation focus or left an untranslated action');
         if (document.documentElement.dataset.localizationReads !== window.retainedConfirmationReads) throw new Error('Confirmation language switching fetched resources');
-        if (!window.retainedConfirmation.textContent.includes('此操作无法撤销')) throw new Error('Confirmation consequences did not translate');
+        if (!window.retainedConfirmation.textContent.includes('无法撤销')) throw new Error('Confirmation consequences did not translate');
         if (![...window.retainedConfirmation.querySelectorAll('button')].some(button => button.textContent.trim() === '取消')) throw new Error('Confirmation cancel did not translate');
         return true;
     })()`
@@ -215,7 +215,6 @@ export async function verifySettings(browser: BrowserCommand, output: string): P
     await browser("press", "Enter");
     await browser("wait", "--fn", "document.documentElement.dataset.confirmed === 'true'");
     await browser("fill", ".sidebar input", "clip");
-    await browser("snapshot", "-i");
     await browser("screenshot", join(output, "search-results.png"));
     await browser("set", "media", "dark", "reduced-motion");
     await browser("find", "role", "button", "click", "--name", "Clear", "--exact");
@@ -236,7 +235,7 @@ export async function verifySettings(browser: BrowserCommand, output: string): P
     await browser("mouse", "up");
     await browser("press", "Escape");
     await browser("wait", "--fn", "!document.querySelector('[role=alertdialog]')");
-    await browser("set", "media", "dark");
+    await browser("set", "media", "dark", "no-preference");
     await browser("set", "viewport", "700", "500");
     await browser(
         "eval",

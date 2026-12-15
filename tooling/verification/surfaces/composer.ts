@@ -15,9 +15,11 @@ export async function verifyComposer(browser: BrowserCommand, output: string): P
     await browser("wait", "input[aria-label='Search for apps and commands']");
     await browser("press", "Enter");
     await browser("wait", "[data-composer][contenteditable=true]");
-    await browser("set", "media", "dark");
-    await verifyComposerMotion(browser);
-    await verifyComposerMotion(browser);
+    for (const theme of ["dark", "light"] as const)
+    {
+        await browser("set", "media", theme, "no-preference");
+        await verifyComposerMotion(browser, theme);
+    }
     await browser("screenshot", join(output, "composer-empty-light.png"));
     await browser(
         "eval",
@@ -159,7 +161,8 @@ export async function verifyComposer(browser: BrowserCommand, output: string): P
     await browser("wait", ".extension-view .status-bar");
     await browser("press", "Escape");
     await browser("wait", "[data-composer]");
-    await browser("click", ".send-button");
+    await browser("focus", "[data-composer]");
+    await browser("press", "Enter");
     await browser("wait", "--fn", "document.querySelectorAll('.composer-attachment').length === 0");
     await browser("eval", "window.deferComposerPicker(); true");
     await browser("click", ".composer-attach");

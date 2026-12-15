@@ -11,8 +11,8 @@ import { createCooperativeShutdown } from "./cooperative-shutdown.ts";
 import { buildVerificationFrontend } from "./frontend.ts";
 import { verifyChatProviders } from "./surfaces/chat-providers.ts";
 import { verifyComposer } from "./surfaces/composer.ts";
+import { verifyConversationConfig } from "./surfaces/conversation-config.ts";
 import { verifyConversationKeyboard } from "./surfaces/conversation-keyboard.ts";
-import { verifyConversationMarkdown } from "./surfaces/conversation-markdown.ts";
 import { verifyConversationNavigation } from "./surfaces/conversation-navigation.ts";
 import { verifyConversationRefinements } from "./surfaces/conversation-refinements.ts";
 import { verifyConversationRich } from "./surfaces/conversation-rich.ts";
@@ -21,6 +21,7 @@ import { verifyConversationSubmit } from "./surfaces/conversation-submit.ts";
 import { verifyContinuousTranscript } from "./surfaces/conversation-transcript.ts";
 import { verifyConversation, verifyConversationEntry } from "./surfaces/conversation.ts";
 import { verifyLauncher } from "./surfaces/launcher.ts";
+import { verifyLayoutShift } from "./surfaces/layout-shift/index.ts";
 import { measureMarkdown } from "./surfaces/markdown-performance.ts";
 import { verifyMarkdown } from "./surfaces/markdown.ts";
 import { verifySettings } from "./surfaces/settings.ts";
@@ -36,9 +37,9 @@ const VERIFIERS: Record<string, (browser: BrowserCommand, output: string) => Pro
     syntax: verifySyntax,
     markdown: verifyMarkdown,
     "markdown-performance": measureMarkdown,
-    "conversation-markdown": verifyConversationMarkdown,
     conversation: verifyConversation,
     "conversation-entry": verifyConversationEntry,
+    "conversation-config": verifyConversationConfig,
     "conversation-rich": verifyConversationRich,
     "conversation-submit": verifyConversationSubmit,
     "conversation-refinements": verifyConversationRefinements,
@@ -47,7 +48,8 @@ const VERIFIERS: Record<string, (browser: BrowserCommand, output: string) => Pro
     "conversation-diagnostics": verifyConversationDiagnostics,
     "conversation-navigation": verifyConversationNavigation,
     "conversation-transcript": verifyContinuousTranscript,
-    "conversation-keyboard": verifyConversationKeyboard
+    "conversation-keyboard": verifyConversationKeyboard,
+    "layout-shift": verifyLayoutShift
 };
 
 const { prepared, surfaces } = _parseArguments(process.argv.slice(2));
@@ -188,14 +190,11 @@ async function _runSurface(selected: string, browser: BrowserCommand, baseUrl: s
     const started = performance.now();
     await browser("set", "media", "light", "no-preference");
     const renderSurface = selected === "markdown-performance" ? "markdown" : selected;
-    await openSurface(
-        browser,
-        `${baseUrl}?surface=${
-            selected.startsWith("conversation") || selected === "providers" || selected === "composer"
-                ? "launcher"
-                : renderSurface
-        }&syntax=on`
-    );
+    const launcherSurfaces = new Set(["providers", "composer", "layout-shift"]);
+    const initialSurface = selected.startsWith("conversation") || launcherSurfaces.has(selected)
+        ? "launcher"
+        : renderSurface;
+    await openSurface(browser, `${baseUrl}?surface=${initialSurface}&syntax=on`);
     await browser("set", "viewport", ...(selected === "settings" ? ["920", "680"] : ["760", "520"]));
     await browser("eval", "document.fonts.ready.then(() => true)");
     if (selected === "syntax")
@@ -203,11 +202,14 @@ async function _runSurface(selected: string, browser: BrowserCommand, baseUrl: s
         await browser("wait", "--fn", "window.syntaxReady === true");
         await browser("eval", "window.prepareSyntaxInteraction().then(() => true)");
     }
-    for (const theme of ["light", "dark"] as const)
+    if (selected !== "layout-shift")
     {
-        await browser("set", "media", theme);
-        await browser("snapshot", "-i");
-        await browser("screenshot", join(output, `${selected}-${theme}.png`));
+        for (const theme of ["light", "dark"] as const)
+        {
+            await browser("set", "media", theme);
+            await browser("snapshot", "-i");
+            await browser("screenshot", join(output, `${selected}-${theme}.png`));
+        }
     }
     const verify = VERIFIERS[selected];
     if (!verify)

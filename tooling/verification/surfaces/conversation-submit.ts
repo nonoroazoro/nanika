@@ -59,7 +59,8 @@ export async function verifyConversationSubmit(browser: BrowserCommand, output: 
             window.submitFrames.push({time:performance.now(),top:viewport.scrollTop,height:viewport.scrollHeight,
                 answer:article?.getBoundingClientRect().top,composer:document.querySelector('.composer-row').getBoundingClientRect().top,
                 working:!!document.querySelector('.working-indicator'),
-                activityHeight:document.querySelector('.working-indicator')?.closest('.virtual-row')?.getBoundingClientRect().height});
+                activityHeight:document.querySelector('.working-indicator')?.closest('.virtual-row')?.getBoundingClientRect().height,
+                latestArrow:!!document.querySelector('.latest-message')});
             if(window.submitFrames.length<100) requestAnimationFrame(sample);
         };
         requestAnimationFrame(sample); return true;
@@ -71,6 +72,7 @@ export async function verifyConversationSubmit(browser: BrowserCommand, output: 
         "eval",
         `(() => {
         const frames=window.submitFrames;
+        if(frames.some(frame=>frame.latestArrow)) throw Error('Submission flashed latest-message arrow while following');
         for(let index=1;index<frames.length;index++) {
             if(frames[index].answer > frames[index-1].answer + 1) throw Error('Submission reversed visible content: '+JSON.stringify(frames));
             if(Math.abs(frames[index].composer-frames[0].composer)>.5) throw Error('Single-line submission shifted composer');
@@ -85,11 +87,14 @@ export async function verifyConversationSubmit(browser: BrowserCommand, output: 
         `(async () => {
         window.publishSubmissionReply(false);
         const samples=[];
+        let arrowFlashed=false;
         for(let frame=0; frame<35; frame++) {
             await new Promise(requestAnimationFrame);
+            if(document.querySelector('.latest-message')) arrowFlashed=true;
             const row=document.querySelector('article[data-message-id=submission-answer]')?.closest('.virtual-row');
             if(row) samples.push(Number(getComputedStyle(row).opacity));
         }
+        if(arrowFlashed) throw Error('First reply flashed latest-message arrow while following');
         if(!samples.some(value=>value>0 && value<1) || samples.at(-1)!==1) {
             throw Error('Live assistant insertion lost motion: '+JSON.stringify(samples));
         }
@@ -121,12 +126,12 @@ export async function verifyConversationSubmit(browser: BrowserCommand, output: 
     await browser("press", "Enter");
     await browser("wait", ".working-indicator");
     await browser("set", "media", "light", "reduced-motion");
-    await browser("wait", "400");
     await browser(
         "eval",
-        `(() => {
+        `(async () => {
+        await new Promise(requestAnimationFrame);
         for(const row of document.querySelectorAll('.virtual-row')) {
-            if(row.getAnimations().some(animation=>animation.playState==='running')) throw Error('Row motion did not settle after reduced motion changed');
+            if(row.getAnimations().some(animation=>animation.playState==='running')) throw Error('Row motion continues after reduced motion changed');
         }
         if(document.querySelector('.working-mark').getAnimations().length) throw Error('Breathing ignores reduced motion');
         return true;
@@ -177,9 +182,6 @@ export async function verifyConversationSubmit(browser: BrowserCommand, output: 
         "eval",
         `(async()=>{
         const viewport=document.querySelector('.conversation-scroll .scroll-viewport');
-        const summary=document.querySelector('button.activity-summary');
-        summary.click(); await new Promise(resolve=>setTimeout(resolve,300));
-        summary.click(); await new Promise(resolve=>setTimeout(resolve,300));
         viewport.dispatchEvent(new WheelEvent('wheel',{deltaY:100,bubbles:true}));
         viewport.scrollTop=viewport.scrollHeight;
         await new Promise(resolve=>setTimeout(resolve,300));

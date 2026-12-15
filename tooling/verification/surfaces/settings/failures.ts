@@ -27,7 +27,7 @@ export async function verifyResourceFailure(browser: BrowserCommand, output: str
     );
     await browser("screenshot", join(output, "settings-initial-resource-error-chinese.png"));
     await browser("eval", "window.changeSettingsLanguage('en')");
-    await browser("wait", "--text", "Too many translations are loading.");
+    await browser("wait", "--text", "Too many translations loading.");
     await browser(
         "eval",
         `(() => {
@@ -63,7 +63,7 @@ export async function verifyPreferenceFailures(browser: BrowserCommand, output: 
         "input[aria-label='Maximum history entries']"
     );
     await browser("find", "role", "button", "click", "--name", "Add folder", "--exact");
-    await browser("wait", "--text", "The selected folder is unavailable.");
+    await browser("wait", "--text", "Selected folder unavailable.");
     await browser(
         "eval",
         `(() => {
@@ -87,7 +87,7 @@ export async function verifyPreferenceFailures(browser: BrowserCommand, output: 
     await browser("wait", "--text", "/Example/Added folder");
     await browser("find", "role", "button", "click", "--name", "通用", "--exact");
     await browser("find", "role", "button", "click", "--name", "打开启动器的快捷键", "--exact");
-    await browser("wait", "--text", "无法更新快捷键录制状态");
+    await browser("wait", "--text", "快捷键录制状态更新失败");
     await browser(
         "eval",
         `(() => {
@@ -96,7 +96,7 @@ export async function verifyPreferenceFailures(browser: BrowserCommand, output: 
         return window.changeSettingsLanguage('en');
     })()`
     );
-    await browser("wait", "--text", "Shortcut recording could not be updated.");
+    await browser("wait", "--text", "Could not update shortcut recording.");
     await browser(
         "eval",
         `(() => {
@@ -114,41 +114,44 @@ export async function verifyPreferenceFailures(browser: BrowserCommand, output: 
     await browser(
         "eval",
         `(() => {
-        window.preferenceToast = document.querySelector('.toast');
+        window.preferenceError = document.querySelector('[id="settings/general/field/launcherShortcut"] .setting-error-indicator');
         window.preferenceRecorder = document.querySelector('button[aria-label="Open launcher shortcut"]');
         window.preferenceDraft = window.preferenceRecorder.textContent;
         window.preferenceRecordingCalls = document.documentElement.dataset.hostRecording;
+        if (document.querySelector('.toast') || document.querySelector('.settings-banner')) throw new Error('Unexpected floating toast or banner for field error');
         if (!window.preferenceDraft.includes('K')) throw new Error('Missing unconfirmed shortcut draft');
         return window.changeSettingsLanguage('zh-Hans');
     })()`
     );
-    await browser("wait", "--text", "无法释放原快捷键");
+    await browser("wait", "--text", "原快捷键释放失败");
     await browser(
         "eval",
         `(() => {
-        const toast = document.querySelector('.toast');
+        const error = document.querySelector('[id="settings/general/field/launcherShortcut"] .setting-error-indicator');
         const recorder = document.querySelector('button[aria-label="打开启动器的快捷键"]');
-        if (toast !== window.preferenceToast || recorder !== window.preferenceRecorder || recorder.textContent !== window.preferenceDraft) throw new Error('Language replaced transaction failure or draft');
-        for (const stage of ['release', 'rollback', 'cleanup', 'confirmation']) if (!toast.textContent.includes('Original ' + stage + ' <diagnostic>')) throw new Error('Missing recovery cause: ' + stage);
+        if (error !== window.preferenceError || recorder !== window.preferenceRecorder || recorder.textContent !== window.preferenceDraft) throw new Error('Language replaced transaction failure or draft');
+        for (const stage of ['release', 'rollback', 'cleanup', 'confirmation']) if (!error.textContent.includes('Original ' + stage + ' <diagnostic>')) throw new Error('Missing recovery cause: ' + stage);
         if (document.documentElement.dataset.hostShortcutWrite !== '1' || document.documentElement.dataset.hostRecording !== window.preferenceRecordingCalls) throw new Error('Language repeated shortcut work');
         return true;
     })()`
     );
     await browser("set", "viewport", "700", "500");
     await browser("screenshot", join(output, "settings-preferences-recovery-chinese.png"));
+    await browser("hover", '[id="settings/general/field/launcherShortcut"] button.setting-error-trigger');
+    await browser("wait", ".setting-tooltip.is-error");
     await browser(
         "eval",
         `(() => {
-        const detail = document.querySelector('.toast span');
-        const close = document.querySelector('.toast button').getBoundingClientRect();
-        if (detail.clientHeight > innerHeight * .35 + 1 || close.bottom > innerHeight || close.right > innerWidth) throw new Error('Recovery diagnostics displaced dismissal');
-        detail.scrollTop = detail.scrollHeight;
-        if (detail.scrollHeight > detail.clientHeight && detail.scrollTop <= 0) throw new Error('Recovery diagnostics cannot be scrolled');
+        const tip = document.querySelector('.setting-tooltip.is-error');
+        if (!tip || !tip.textContent?.includes('原快捷键释放失败')) throw new Error('Expected error tooltip text on hover');
+        const box = tip.getBoundingClientRect();
+        if (box.right > innerWidth || box.left < 0) throw new Error('Error tooltip clipped horizontally');
+        const detail = document.querySelector('[id="settings/general/field/launcherShortcut"] .setting-error-indicator');
+        if (!detail || detail.getBoundingClientRect().width > innerWidth) throw new Error('Inline recovery diagnostics overflowed container');
         return true;
     })()`
     );
     await browser("screenshot", join(output, "settings-preferences-recovery-detail-chinese.png"));
-    await browser("find", "role", "button", "click", "--name", "关闭通知", "--exact");
     await browser("find", "role", "button", "click", "--name", "打开启动器的快捷键", "--exact");
     await browser("wait", "--text", "请按快捷键…");
     await browser("press", "Control+k");
@@ -156,7 +159,7 @@ export async function verifyPreferenceFailures(browser: BrowserCommand, output: 
     await browser(
         "eval",
         `(() => {
-        if (document.querySelector('.toast')) throw new Error('Explicit shortcut retry did not recover cleanly');
+        if (document.querySelector('.setting-error-indicator') || document.querySelector('.toast')) throw new Error('Explicit shortcut retry did not recover cleanly');
         if (!Array.isArray(window.verificationErrors)) throw new Error('Missing verificationErrors');
         if (window.verificationErrors.length) throw new Error(window.verificationErrors.join('; '));
         return true;
@@ -189,19 +192,20 @@ export async function verifyInvocationFailure(browser: BrowserCommand, output: s
     await browser(
         "eval",
         `(() => {
-        window.retainedActionToast = document.querySelector('.toast');
+        window.retainedActionBanner = document.querySelector('.settings-banner');
         window.retainedActionReads = document.documentElement.dataset.localizationReads;
-        document.querySelector('.toast button').focus();
+        document.querySelector('.settings-banner button').focus();
         window.retainedActionFocus = document.activeElement;
         return window.changeSettingsLanguage('en');
     })()`
     );
-    await browser("wait", "--text", "Clipboard history could not be cleared.");
+    await browser("wait", "--text", "Could not clear clipboard history.");
     await browser(
         "eval",
         `(() => {
-        if (document.querySelector('.toast') !== window.retainedActionToast || document.activeElement !== window.retainedActionFocus) throw new Error('Language replaced action toast or focus');
-        if (!window.retainedActionToast.textContent.includes('EACCES: /Example/历史.db')) throw new Error('Action diagnostic lost');
+        if (document.querySelector('.settings-banner') !== window.retainedActionBanner || document.activeElement !== window.retainedActionFocus) throw new Error('Language replaced action banner or focus');
+        if (document.querySelector('.toast')) throw new Error('Unexpected floating toast');
+        if (!window.retainedActionBanner.textContent.includes('EACCES: /Example/历史.db')) throw new Error('Action diagnostic lost');
         if (document.documentElement.dataset.localizationReads !== window.retainedActionReads || document.documentElement.dataset.actionAttempts !== '1') throw new Error('Error translation resubmitted action or fetched resources');
         return window.changeSettingsLanguage('zh-Hans');
     })()`
@@ -217,7 +221,10 @@ export async function verifyInvocationFailure(browser: BrowserCommand, output: s
         "--fn",
         "document.documentElement.dataset.actionAttempts === '2' && document.documentElement.dataset.confirmed === 'true'"
     );
-    await browser("eval", "if (document.querySelector('.toast')) throw new Error('Retry left a failure toast'); true");
+    await browser(
+        "eval",
+        "if (document.querySelector('.settings-banner') || document.querySelector('.toast')) throw new Error('Retry left a failure notification'); true"
+    );
 }
 
 /**
@@ -262,30 +269,32 @@ export async function verifyConfigurationFailure(browser: BrowserCommand, output
         "window.finishSettingsProgress('applicationFailure')"
     );
     await browser("wait", "--text", "The change was saved but could not be applied.");
-    await browser("wait", "--text", "Application settings could not be applied.");
+    await browser("wait", "--text", "Could not apply application settings.");
     await browser("wait", "--fn", "!document.querySelector('[role=progressbar]')");
     await browser(
         "eval",
         `(() => {
-        window.retainedFailure = { toast: document.querySelector('.toast'),
-            field: document.querySelector('[aria-label="User applications"]'),
+        const field = document.querySelector('[aria-label="User applications"]');
+        window.retainedFailure = { error: field.closest('.property').querySelector('.setting-error-indicator'),
+            field,
             reads: document.documentElement.dataset.localizationReads, writes: document.documentElement.dataset.settingsWrites };
-        document.querySelector('.toast button').focus();
+        if (document.querySelector('.toast') || document.querySelector('.settings-banner')) throw new Error('Field failure rendered a toast or banner');
+        field.focus();
         window.retainedFailure.focus = document.activeElement;
         return window.changeSettingsLanguage('zh-Hans');
     })()`
     );
     await browser("wait", "--text", "更改已保存，但无法应用。");
-    await browser("wait", "--text", "无法完成应用设置的更新。");
+    await browser("wait", "--text", "无法更新应用设置。");
     await browser(
         "eval",
         `(() => {
         const kept = window.retainedFailure;
-        const toast = document.querySelector('.toast');
         const field = document.querySelector('[aria-label="用户应用"]');
-        if (toast !== kept.toast || !toast.textContent.includes('device permission denied <original>')) throw new Error('Locale replaced the error or diagnostic detail');
+        const error = field.closest('.property').querySelector('.setting-error-indicator');
+        if (error !== kept.error || !error.textContent.includes('device permission denied <original>')) throw new Error('Locale replaced the error or diagnostic detail');
         if (field !== kept.field || field.closest('fieldset').disabled || field.getAttribute('aria-checked') !== 'false') throw new Error('Locale changed terminal configuration state');
-        if (document.activeElement !== kept.focus || kept.focus.getAttribute('aria-label') !== '关闭通知') throw new Error('Error translation lost focus or accessible dismissal');
+        if (document.activeElement !== kept.focus) throw new Error('Error translation lost focus');
         if (document.documentElement.dataset.localizationReads !== kept.reads) throw new Error('Error translation fetched extension resources');
         if (document.documentElement.dataset.settingsWrites !== kept.writes) throw new Error('Error translation repeated configuration application');
         if (!Array.isArray(window.verificationErrors)) throw new Error('Missing verificationErrors');
@@ -294,8 +303,6 @@ export async function verifyConfigurationFailure(browser: BrowserCommand, output
     })()`
     );
     await browser("screenshot", join(output, "settings-error-chinese.png"));
-    await browser("find", "role", "button", "click", "--name", "关闭通知", "--exact");
-    await browser("wait", "--fn", "!document.querySelector('.toast')");
     await browser("find", "role", "switch", "click", "--name", "用户应用", "--exact");
     await browser(
         "wait",
@@ -306,7 +313,7 @@ export async function verifyConfigurationFailure(browser: BrowserCommand, output
         "eval",
         `(() => {
         const field = document.querySelector('[aria-label="用户应用"]');
-        if (field !== window.retainedFailure.field || field.closest('fieldset').disabled || document.querySelector('.toast')
+        if (field !== window.retainedFailure.field || field.closest('fieldset').disabled || field.closest('.property').querySelector('.setting-error-indicator') || document.querySelector('.toast')
             || document.documentElement.dataset.settingsWrites !== '1') throw new Error('Explicit edit did not recover exactly once');
         return true;
     })()`
@@ -334,7 +341,7 @@ export async function verifyHostFailures(browser: BrowserCommand, output: string
         return window.changeSettingsLanguage('zh-Hans');
     })()`
     );
-    await browser("wait", "--text", "无法读取登录时启动状态");
+    await browser("wait", "--text", "无法读取登录启动状态");
     await browser(
         "eval",
         `(() => {
@@ -356,10 +363,6 @@ export async function verifyHostFailures(browser: BrowserCommand, output: string
         "(() => { const button = document.querySelector('.startup-error + button'); const box = button.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') === button; })()"
     );
     await browser("click", ".startup-error + button");
-    await browser(
-        "eval",
-        "({ reads: document.documentElement.dataset.hostStartupRead, writes: document.documentElement.dataset.hostStartupWrite, error: document.querySelector('.startup-error')?.textContent })"
-    );
     await browser("wait", "--fn", "!document.querySelector('.startup-error')");
     await browser("find", "role", "switch", "click", "--name", "登录时启动", "--exact");
     await browser("wait", "--text", "Original startup write <diagnostic>");
@@ -367,19 +370,20 @@ export async function verifyHostFailures(browser: BrowserCommand, output: string
     await browser(
         "eval",
         `(() => {
-        window.hostFailureToast = document.querySelector('.toast');
+        window.hostFailureWrite = document.querySelector('[id="settings/general/field/launchAtLogin"] .setting-error-indicator');
         window.hostFailureRead = document.querySelector('.startup-error');
         window.hostFailureWriteReads = document.documentElement.dataset.hostStartupRead;
+        if (document.querySelector('.toast') || !window.hostFailureWrite) throw new Error('Expected inline field error on startup row without toast');
         return window.changeSettingsLanguage('en');
     })()`
     );
-    await browser("wait", "--text", "The launch-at-login change could not be confirmed");
+    await browser("wait", "--text", "Could not confirm launch-at-login change");
     await browser(
         "eval",
         `(() => {
         const input = document.querySelector('[role=switch][aria-label="Launch at login"]');
         if (input !== window.hostFailureStartup || input.getAttribute('aria-checked') !== 'true') throw new Error('Unknown startup outcome lost the draft');
-        if (document.querySelector('.toast') !== window.hostFailureToast || document.querySelector('.startup-error') !== window.hostFailureRead) throw new Error('Language replaced either startup failure');
+        if (document.querySelector('[id="settings/general/field/launchAtLogin"] .setting-error-indicator') !== window.hostFailureWrite || document.querySelector('.startup-error') !== window.hostFailureRead) throw new Error('Language replaced either startup failure');
         if (document.documentElement.dataset.hostStartupRead !== window.hostFailureWriteReads || document.documentElement.dataset.hostStartupWrite !== '1') throw new Error('Language retried startup work');
         return true;
     })()`
@@ -393,16 +397,12 @@ export async function verifyHostFailures(browser: BrowserCommand, output: string
         "(() => { const button = document.querySelector('.startup-error + button'); const box = button.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') === button; })()"
     );
     await browser("click", ".startup-error + button");
-    await browser(
-        "eval",
-        "({ reads: document.documentElement.dataset.hostStartupRead, writes: document.documentElement.dataset.hostStartupWrite, error: document.querySelector('.startup-error')?.textContent })"
-    );
     await browser("wait", "--fn", "!document.querySelector('.startup-error')");
     await browser("eval", "window.hostFailureRecoveredReads = document.documentElement.dataset.hostStartupRead; true");
     await browser("find", "role", "button", "click", "--name", "Close Settings", "--exact");
-    await browser("wait", "--text", "The window could not be hidden.");
+    await browser("wait", "--text", "Could not hide window.");
     await browser("fill", "input[aria-label='Search settings']", "clip");
-    await browser("wait", "--text", "Settings could not be searched.");
+    await browser("wait", "--text", "Could not search settings.");
     await browser(
         "eval",
         `(() => {

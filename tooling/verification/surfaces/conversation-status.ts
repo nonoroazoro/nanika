@@ -35,7 +35,7 @@ export async function verifyConversationStatus(browser: BrowserCommand, output: 
                 await browser("eval", `window.publishConversationStatus('${status}'); true`);
                 const expected = {
                     en: {
-                        signin: "Sign in with codex login",
+                        signin: "Run codex login in Terminal.",
                         failed: "Error",
                         interrupted: "Interrupted",
                         setup: "Start a conversation"
@@ -57,8 +57,8 @@ export async function verifyConversationStatus(browser: BrowserCommand, output: 
                     `(() => {
                 if (${status === "setup"}) {
                     if (document.querySelector('.conversation-status-bar, [data-composer], .message-log')) throw new Error('Setup mounted conversation controls');
-                    const setup = document.querySelector('.setup-paths');
-                    if (!setup || setup.querySelectorAll('button').length !== 2) throw new Error('Setup actions are unavailable');
+                    const setup = document.querySelector('.setup-menu');
+                    if (!setup || setup.querySelectorAll('button.setup-start, button.setup-history').length !== 2) throw new Error('Setup actions are unavailable');
                     const action = setup.querySelector('button').getBoundingClientRect();
                     if (action.top < 0 || action.bottom > innerHeight) throw new Error('Required setup action is scrolled out of view');
                 } else {
@@ -78,7 +78,7 @@ export async function verifyConversationStatus(browser: BrowserCommand, output: 
                             if (getComputedStyle(element).color !== expected) throw new Error('Error message does not use the theme error color');
                         }
                     }
-                    if (document.querySelector('.composer-status') || document.querySelector('.conversation footer').textContent.includes('401 Unauthorized')) throw new Error('Composer contains status/error text');
+                    if (document.querySelector('.conversation footer').textContent.includes('401 Unauthorized')) throw new Error('Composer contains status/error text');
                 }
                 if (document.querySelector('.working-indicator')) throw new Error('Settled status still reports working');
                 if (document.documentElement.scrollWidth > innerWidth || scrollY !== 0) throw new Error('Status overflows the window');

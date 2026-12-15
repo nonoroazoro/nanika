@@ -427,7 +427,7 @@ export async function runCodexReconnectScenario(session: E2eSession, driver: E2e
         await session.wait(
             async () =>
             {
-                const file = Bun.file(join(session.stateDir, "data/config/extensions/com.nanika.chat/settings.jsonc"));
+                const file = Bun.file(join(session.stateDir, "config/extensions/com.nanika.chat.jsonc"));
                 if (!await file.exists())
                 {
                     return false;
@@ -558,10 +558,7 @@ export async function runCodexSignInScenario(session: E2eSession, driver: E2eDri
         }
         errors.push(await message.getText());
     }
-    if (
-        (await (await driver.$(".conversation footer")).getText()).includes("401 Unauthorized")
-        || await (await driver.$(".composer-status")).isExisting()
-    )
+    if ((await (await driver.$(".conversation footer")).getText()).includes("401 Unauthorized"))
     {
         throw new Error("Composer contains error/status text instead of only input controls");
     }

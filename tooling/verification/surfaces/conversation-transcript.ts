@@ -32,11 +32,22 @@ export async function verifyContinuousTranscript(browser: BrowserCommand, output
     }];
     captures.push({
         name: "wide-outline",
-        items: Array.from({ length: 2_000 }, (_, index) => ({
-            id: `wide-${index}`,
-            role: index % 2 === 0 ? "user" : "assistant",
-            text: index % 2 === 0 ? `Unique question ${index / 2}` : `Answer ${index / 2}`
-        }))
+        items: Array.from({ length: 2_000 }, (_, index) =>
+        {
+            if (index % 2 !== 0)
+            {
+                return { id: `wide-${index}`, role: "assistant", text: `Answer ${index / 2}` };
+            }
+            const questionNumber = index / 2;
+            const suffix = questionNumber % 2 === 0 && questionNumber !== 999
+                ? " 补充长中文问题文本用于验证多行高度估算与高亮对齐"
+                : "";
+            return {
+                id: `wide-${index}`,
+                role: "user",
+                text: `Unique question ${questionNumber}${suffix}`
+            };
+        })
     });
     for (const [index, capture] of (process.env.NANIKA_BROWSER_FIXTURES ?? "").split(":").filter(Boolean).entries())
     {
@@ -85,12 +96,24 @@ export async function verifyContinuousTranscript(browser: BrowserCommand, output
         await browser(
             "eval",
             `(() => {
-            const row = document.querySelector('.question-entry[aria-current="location"]');
+            const row = document.querySelector('.question-entry[data-highlighted="true"]');
+            const currentRow = document.querySelector('.question-entry[aria-current="location"]');
             const viewport = document.querySelector('.question-list .scroll-viewport').getBoundingClientRect();
             const input = document.querySelector('.question-filter').getBoundingClientRect();
             const bounds = row?.getBoundingClientRect();
-            if (!bounds || bounds.top < input.bottom || bounds.bottom > viewport.bottom + 1)
+            if (!row || row !== currentRow || !bounds || bounds.top < input.bottom - 1 || bounds.bottom > viewport.bottom + 1)
                 throw Error('Opening outline did not fully reveal the current question');
+            const highlight = document.querySelector('.question-directory .selection-highlight');
+            const hRect = highlight?.getBoundingClientRect();
+            const opacity = highlight ? Number(getComputedStyle(highlight).opacity) : 0;
+            if (
+                !hRect || opacity < 0.99
+                || Math.abs(hRect.left - bounds.left) > 1.5
+                || Math.abs(hRect.top - bounds.top) > 1.5
+                || Math.abs(hRect.width - bounds.width) > 1.5
+                || Math.abs(hRect.height - bounds.height) > 1.5
+            )
+                throw Error('Opening outline selection highlight misaligned: ' + JSON.stringify({ bounds, hRect, opacity }));
             return true;
         })()`
         );
@@ -140,6 +163,62 @@ export async function verifyContinuousTranscript(browser: BrowserCommand, output
         if (process.env.NANIKA_TRANSCRIPT_MEASURE_ONLY === "1")
         {
             return;
+        }
+        if (name === "dense-history")
+        {
+            // Slowly scroll upward through unmeasured Markdown rows and verify above-anchor
+            // height settlements compensate scrollTop in the same frame without visual jumps.
+            await browser("mouse", "move", "640", "450");
+            for (let step = 0; step < 12; step++)
+            {
+                await browser(
+                    "eval",
+                    `(() => {
+                    const viewport = document.querySelector('.conversation-scroll .scroll-viewport');
+                    if (!viewport) throw new Error('Missing transcript viewport');
+                    const vpRect = viewport.getBoundingClientRect();
+                    const visible = [...viewport.querySelectorAll('article[data-message-id]')]
+                        .map(node => ({ id: node.dataset.messageId, box: node.getBoundingClientRect() }))
+                        .filter(entry => entry.box.height > 0 && entry.box.bottom > vpRect.top + 4 && entry.box.top < vpRect.bottom - 4);
+                    if (visible.length === 0) {
+                        throw new Error('Missing visible Markdown anchor before upward scroll on step ${step}');
+                    }
+                    window.slowScrollAnchor = { id: visible[0].id, beforeTop: visible[0].box.top, beforeScrollTop: viewport.scrollTop };
+                    return true;
+                })()`
+                );
+                await browser("mouse", "wheel", "-180");
+                await browser(
+                    "eval",
+                    `(async () => {
+                    const anchor = window.slowScrollAnchor;
+                    const tops = [];
+                    for (let frame = 0; frame < 10; frame++) {
+                        await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+                        const node = anchor?.id
+                            ? document.querySelector('article[data-message-id="' + anchor.id + '"]')
+                            : null;
+                        if (node) tops.push(node.getBoundingClientRect().top);
+                    }
+                    if (tops.length === 0) {
+                        throw new Error('Visible Markdown anchor missing after upward scroll on step ${step}: ' + JSON.stringify(anchor));
+                    }
+                    for (let index = 1; index < tops.length; index++) {
+                        if (Math.abs(tops[index] - tops[index - 1]) > 2) {
+                            throw Error('Visible Markdown jumped between frames during upward scroll: ' + JSON.stringify({ step: ${step}, anchor, tops }));
+                        }
+                    }
+                    if (anchor && anchor.beforeScrollTop >= 180) {
+                        const expected = anchor.beforeTop + 180;
+                        const finalTop = tops.at(-1);
+                        if (Math.abs(finalTop - expected) > 2) {
+                            throw Error('Visible Markdown drifted uncompensated during upward scroll: ' + JSON.stringify({ step: ${step}, anchor, expected, finalTop, tops }));
+                        }
+                    }
+                    return true;
+                })()`
+                );
+            }
         }
         for (const fraction of [0, 0.25, 0.75, 1, 0.5, 0, 1, 0.4, 0.8, 0.2])
         {
@@ -381,6 +460,68 @@ export async function verifyContinuousTranscript(browser: BrowserCommand, output
         }
         await browser("screenshot", join(output, `continuous-${name}.png`));
         await browser("press", "Escape");
+        if (name === "wide-outline")
+        {
+            await browser("wait", "--fn", "!document.querySelector('.question-directory')");
+            await browser(
+                "eval",
+                `(async () => {
+                const viewport = document.querySelector('.conversation-scroll .scroll-viewport');
+                viewport.scrollTop = Math.round((viewport.scrollHeight - viewport.clientHeight) * 0.75);
+                viewport.dispatchEvent(new Event('scroll'));
+                for (let frame = 0; frame < 15; frame++) await new Promise(requestAnimationFrame);
+                window.hoverScrollTops = [];
+                return true;
+            })()`
+            );
+            await browser("hover", "[data-composer]");
+            await browser("wait", "100");
+            for (let cycle = 0; cycle < 3; cycle++)
+            {
+                await browser("hover", ".question-rail");
+                await browser("wait", ".question-directory");
+                await browser("wait", "350");
+                await browser(
+                    "eval",
+                    `(() => {
+                    const row = document.querySelector('.question-entry[data-highlighted="true"]');
+                    const currentRow = document.querySelector('.question-entry[aria-current="location"]');
+                    const viewportEl = document.querySelector('.question-list .scroll-viewport');
+                    const viewport = viewportEl.getBoundingClientRect();
+                    const input = document.querySelector('.question-filter').getBoundingClientRect();
+                    const bounds = row?.getBoundingClientRect();
+                    if (!row || row !== currentRow || !bounds || bounds.top < input.bottom - 1 || bounds.bottom > viewport.bottom + 1)
+                        throw Error('Repeated hover cycle ${cycle} missed or clipped active question: ' + JSON.stringify({ hasRow: Boolean(row), same: row === currentRow, bounds, inputBottom: input.bottom, viewportBottom: viewport.bottom }));
+                    const highlight = document.querySelector('.question-directory .selection-highlight');
+                    const hRect = highlight?.getBoundingClientRect();
+                    const opacity = highlight ? Number(getComputedStyle(highlight).opacity) : 0;
+                    if (
+                        !hRect || opacity < 0.99
+                        || Math.abs(hRect.left - bounds.left) > 1.5
+                        || Math.abs(hRect.top - bounds.top) > 1.5
+                        || Math.abs(hRect.width - bounds.width) > 1.5
+                        || Math.abs(hRect.height - bounds.height) > 1.5
+                    )
+                        throw Error('Repeated hover cycle ${cycle} selection highlight misaligned: ' + JSON.stringify({ bounds, hRect, opacity }));
+                    window.hoverScrollTops.push(viewportEl.scrollTop);
+                    return true;
+                })()`
+                );
+                await browser("hover", "[data-composer]");
+                await browser("wait", "--fn", "!document.querySelector('.question-directory')");
+                await browser("wait", "100");
+            }
+            await browser(
+                "eval",
+                `(() => {
+                const tops = window.hoverScrollTops;
+                const drift = Math.max(...tops) - Math.min(...tops);
+                if (!tops || tops.length !== 3 || drift > 2)
+                    throw Error('Repeated hover drifted directory scrollTop: ' + JSON.stringify(tops));
+                return true;
+            })()`
+            );
+        }
         await browser("click", ".latest-message");
         await browser(
             "wait",
@@ -400,7 +541,7 @@ export async function verifyContinuousTranscript(browser: BrowserCommand, output
     await browser("press", "Enter");
     await browser("wait", "[data-composer]");
     await browser("eval", "window.publishConversationStatus('writer'); true");
-    await browser("wait", "--text", "another window or terminal");
+    await browser("wait", "--text", "open elsewhere");
     await browser(
         "eval",
         "if (document.querySelector('.conversation').textContent.includes('Reopen the view')) throw Error('Navigation emitted an unrelated host error'); true"

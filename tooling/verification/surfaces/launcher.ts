@@ -36,7 +36,7 @@ export async function verifyLauncher(browser: BrowserCommand, output: string): P
     await browser("fill", search, "Empty");
     await browser("wait", "[role=option][aria-selected=true]");
     await browser("eval", "window.setCatalogWarning(true)");
-    await browser("wait", "--text", "The application catalog could not be refreshed.");
+    await browser("wait", "--text", "Could not refresh the application catalog.");
     await browser(
         "eval",
         `(() => {
@@ -67,7 +67,7 @@ export async function verifyLauncher(browser: BrowserCommand, output: string): P
         if (row.querySelector('mark')) throw new Error('English alias offsets were applied to Chinese title');
         if (document.documentElement.dataset.queryCount !== window.retainedQueryCount || document.documentElement.dataset.localizationReads !== window.retainedResourceReads) throw new Error('Warm root language change queried or loaded resources');
         const warning = document.querySelector('.warning[role=status]');
-        if (warning !== window.retainedWarning || !warning.textContent.includes('无法刷新应用目录，请查看详情后重试。') || !warning.textContent.includes('某项系统服务不可用')) throw new Error('Retained catalog warning did not translate');
+        if (warning !== window.retainedWarning || !warning.textContent.includes('无法刷新应用目录。') || !warning.textContent.includes('系统服务不可用')) throw new Error('Retained catalog warning did not translate');
         if (warning.textContent.split('EACCES:')[1] !== window.retainedWarningDetail) throw new Error('Translation changed original diagnostic');
         if (warning.scrollTop !== 80) throw new Error('Translation changed diagnostic scroll to ' + warning.scrollTop);
         if (warning.getBoundingClientRect().height > innerHeight * .25 + 1 || warning.scrollHeight <= warning.clientHeight || row.getBoundingClientRect().bottom > innerHeight) throw new Error('Catalog diagnostic displaced usable results');
@@ -79,7 +79,7 @@ export async function verifyLauncher(browser: BrowserCommand, output: string): P
     await browser("screenshot", join(output, "root-candidate-chinese.png"));
     await browser("eval", "window.changeLauncherLanguage('en')");
     await browser("wait", "--text", "Empty Trash");
-    await browser("wait", "--text", "The application catalog could not be refreshed.");
+    await browser("wait", "--text", "Could not refresh the application catalog.");
     await browser("eval", "window.setCatalogWarning(false)");
     await browser(
         "eval",
@@ -134,11 +134,11 @@ export async function verifyLauncher(browser: BrowserCommand, output: string): P
     await browser("wait", "--fn", "!document.querySelector('[role=alertdialog]')");
     for (const reduced of [false, true])
     {
-        await browser("set", "media", "dark", ...(reduced ? ["reduced-motion"] : []));
+        await browser("set", "media", "dark", ...(reduced ? ["reduced-motion"] : ["no-preference"]));
         await verifyConfirmationExit(browser, true, reduced);
         await verifyConfirmationExit(browser, false, reduced);
     }
-    await browser("set", "media", "dark");
+    await browser("set", "media", "dark", "no-preference");
     await verifyConfirmationInterruption(browser);
     await browser("fill", search, "Clipboard");
     await browser(
@@ -150,7 +150,7 @@ export async function verifyLauncher(browser: BrowserCommand, output: string): P
     })()`
     );
     await browser("press", "Enter");
-    await browser("wait", "--text", "The translations belong to a different package.");
+    await browser("wait", "--text", "Translations belong to a different package.");
     await browser(
         "eval",
         `(() => {
@@ -178,10 +178,9 @@ export async function verifyLauncher(browser: BrowserCommand, output: string): P
     );
     await browser("screenshot", join(output, "launcher-resource-error-chinese.png"));
     await browser("eval", "window.changeLauncherLanguage('en')");
-    await browser("wait", "--text", "The translations belong to a different package.");
+    await browser("wait", "--text", "Translations belong to a different package.");
     await browser("find", "role", "button", "click", "--name", "Try again", "--exact");
     await browser("wait", "--text", "Code preview");
-    await browser("snapshot", "-i");
     await browser("screenshot", join(output, "extension.png"));
     await browser("find", "role", "button", "click", "--name", "\u2068Clipboard History\u2069 menu", "--exact");
     await browser("wait", "[role=menu]");

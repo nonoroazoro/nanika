@@ -4,19 +4,13 @@ import type { ListItem } from "../../src/generated/ListItem";
 
 type ListFixtureView = Extract<FixtureView, { kind: "list"; }>;
 
-const items: ListItem[] = ([
-    ["codex", "Codex", "provider-detected"],
-    ["claude", "Claude Code", "provider-detected"],
-    ["grok", "Grok", "provider-detected"],
-    ["opencode", "OpenCode", "provider-detected"],
-    ["cursor", "Cursor", "provider-detected"]
-] as const).map(([id, title]): ListItem => ({
-    id,
-    title,
-    subtitle: "1.2.3",
-    icon: { package: { path: `assets/providers/${id}.png` } },
-    actions: id === "codex"
-        ? [{
+const items: ListItem[] = [
+    {
+        id: "codex",
+        title: "Codex",
+        subtitle: "1.2.3",
+        icon: { package: { path: "assets/providers/codex.png" } },
+        actions: [{
             id: "chat",
             title: { message: "action-open-conversation" },
             style: "primary",
@@ -24,8 +18,23 @@ const items: ListItem[] = ([
             allow_default_execution: true,
             group: null
         }]
-        : []
-}));
+    },
+    {
+        id: "claude",
+        title: "Claude Code",
+        subtitle: { message: "provider-subtitle-invalid-override" },
+        icon: { package: { path: "assets/providers/claude.png" } },
+        actions: []
+    },
+    {
+        id: "antigravity",
+        title: "Antigravity",
+        subtitle: { message: "provider-subtitle-disabled" },
+        icon: { package: { path: "assets/providers/antigravity.png" } },
+        muted: true,
+        actions: []
+    }
+];
 
 export const providers: ListFixtureView = {
     kind: "list",
@@ -52,6 +61,21 @@ export const providers: ListFixtureView = {
 export function providerDetail(item: ListItem): DetailView
 {
     const name = typeof item.title === "string" ? item.title : item.id;
+    const details: Record<string, DetailView["metadata"]> = {
+        codex: [
+            { title: { message: "provider-command" }, value: "/usr/local/bin/codex" },
+            { title: { message: "provider-version" }, value: "1.2.3" },
+            { title: { message: "provider-status" }, tone: "positive", value: { message: "provider-ready" } }
+        ],
+        claude: [
+            { title: { message: "provider-command" }, value: "/custom/missing/claude" },
+            { title: { message: "provider-status" }, tone: "danger", value: { message: "provider-invalid-override" } }
+        ],
+        antigravity: [
+            { title: { message: "provider-status" }, tone: "muted", value: { message: "provider-disabled" } }
+        ]
+    };
+    const metadata = details[item.id] ?? [];
     return {
         title: null,
         content: {
@@ -67,17 +91,7 @@ export function providerDetail(item: ListItem): DetailView
                 totalChunks: 1
             }
         },
-        metadata: [
-            {
-                title: { message: "provider-command" },
-                value: `/usr/local/bin/${item.id}`
-            },
-            {
-                title: { message: "provider-version" },
-                value: "1.2.3"
-            },
-            { title: { message: "provider-status" }, value: item.subtitle ?? { message: "context-unknown" } }
-        ],
+        metadata,
         actions: []
     };
 }

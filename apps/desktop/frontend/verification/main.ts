@@ -53,6 +53,8 @@ else if (surface === "settings")
         publishLifecycleFailure,
         finishLifecycleFailure,
         failNextSettingsWrite,
+        failNextProxyTest,
+        releaseSettingsWrite,
         setStartupReadFailure,
         settingsBridge
     } = await import(
@@ -65,6 +67,8 @@ else if (surface === "settings")
         publishLifecycleFailure,
         finishLifecycleFailure,
         failNextSettingsWrite,
+        failNextProxyTest,
+        releaseSettingsWrite,
         setStartupReadFailure
     });
     mount(Settings, { target, props: { bridge: settingsBridge } });

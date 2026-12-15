@@ -2,7 +2,14 @@ import { application } from "./application";
 import { chat } from "./chat";
 import { failFirstInvocation } from "./invocation";
 import { initializationFailure } from "./lifecycle";
-import { applicationResources, clipboardResources, clipboardScope, readFixtureResources } from "./localization";
+import {
+    applicationResources,
+    chatResources,
+    chatScope,
+    clipboardResources,
+    clipboardScope,
+    readFixtureResources
+} from "./localization";
 import { clipboard, configuration, currentConfiguration, settings } from "./settings";
 import { hostResources } from "../../src/generated/host-resources";
 import { ResourceSet } from "../../src/localization/ResourceSet";
@@ -20,7 +27,9 @@ export interface SettingsFixtureControls
     finishLifecycleFailure: () => void;
     finishSettingsProgress: (error?: "applicationFailure" | ConfigurationSaveError | null) => Promise<void>;
     publishForeignProgress: () => Promise<void>;
-    failNextSettingsWrite: (code: "rejected" | "unconfirmed") => void;
+    failNextSettingsWrite: (code: "rejected" | "unconfirmed", hold?: boolean) => void;
+    failNextProxyTest: (fail: boolean) => void;
+    releaseSettingsWrite: () => void;
     setStartupReadFailure: (reject: boolean) => void;
 }
 
@@ -33,7 +42,12 @@ export function createSettingsFixtureBridge(search = location.search): {
     controls: SettingsFixtureControls;
 }
 {
-    const resources = new ResourceSet(clipboardResources);
+    const parameters = new URLSearchParams(search);
+    const variant = parameters.get("state");
+    const activeExtension = variant === "chat" ? chat : clipboard;
+    const activeScope = variant === "chat" ? chatScope : clipboardScope;
+    const resources = new ResourceSet(variant === "chat" ? chatResources : clipboardResources);
+    const activeContribution = activeExtension.configuration?.contribution ?? configuration;
     const host = new ResourceSet(hostResources);
     let revision = 1;
     let applicationUpdate: SettingsSessionHandlers["onUpdate"] | undefined;
@@ -41,8 +55,6 @@ export function createSettingsFixtureBridge(search = location.search): {
     let localize: SettingsSessionHandlers["onLocalization"] | undefined;
     let navigate: SettingsSessionHandlers["onNavigate"] | undefined;
     let lifecycle: SettingsSessionHandlers["onLifecycle"] | undefined;
-    const parameters = new URLSearchParams(search);
-    const variant = parameters.get("state");
     if (variant === "language-layout")
     {
         settings.general.language = "en";
@@ -58,7 +70,9 @@ export function createSettingsFixtureBridge(search = location.search): {
     let rejectShortcutRecording = variant === "preference-errors";
     let rejectDirectoryPick = variant === "preference-errors";
     let rejectStartupRead = variant === "host-errors";
+    let failProxyTest = false;
     let nextSettingsFailure: ConfigurationSaveError | null = null;
+    let pendingSettingsWrite: { claimed: boolean; promise: Promise<void>; release: () => void; } | null = null;
     let finishLifecycleChange: (() => void) | undefined;
 
     const bridge: SettingsHostBridge = {
@@ -133,20 +147,26 @@ export function createSettingsFixtureBridge(search = location.search): {
                     detail: "Original search <diagnostic>"
                 });
             }
-            const base = { pageId: clipboard.id, pageTitle: clipboard.name, pageResourceScope: clipboardScope };
+            const base = {
+                pageId: activeExtension.id,
+                pageTitle: activeExtension.name,
+                pageResourceScope: activeScope
+            };
             const entries: SettingsSearchEntry[] = [
-                { ...base, target: { kind: "page" }, title: clipboard.name, titleResourceScope: clipboardScope },
+                { ...base, target: { kind: "page" }, title: activeExtension.name, titleResourceScope: activeScope },
                 { ...base, target: { kind: "enabled" }, title: { message: "settings-enable-extension-title" } },
-                ...Object.entries(configuration.properties).map(([key, property]): SettingsSearchEntry => ({
+                ...Object.entries(activeContribution.properties).map(([key, property]): SettingsSearchEntry => ({
                     ...base,
                     title: property.title,
-                    titleResourceScope: clipboardScope,
+                    ...(property.group ? { groupTitle: property.group.title } : {}),
+                    titleResourceScope: activeScope,
                     target: { kind: "field", key }
                 })),
-                ...configuration.actions.map((item): SettingsSearchEntry => ({
+                ...activeContribution.actions.filter(item => !item.property).map((item): SettingsSearchEntry => ({
                     ...base,
                     title: item.action.title,
-                    titleResourceScope: clipboardScope,
+                    ...(item.action.group ? { groupTitle: item.action.group.title } : {}),
+                    titleResourceScope: activeScope,
                     target: { kind: "action", key: item.action.id }
                 })),
                 {
@@ -169,7 +189,24 @@ export function createSettingsFixtureBridge(search = location.search): {
                     title = (["en", "zh-Hans"] as const).map(locale => owner.format(locale, entry.title, "macos", 128))
                         .join(" ");
                 }
-                const text = entry.pageId === "about" ? title : `Clipboard History 剪贴板历史 ${title}`;
+                let groupText = "";
+                const groupTitle = entry.groupTitle;
+                if (groupTitle)
+                {
+                    if (typeof groupTitle === "string")
+                    {
+                        groupText = groupTitle;
+                    }
+                    else
+                    {
+                        const owner = (entry.pageResourceScope ?? entry.titleResourceScope) ? resources : host;
+                        groupText = (["en", "zh-Hans"] as const)
+                            .map(locale => owner.format(locale, groupTitle, "macos", 128))
+                            .join(" ");
+                    }
+                }
+                const prefix = variant === "chat" ? "Chat 对话" : "Clipboard History 剪贴板历史";
+                const text = entry.pageId === "about" ? title : `${prefix} ${groupText} ${title}`;
                 return text.toLowerCase().includes(query.toLowerCase());
             });
         },
@@ -315,8 +352,42 @@ export function createSettingsFixtureBridge(search = location.search): {
             extension.lifecycleError = null;
             await lifecycle?.(++revision, [{ ...extension }]);
         },
-        invokeAction: async () =>
+        invokeAction: async request =>
         {
+            if (request.actionId.endsWith(".test-proxy"))
+            {
+                const chatValues = chat.configuration?.saved ?? {};
+                const configured = _resolveChatProxy(request.actionId, chatValues);
+                if (!configured)
+                {
+                    throw Object.assign(new Error("No proxy configured"), {
+                        kind: "extension",
+                        error: {
+                            code: "proxy_not_configured",
+                            messages: {
+                                en: "No proxy is configured for this field.",
+                                "zh-Hans": "当前未配置代理。"
+                            }
+                        }
+                    });
+                }
+                if (failProxyTest)
+                {
+                    failProxyTest = false;
+                    throw Object.assign(new Error("Proxy unreachable"), {
+                        kind: "extension",
+                        error: {
+                            code: "proxy_unreachable",
+                            messages: {
+                                en: "Could not reach the configured proxy.",
+                                "zh-Hans": "无法连接到配置的代理。"
+                            },
+                            detail: "127.0.0.1:8888: Connection refused"
+                        }
+                    });
+                }
+                return;
+            }
             if (variant === "invocation-error")
             {
                 await failFirstInvocation("error-clear-history");
@@ -329,7 +400,20 @@ export function createSettingsFixtureBridge(search = location.search): {
                 Number(document.documentElement.dataset.settingsWrites ?? 0) + 1
             );
             const failure = nextSettingsFailure;
+            const heldWrite = pendingSettingsWrite && !pendingSettingsWrite.claimed ? pendingSettingsWrite : null;
             nextSettingsFailure = null;
+            if (heldWrite)
+            {
+                heldWrite.claimed = true;
+            }
+            if (failure && heldWrite)
+            {
+                await heldWrite.promise;
+                if (pendingSettingsWrite === heldWrite)
+                {
+                    pendingSettingsWrite = null;
+                }
+            }
             if (failure?.code === "rejected")
             {
                 throw Object.assign(new Error("Fixture configuration admission rejected."), failure);
@@ -469,16 +553,39 @@ export function createSettingsFixtureBridge(search = location.search): {
                     }
                 });
             },
-            failNextSettingsWrite(code: "rejected" | "unconfirmed"): void
+            failNextSettingsWrite(code: "rejected" | "unconfirmed", hold = false): void
             {
+                if (hold)
+                {
+                    let release!: () => void;
+                    const promise = new Promise<void>(resolve =>
+                    {
+                        release = resolve;
+                    });
+                    pendingSettingsWrite = { promise, release, claimed: false };
+                }
+                else
+                {
+                    pendingSettingsWrite = null;
+                }
                 nextSettingsFailure = {
                     code,
                     cause: {
                         kind: "host",
-                        code: code === "rejected" ? "operationPending" : "configurationUnconfirmed",
+                        code: code === "rejected" ? "invalidConfiguration" : "configurationUnconfirmed",
                         detail: "fixture original diagnostic <retained>"
                     }
                 };
+            },
+            failNextProxyTest(fail: boolean): void
+            {
+                failProxyTest = fail;
+            },
+            releaseSettingsWrite(): void
+            {
+                const gate = pendingSettingsWrite;
+                pendingSettingsWrite = null;
+                gate?.release();
             },
             setStartupReadFailure(reject: boolean): void
             {
@@ -499,6 +606,8 @@ export const {
     finishSettingsProgress,
     publishForeignProgress,
     failNextSettingsWrite,
+    failNextProxyTest,
+    releaseSettingsWrite,
     setStartupReadFailure
 } = defaultFixture.controls;
 
@@ -508,4 +617,15 @@ function _hostCall(operation: string): number
     const count = Number(document.documentElement.dataset[key] ?? 0) + 1;
     document.documentElement.dataset[key] = String(count);
     return count;
+}
+
+function _resolveChatProxy(actionId: string, values: Record<string, unknown>): unknown
+{
+    const overrides: Record<string, string> = {
+        "chat.codex.test-proxy": "chat.codex.proxy",
+        "chat.claude.test-proxy": "chat.claude.proxy",
+        "chat.antigravity.test-proxy": "chat.antigravity.proxy"
+    };
+    const key = overrides[actionId];
+    return key ? values[key] : values["chat.proxy"];
 }

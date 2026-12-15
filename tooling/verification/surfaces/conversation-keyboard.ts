@@ -86,7 +86,7 @@ export async function verifyConversationKeyboard(browser: BrowserCommand): Promi
             "eval",
             "if (Number(document.documentElement.dataset.viewEventCount) !== Number(window.keyboardBaseline ?? 0) + 1) throw new Error('Enter must dispatch exactly once'); true"
         );
-        for (const child of ["History", "Switch provider"])
+        for (const child of ["History", "Switch agent"])
         {
             await browser("find", "role", "button", "click", "--name", child, "--exact");
             await browser("wait", ".extension-view .status-bar");
