@@ -2,49 +2,62 @@ use crate::NanikaPaths;
 
 #[test]
 fn paths_keep_host_and_extension_data_separate() {
-    let paths = NanikaPaths::from_roots("local-data", "cache");
-    assert_eq!(paths.app_data_root(), std::path::Path::new("local-data"));
-    assert_eq!(paths.cache_root(), std::path::Path::new("cache"));
-    assert!(paths.host_database().starts_with(paths.app_data_root()));
+    let paths = NanikaPaths::from_home("home");
+    assert_eq!(paths.config_root(), std::path::Path::new("home/config"));
+    assert_eq!(paths.data_root(), std::path::Path::new("home/data"));
+    assert_eq!(paths.cache_root(), std::path::Path::new("home/cache"));
+    assert_eq!(paths.logs_root(), std::path::Path::new("home/logs"));
+    assert_eq!(paths.runtime_root(), std::path::Path::new("home/run"));
+    assert_eq!(
+        paths.config_backups_dir(),
+        std::path::Path::new("home/cache/backups/config")
+    );
+    assert_eq!(
+        paths.packages_dir(),
+        std::path::Path::new("home/data/packages")
+    );
+    assert_eq!(
+        paths.host_database(),
+        std::path::Path::new("home/data/host.db")
+    );
     assert!(
         paths
             .extension_state_database("com.example.test")
             .unwrap()
-            .starts_with(paths.app_data_root())
+            .starts_with(paths.data_root())
     );
     assert_ne!(
         paths.extension_state_database("com.example.test").unwrap(),
         paths.host_database()
     );
+    assert_ne!(paths.packages_dir(), paths.extension_data_dir());
 }
 
 #[test]
-fn default_paths_use_the_product_name() {
+fn default_paths_follow_platform_layout() {
     let paths = NanikaPaths::discover().expect("platform paths should resolve");
 
+    let shared_root = paths
+        .data_root()
+        .parent()
+        .expect("data root should live under shared home root");
     assert_eq!(
-        paths
-            .app_data_root()
-            .file_name()
-            .and_then(|name| name.to_str()),
-        Some("Nanika")
+        shared_root.file_name().and_then(|name| name.to_str()),
+        Some(".nanika")
     );
+    assert_eq!(paths.config_root(), shared_root.join("config"));
     assert_eq!(
-        paths
-            .cache_root()
-            .file_name()
-            .and_then(|name| name.to_str()),
-        Some(if cfg!(target_os = "windows") {
-            "cache"
-        } else {
-            "Nanika"
-        })
+        paths.data_root().file_name().and_then(|name| name.to_str()),
+        Some("data")
     );
+    assert_eq!(paths.cache_root(), shared_root.join("cache"));
+    assert_eq!(paths.logs_root(), shared_root.join("logs"));
+    assert_eq!(paths.runtime_root(), shared_root.join("run"));
 }
 
 #[test]
 fn extension_roots_are_distinct_and_reject_path_injection() {
-    let paths = NanikaPaths::from_roots("data", "cache");
+    let paths = NanikaPaths::from_home("home");
     for id in [
         "com.nanika.chat",
         "com.nanika.clipboard",
@@ -60,7 +73,7 @@ fn extension_roots_are_distinct_and_reject_path_injection() {
         );
         assert_eq!(
             paths.extension_cache_root(id).unwrap(),
-            std::path::Path::new("cache/extensions").join(id)
+            std::path::Path::new("home/cache/extensions").join(id)
         );
     }
     assert_ne!(

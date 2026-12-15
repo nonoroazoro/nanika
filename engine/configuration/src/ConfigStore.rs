@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use jsonc_parser::{
     ParseOptions,
@@ -13,27 +13,38 @@ use crate::{
     load_jsonc, relative_config_path, save_atomic, save_jsonc
 };
 
-/// Configuration stored inside the application data directory.
+/// Configuration stored under the resolved user configuration root with backups in cache.
 #[derive(Debug, Clone)]
 pub struct ConfigStore {
     config_root: PathBuf,
-    machine_root: PathBuf
+    backup_root: PathBuf
 }
 
 impl ConfigStore {
-    /// Open the fixed configuration directory under the application data root.
-    pub fn open(machine_root: impl AsRef<Path>) -> Result<Self, ConfigError> {
-        let machine_root = machine_root.as_ref();
-        if !is_normalized_absolute(machine_root) {
+    /// Open `config_root` directly for configuration files and store pre-overwrite backups under `backup_root`.
+    pub fn open(
+        config_root: impl AsRef<Path>,
+        backup_root: impl AsRef<Path>
+    ) -> Result<Self, ConfigError> {
+        let config_root = config_root.as_ref();
+        let backup_root = backup_root.as_ref();
+        if !_is_normalized_non_root_absolute(config_root)
+            || !_is_normalized_non_root_absolute(backup_root)
+        {
             return Err(ConfigError::Invalid(
-                "machine root must be a normalized absolute path".to_owned()
+                "configuration and backup roots must be non-root normalized absolute paths"
+                    .to_owned()
             ));
         }
-        let config_root = machine_root.join("config");
-        fs::create_dir_all(&config_root)?;
+        if config_root.starts_with(backup_root) || backup_root.starts_with(config_root) {
+            return Err(ConfigError::Invalid(
+                "configuration and backup roots must not overlap".to_owned()
+            ));
+        }
+        fs::create_dir_all(config_root)?;
         Ok(Self {
-            config_root,
-            machine_root: machine_root.to_path_buf()
+            config_root: config_root.to_path_buf(),
+            backup_root: backup_root.to_path_buf()
         })
     }
 
@@ -58,8 +69,7 @@ impl ConfigStore {
         Ok(self
             .config_root
             .join("extensions")
-            .join(extension_id)
-            .join("settings.jsonc"))
+            .join(format!("{extension_id}.jsonc")))
     }
 
     /// Parse a JSONC file into a typed Rust boundary.
@@ -80,7 +90,7 @@ impl ConfigStore {
         let path = path.as_ref();
         relative_config_path(&self.config_root, path)?;
         _ensure_supported_format(path)?;
-        let backup = backup_path(&self.machine_root, &self.config_root, path)?;
+        let backup = backup_path(&self.backup_root, &self.config_root, path)?;
         save_jsonc(path, value, Some(&backup))
     }
 
@@ -123,7 +133,7 @@ impl ConfigStore {
         let typed = jsonc_parser::parse_to_serde_value(&text, &ParseOptions::default())
             .map_err(|error| ConfigError::Parse(error.to_string()))?;
         validate(&typed).map_err(ConfigError::Invalid)?;
-        let backup = backup_path(&self.machine_root, &self.config_root, path)?;
+        let backup = backup_path(&self.backup_root, &self.config_root, path)?;
         save_atomic(path, text.as_bytes(), Some(&backup))?;
         Ok(typed)
     }
@@ -173,7 +183,7 @@ impl ConfigStore {
         let typed = jsonc_parser::parse_to_serde_value(&text, &ParseOptions::default())
             .map_err(|error| ConfigError::Parse(error.to_string()))?;
         validate(&typed).map_err(ConfigError::Invalid)?;
-        let backup = backup_path(&self.machine_root, &self.config_root, path)?;
+        let backup = backup_path(&self.backup_root, &self.config_root, path)?;
         save_atomic(path, text.as_bytes(), Some(&backup))?;
         Ok(typed)
     }
@@ -198,14 +208,36 @@ fn cst_value(value: Value) -> Result<CstInputValue, ConfigError> {
     }
 }
 
-fn is_normalized_absolute(path: &Path) -> bool {
+fn _is_normalized_non_root_absolute(path: &Path) -> bool {
+    if _has_unnormalized_dot_segment(path) {
+        return false;
+    }
     path.is_absolute()
+        && path.parent().is_some()
         && path.components().all(|component| {
             matches!(
                 component,
-                std::path::Component::Prefix(_)
-                    | std::path::Component::RootDir
-                    | std::path::Component::Normal(_)
+                Component::Prefix(_) | Component::RootDir | Component::Normal(_)
             )
         })
+}
+
+#[cfg(unix)]
+fn _has_unnormalized_dot_segment(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    path.as_os_str()
+        .as_bytes()
+        .split(|&byte| byte == b'/')
+        .any(|segment| segment == b"." || segment == b"..")
+}
+
+#[cfg(windows)]
+fn _has_unnormalized_dot_segment(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    const DOT: u16 = b'.' as u16;
+    const SLASH: u16 = b'/' as u16;
+    const BACKSLASH: u16 = b'\\' as u16;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    wide.split(|&unit| unit == SLASH || unit == BACKSLASH)
+        .any(|segment| segment == [DOT] || segment == [DOT, DOT])
 }

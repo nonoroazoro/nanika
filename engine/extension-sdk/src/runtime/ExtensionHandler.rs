@@ -165,6 +165,12 @@ pub trait ExtensionHandler: Sized {
     }
 
     /// Handles `Message::ConfigurationChanged`.
+    ///
+    /// Extensions apply updated configuration live to active state and open views (emitting
+    /// `ViewsChanged` or `IndexUpdated` as needed) without requiring manual refresh or
+    /// reconnect. When replacing an underlying worker would interrupt accepted in-flight work,
+    /// defer only that worker replacement until the active work settles and avoid dispatching
+    /// new turns to stale workers.
     fn on_configuration_changed(
         &mut self,
         request_id: String,

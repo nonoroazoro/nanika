@@ -149,33 +149,35 @@ impl InstalledExtension {
     }
 
     fn _validate_groups(manifest: &ExtensionManifest) -> Result<(), ExtensionPackageError> {
-        let mut groups: Vec<_> = manifest
+        let definitions = manifest
             .contributes
             .commands
             .iter()
-            .filter_map(|command| command.action.group.clone())
-            .collect();
-        if let Some(configuration) = &manifest.contributes.configuration {
-            groups.extend(
-                configuration
-                    .properties
-                    .values()
-                    .filter_map(|property| property.group.clone())
-            );
-            groups.extend(
-                configuration
-                    .actions
+            .filter_map(|command| command.action.group.as_ref())
+            .chain(
+                manifest
+                    .contributes
+                    .configuration
                     .iter()
-                    .filter_map(|item| item.action.group.clone())
+                    .flat_map(|configuration| {
+                        configuration
+                            .properties
+                            .values()
+                            .filter_map(|property| property.group.as_ref())
+                            .chain(
+                                configuration
+                                    .actions
+                                    .iter()
+                                    .filter_map(|item| item.action.group.as_ref())
+                            )
+                    })
             );
-            groups.extend(configuration.quick_menu.iter().map(|group| {
-                nanika_protocol::PresentationGroup {
-                    id: group.id.clone(),
-                    title: group.title.clone()
-                }
-            }));
-        }
-        nanika_protocol::PresentationGroup::validate_definitions(&groups)
+        let quick_menu = manifest
+            .contributes
+            .configuration
+            .as_ref()
+            .map_or(&[][..], |configuration| &configuration.quick_menu);
+        crate::configuration_contribution::validate_presentation_groups(definitions, quick_menu)
             .map_err(|error| ExtensionPackageError::Manifest(format!("{}: {error}", manifest.id)))
     }
 

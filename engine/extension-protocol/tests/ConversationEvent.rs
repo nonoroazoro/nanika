@@ -257,6 +257,8 @@ fn select_requires_current_enabled_options_and_an_acknowledged_bound_reply() {
     view.selects.push(nanika_protocol::ConversationSelect {
         id: "model".into(),
         summary_index: None,
+        presentation: None,
+        group: None,
         title: "Model".into(),
         selected_value: "a".into(),
         enabled: true,

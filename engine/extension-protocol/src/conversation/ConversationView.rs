@@ -9,6 +9,7 @@ use crate::{
 pub const MAX_CONVERSATION_PERMISSIONS: usize = 8;
 pub const MAX_COMPOSER_CHARS: u32 = 32_768;
 pub const MAX_CONVERSATION_TITLE_CHARS: u32 = 256;
+pub const MAX_SETUP_RECENT_ITEMS: usize = 3;
 
 /// A bounded publication, not a second conversation store. The binding changes on session switch,
 /// while message document revisions may change independently during streaming.
@@ -18,6 +19,9 @@ pub const MAX_CONVERSATION_TITLE_CHARS: u32 = 256;
 pub struct ConversationView {
     pub binding: String,
     pub title: LocalizedText,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub icon: Option<crate::ViewItemIcon>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional))]
     pub setup: Option<crate::ViewSetup>,
@@ -47,6 +51,9 @@ pub struct ConversationView {
 impl ConversationView {
     pub fn validate(&self) -> Result<(), String> {
         crate::view::validate_id("conversation binding", &self.binding)?;
+        if let Some(icon) = &self.icon {
+            icon.validate("conversation icon")?;
+        }
         self.transcript.validate()?;
         if self.metadata.len() > 8 {
             return Err("conversation has too much metadata".into());
@@ -84,8 +91,25 @@ impl ConversationView {
             if setup.secondary_action_ids.len() > 4 {
                 return Err("conversation setup has too many secondary actions".into());
             }
+            if setup.recent_loading.is_some() && setup.recent_section.is_some() {
+                return Err(
+                    "conversation setup recent loading cannot coexist with recent items".into()
+                );
+            }
+            if let Some(recent) = &setup.recent_section
+                && (recent.items.is_empty() || recent.items.len() > MAX_SETUP_RECENT_ITEMS)
+            {
+                return Err("conversation setup recent section must contain 1 to 3 items".into());
+            }
+            let recent_ids = setup
+                .recent_section
+                .iter()
+                .flat_map(|section| section.items.iter().map(|item| &item.action_id));
             let mut ids = HashSet::new();
-            for id in std::iter::once(&setup.primary_action_id).chain(&setup.secondary_action_ids) {
+            for id in std::iter::once(&setup.primary_action_id)
+                .chain(&setup.secondary_action_ids)
+                .chain(recent_ids)
+            {
                 if !ids.insert(id) {
                     return Err("conversation setup actions must be unique".into());
                 }
@@ -132,7 +156,7 @@ impl ConversationView {
                 return Err("composer and rename must use distinct controls and actions".into());
             }
         }
-        if self.selects.len() > 4 {
+        if self.selects.len() > 8 {
             return Err("conversation has too many selects".into());
         }
         let mut controls = HashSet::from([self.composer.id.as_str()]);
@@ -148,6 +172,14 @@ impl ConversationView {
                 return Err("conversation select summary position is invalid".into());
             }
             crate::view::validate_id("conversation select", &select.id)?;
+            if let Some(group) = &select.group {
+                crate::view::validate_id("conversation select group", group)?;
+            }
+            if select.presentation == Some(crate::ConversationSelectPresentation::Toggle)
+                && select.options.len() != 2
+            {
+                return Err("toggle conversation select requires exactly two options".into());
+            }
             let mut values = HashSet::new();
             if !controls.insert(&select.id)
                 || select.options.is_empty()
@@ -196,12 +228,25 @@ impl ConversationView {
         }
         if let Some(setup) = &self.setup {
             visitor("conversation setup title", &setup.title, 256, false)?;
-            visitor(
-                "conversation setup description",
-                &setup.description,
-                512,
-                false
-            )?;
+            if let Some(recent_loading) = &setup.recent_loading {
+                visitor(
+                    "conversation setup recent loading",
+                    recent_loading,
+                    128,
+                    false
+                )?;
+            }
+            if let Some(recent) = &setup.recent_section {
+                visitor("conversation setup recent title", &recent.title, 128, false)?;
+                for item in &recent.items {
+                    visitor(
+                        "conversation setup recent item title",
+                        &item.title,
+                        MAX_CONVERSATION_TITLE_CHARS as usize,
+                        false
+                    )?;
+                }
+            }
         }
         for entry in &self.metadata {
             visitor("conversation metadata title", &entry.title, 128, false)?;

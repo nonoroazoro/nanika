@@ -1,11 +1,12 @@
 use nanika_protocol::{
-    Action, ConversationPermission, ConversationPermissionOption, ConversationTextInput,
-    ConversationView, MAX_COMPOSER_CHARS
+    Action, ConversationPermission, ConversationPermissionOption, ConversationPermissionOptionTone,
+    ConversationTextInput, ConversationView, MAX_COMPOSER_CHARS
 };
 
 pub fn view() -> ConversationView {
     ConversationView {
         setup: None,
+        icon: None,
         selects: vec![],
         binding: "session-binding".into(),
         title: "Native session".into(),
@@ -46,11 +47,13 @@ pub fn view() -> ConversationView {
             options: vec![
                 ConversationPermissionOption {
                     id: "allow-once".into(),
-                    title: "Allow once".into()
+                    title: "Allow once".into(),
+                    tone: ConversationPermissionOptionTone::Allow
                 },
                 ConversationPermissionOption {
                     id: "reject".into(),
-                    title: "Reject".into()
+                    title: "Reject".into(),
+                    tone: ConversationPermissionOptionTone::Deny
                 },
             ]
         }]

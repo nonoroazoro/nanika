@@ -1,6 +1,9 @@
 //! UI-independent host runtime and extension supervision boundaries.
 
-pub use nanika_extension_package::PreferredWindowSize;
+pub use nanika_extension_package::{
+    ConfigurationPersistence, ConfigurationProperty, ConfigurationSchema, ConfigurationValueType,
+    PreferredWindowSize, SettingsAction
+};
 
 #[path = "OperationError.rs"]
 mod operation_error;

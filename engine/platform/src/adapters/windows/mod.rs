@@ -15,19 +15,14 @@ pub(crate) mod startup;
 pub(crate) mod system_action;
 
 pub use fatal_error::report as report_fatal_error;
-pub use filesystem::{atomic_replace, companion_executable, make_executable, open_regular_file};
+pub use filesystem::{
+    atomic_replace, companion_executable, make_executable, open_nonblocking_regular_file,
+    open_regular_file
+};
 pub use instance::{acquire as acquire_instance, signal_activate};
 pub use process_tree::{ProcessTree, configure_process_command};
 pub use single_instance::SingleInstance;
 pub(crate) use startup::{set_enabled as set_startup_enabled, status as startup_status};
-
-/// Resolve Windows product roots without exposing the bundle identifier in user paths.
-pub fn product_paths(product_name: &str) -> Option<crate::ProductPaths> {
-    let base = directories::BaseDirs::new()?;
-    let app_data_root = base.data_local_dir().join(product_name);
-    let cache_root = app_data_root.join("cache");
-    Some(crate::ProductPaths::new(app_data_root, cache_root))
-}
 
 /// Current native clipboard sequence used to distinguish host writes from external copies.
 pub fn clipboard_revision() -> u64 {
@@ -75,3 +70,24 @@ pub(crate) use executable_search::{
 
 mod motion;
 pub use motion::prefers_reduced_motion;
+
+/// Returns `false` on Windows (Finder Alias is macOS-specific).
+pub fn is_finder_alias(_path: &std::path::Path) -> bool {
+    false
+}
+
+/// Returns `true` when `path` is a Windows Shell Namespace / `desktop.ini` special directory
+/// (or cannot be inspected safely).
+pub fn is_package_directory(path: &std::path::Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+
+    const FILE_ATTRIBUTE_READONLY: u32 = 0x1;
+    const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;
+
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return true;
+    };
+    let attrs = metadata.file_attributes();
+    (attrs & (FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_READONLY)) != 0
+        && path.join("desktop.ini").exists()
+}

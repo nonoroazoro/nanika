@@ -5,7 +5,7 @@ fn store(name: &str) -> (std::path::PathBuf, ConfigStore) {
         "nanika-host-preferences-{name}-{}",
         uuid::Uuid::new_v4()
     ));
-    let store = ConfigStore::open(root.join("machine")).unwrap();
+    let store = ConfigStore::open(root.join("config"), root.join("backups")).unwrap();
     (root, store)
 }
 

@@ -8,6 +8,6 @@ pub enum ConfigurationMenuControl {
         checked: bool
     },
     Action {
-        action: nanika_protocol::Action
+        action: Box<nanika_protocol::Action>
     }
 }

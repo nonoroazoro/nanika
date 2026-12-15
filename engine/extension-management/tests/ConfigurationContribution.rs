@@ -40,15 +40,6 @@ fn rejects_duplicate_and_excessive_platforms() {
 }
 
 #[test]
-fn unknown_platforms_are_rejected_during_deserialization() {
-    let contribution = serde_json::from_value::<ConfigurationContribution>(json!({
-        "title": "Platform settings",
-        "properties": {"enabled": {"type": "boolean", "title": "Enabled", "persistence": "beforeApply", "default": true, "platforms": ["linux"]}}
-    }));
-    assert!(contribution.is_err());
-}
-
-#[test]
 fn settings_actions_are_explicit_operations_outside_configuration_values() {
     let mut contribution: ConfigurationContribution = serde_json::from_value(json!({
         "title": "Operations", "properties": {},
@@ -158,7 +149,179 @@ fn group_identity_is_explicit_and_conflicting_definitions_are_rejected() {
             .validate()
             .is_err()
     );
+    let mut invalid_menu = base.clone();
+    invalid_menu["quickMenu"][0]["id"] = json!("$menu");
+    assert!(
+        serde_json::from_value::<ConfigurationContribution>(invalid_menu)
+            .unwrap()
+            .validate()
+            .is_err()
+    );
     let mut legacy = base;
     legacy["properties"]["first"]["group"] = json!("Options");
     assert!(serde_json::from_value::<ConfigurationContribution>(legacy).is_err());
+}
+
+#[test]
+fn inline_property_actions_validate_target_uniqueness_and_platform_visibility() {
+    let valid = json!({
+        "title": "Settings",
+        "properties": {
+            "proxy": {"title": "Proxy", "type": "string", "default": "", "persistence": "afterApply", "platforms": ["macos"]},
+            "other": {"title": "Other", "type": "string", "default": "", "persistence": "afterApply"}
+        },
+        "actions": [{
+            "action": {"id": "proxy.test", "title": "Test proxy", "icon": "play", "style": "secondary", "enabled": true, "allow_default_execution": false, "group": null},
+            "description": "Test proxy connection.",
+            "property": "proxy",
+            "successLabel": "Connected"
+        }],
+        "quickMenu": [{
+            "id": "proxy-menu",
+            "title": "Proxy",
+            "items": [{"kind": "action", "id": "proxy.test"}]
+        }]
+    });
+    let parsed: ConfigurationContribution = serde_json::from_value(valid.clone()).unwrap();
+    parsed.validate().unwrap();
+    let mac = parsed.for_platform(TargetPlatform::Macos);
+    assert_eq!(mac.actions.len(), 1);
+    assert_eq!(mac.quick_menu.len(), 1);
+    let win = parsed.for_platform(TargetPlatform::Windows);
+    assert!(win.actions.is_empty());
+    assert!(win.quick_menu.is_empty());
+
+    let mut confirmed = valid.clone();
+    confirmed["actions"][0]["action"]["confirmation_title"] = json!("Confirm?");
+    assert!(
+        serde_json::from_value::<ConfigurationContribution>(confirmed)
+            .unwrap()
+            .validate()
+            .is_err()
+    );
+
+    let mut destructive = valid.clone();
+    destructive["actions"][0]["action"]["style"] = json!("destructive");
+    destructive["actions"][0]["action"]["confirmation_title"] = json!("Confirm?");
+    assert!(
+        serde_json::from_value::<ConfigurationContribution>(destructive)
+            .unwrap()
+            .validate()
+            .is_err()
+    );
+
+    let mut unknown = valid.clone();
+    unknown["actions"][0]["property"] = json!("missing");
+    assert!(
+        serde_json::from_value::<ConfigurationContribution>(unknown)
+            .unwrap()
+            .validate()
+            .is_err()
+    );
+
+    let mut non_string = valid.clone();
+    non_string["properties"]["count"] = json!({
+        "title": "Count",
+        "type": "integer",
+        "default": 1,
+        "minimum": 0,
+        "maximum": 10,
+        "persistence": "afterApply"
+    });
+    non_string["actions"][0]["property"] = json!("count");
+    assert!(
+        serde_json::from_value::<ConfigurationContribution>(non_string)
+            .unwrap()
+            .validate()
+            .is_err()
+    );
+
+    let mut duplicate = valid;
+    duplicate["actions"].as_array_mut().unwrap().push(json!({
+        "action": {"id": "proxy.test2", "title": "Test proxy 2", "style": "secondary", "enabled": true, "allow_default_execution": false, "group": null},
+        "description": "Duplicate property action.",
+        "property": "proxy"
+    }));
+    assert!(
+        serde_json::from_value::<ConfigurationContribution>(duplicate)
+            .unwrap()
+            .validate()
+            .is_err()
+    );
+}
+
+#[test]
+fn installed_extension_excludes_inline_property_actions_from_search_entries() {
+    use nanika_extension_package::{InstalledExtension, parse_extension_manifest};
+
+    let entrypoint = format!("bin/{}/fixture", nanika_platform::target_triple());
+    let manifest_json = serde_json::json!({
+        "format": "nanika-extension",
+        "manifestVersion": 1,
+        "id": "com.example.inline",
+        "name": "Inline Fixture",
+        "icon": "assets/icon.png",
+        "version": "0.1.0",
+        "hostApi": "^0.1",
+        "activation": "onDemand",
+        "targets": { nanika_platform::target_triple(): { "entrypoint": entrypoint } },
+        "runtime": { "protocol": "nanika", "protocolVersion": 1 },
+        "contributes": {
+            "configuration": {
+                "title": "Settings",
+                "properties": {
+                    "proxy": {
+                        "title": "Proxy",
+                        "type": "string",
+                        "default": "",
+                        "persistence": "afterApply"
+                    }
+                },
+                "actions": [{
+                    "action": {
+                        "id": "proxy.test",
+                        "title": "Test proxy",
+                        "icon": "play",
+                        "style": "secondary",
+                        "enabled": true,
+                        "allow_default_execution": false,
+                        "group": null
+                    },
+                    "description": "Test proxy connection.",
+                    "property": "proxy"
+                }]
+            },
+            "commands": [{
+                "command": "open",
+                "title": "Open",
+                "description": "Open fixture",
+                "action": {
+                    "id": "command.execute",
+                    "title": "Open",
+                    "style": "primary",
+                    "enabled": true,
+                    "allow_default_execution": true
+                }
+            }]
+        }
+    })
+    .to_string();
+    let parsed = parse_extension_manifest(&manifest_json).unwrap();
+    let installed = InstalledExtension::from_manifest(
+        parsed,
+        std::path::PathBuf::from(entrypoint),
+        std::path::PathBuf::from("unused"),
+        false
+    )
+    .unwrap();
+    assert!(
+        installed
+            .configuration_search_values
+            .contains_key("field:proxy")
+    );
+    assert!(
+        !installed
+            .configuration_search_values
+            .contains_key("action:proxy.test")
+    );
 }

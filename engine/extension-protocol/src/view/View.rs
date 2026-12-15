@@ -332,15 +332,8 @@ pub(crate) fn validate_text(
 fn validate_item(item: &crate::ListItem) -> Result<(), String> {
     validate_id("list item id", &item.id)?;
     validate_actions(&item.actions)?;
-    if let Some(crate::ViewItemIcon::Package { path }) = &item.icon
-        && !crate::is_valid_package_icon_path(path)
-    {
-        return Err("list item package icon path is invalid".into());
-    }
-    if let Some(crate::ViewItemIcon::Native(reference)) = &item.icon
-        && !reference.is_valid()
-    {
-        return Err("list item icon reference is invalid".into());
+    if let Some(icon) = &item.icon {
+        icon.validate("list item icon")?;
     }
     Ok(())
 }

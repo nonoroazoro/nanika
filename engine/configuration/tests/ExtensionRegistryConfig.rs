@@ -3,7 +3,7 @@ use nanika_config::{ConfigStore, ExtensionRegistryConfig, ExtensionRegistryTrans
 #[test]
 fn registry_round_trips_enablement_in_the_config_tree() {
     let root = temporary_root("round-trip");
-    let store = ConfigStore::open(root.join("machine")).expect("store");
+    let store = ConfigStore::open(root.join("config"), root.join("backups")).expect("store");
     let mut registry = ExtensionRegistryTransaction::begin(&store).expect("registry transaction");
     registry.set_enabled("com.example.extension", false);
     registry.save().expect("save registry");
@@ -19,7 +19,7 @@ fn registry_round_trips_enablement_in_the_config_tree() {
 #[test]
 fn registry_updates_preserve_nested_comments_and_formatting() {
     let root = temporary_root("comments");
-    let store = ConfigStore::open(root.join("machine")).expect("store");
+    let store = ConfigStore::open(root.join("config"), root.join("backups")).expect("store");
     std::fs::write(
         store.extensions_file(),
         r#"{
@@ -48,7 +48,7 @@ fn registry_updates_preserve_nested_comments_and_formatting() {
 #[test]
 fn unreadable_registry_uses_defaults_without_replacing_the_path() {
     let root = temporary_root("strict-missing");
-    let store = ConfigStore::open(root.join("machine")).expect("store");
+    let store = ConfigStore::open(root.join("config"), root.join("backups")).expect("store");
     std::fs::create_dir_all(store.extensions_file()).expect("registry directory fixture");
 
     assert_eq!(
@@ -69,7 +69,7 @@ fn temporary_root(name: &str) -> std::path::PathBuf {
 #[test]
 fn invalid_enablement_allows_explicit_save_while_syntax_errors_preserve_the_file() {
     let root = temporary_root("invalid-options");
-    let store = ConfigStore::open(root.join("machine")).unwrap();
+    let store = ConfigStore::open(root.join("config"), root.join("backups")).unwrap();
     let invalid_values = r#"{"formatVersion":1,"extensions":{"com.example.valid":false,"com.example.invalid":"wrong"}}"#;
     std::fs::write(store.extensions_file(), invalid_values).unwrap();
     let mut transaction = ExtensionRegistryTransaction::begin(&store).unwrap();

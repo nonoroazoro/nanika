@@ -59,6 +59,11 @@ pub fn open_regular_file(path: &Path) -> std::io::Result<fs::File> {
     Ok(file)
 }
 
+/// Open a regular file while rejecting non-files and reparse points.
+pub fn open_nonblocking_regular_file(path: &Path) -> std::io::Result<fs::File> {
+    open_regular_file(path)
+}
+
 /// Accept native executables and command shims; launch policy must handle shims explicitly.
 pub fn validate_executable_candidate(path: &Path, _metadata: &std::fs::Metadata) -> io::Result<()> {
     let extension = path

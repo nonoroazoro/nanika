@@ -4,37 +4,61 @@ use nanika_foundation::PRODUCT_NAME;
 
 #[derive(Debug, Clone)]
 pub struct NanikaPaths {
-    app_data_root: PathBuf,
-    cache_root: PathBuf
+    config_root: PathBuf,
+    data_root: PathBuf,
+    cache_root: PathBuf,
+    logs_root: PathBuf,
+    runtime_root: PathBuf
 }
 
 impl NanikaPaths {
     pub fn discover() -> Option<Self> {
-        nanika_platform::product_paths(PRODUCT_NAME)
-            .map(|paths| Self::from_roots(paths.app_data_root(), paths.cache_root()))
+        let home = nanika_platform::home_dir()?;
+        let directory = format!(".{}", PRODUCT_NAME.to_ascii_lowercase());
+        Some(Self::from_home(home.join(directory)))
     }
 
-    pub fn from_roots(app_data_root: impl Into<PathBuf>, cache_root: impl Into<PathBuf>) -> Self {
+    pub fn from_home(home: impl AsRef<Path>) -> Self {
+        let home = home.as_ref();
         Self {
-            app_data_root: app_data_root.into(),
-            cache_root: cache_root.into()
+            config_root: home.join("config"),
+            data_root: home.join("data"),
+            cache_root: home.join("cache"),
+            logs_root: home.join("logs"),
+            runtime_root: home.join("run")
         }
     }
 
-    pub fn app_data_root(&self) -> &Path {
-        &self.app_data_root
+    pub fn config_root(&self) -> &Path {
+        &self.config_root
+    }
+
+    pub fn data_root(&self) -> &Path {
+        &self.data_root
     }
 
     pub fn cache_root(&self) -> &Path {
         &self.cache_root
     }
 
-    pub fn database_dir(&self) -> PathBuf {
-        self.app_data_root.join("databases")
+    pub fn logs_root(&self) -> &Path {
+        &self.logs_root
+    }
+
+    pub fn runtime_root(&self) -> &Path {
+        &self.runtime_root
+    }
+
+    pub fn config_backups_dir(&self) -> PathBuf {
+        self.cache_root().join("backups").join("config")
     }
 
     pub fn host_database(&self) -> PathBuf {
-        self.database_dir().join("nanika.db")
+        self.data_root().join("host.db")
+    }
+
+    pub fn packages_dir(&self) -> PathBuf {
+        self.data_root().join("packages")
     }
 
     /// Paths are derived only from a validated host-owned extension identity.
@@ -43,7 +67,7 @@ impl NanikaPaths {
     }
 
     pub fn extension_cache_root(&self, extension_id: &str) -> std::io::Result<PathBuf> {
-        Self::_extension_root(&self.cache_root.join("extensions"), extension_id)
+        Self::_extension_root(&self.cache_root().join("extensions"), extension_id)
     }
 
     pub fn extension_state_database(&self, extension_id: &str) -> std::io::Result<PathBuf> {
@@ -51,7 +75,7 @@ impl NanikaPaths {
     }
 
     pub fn extension_data_dir(&self) -> PathBuf {
-        self.app_data_root.join("extension-data")
+        self.data_root().join("extensions")
     }
 
     fn _extension_root(root: &Path, extension_id: &str) -> std::io::Result<PathBuf> {

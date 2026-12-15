@@ -17,11 +17,10 @@ pub struct HostServiceRouter {
 }
 
 impl HostServiceRouter {
-    pub fn spawn(app_data_root: &Path) -> (Self, Vec<String>) {
+    pub fn spawn(extension_data_dir: &Path) -> (Self, Vec<String>) {
         let mut errors = Vec::new();
-        let extension_data_root = app_data_root.join("extension-data");
-        let extension_data_root = std::fs::create_dir_all(&extension_data_root)
-            .and_then(|()| extension_data_root.canonicalize())
+        let extension_data_root = std::fs::create_dir_all(extension_data_dir)
+            .and_then(|()| extension_data_dir.canonicalize())
             .map_err(|error| format!("extension payload service is unavailable: {error}"));
         let launcher = ProcessLauncher::spawn()
             .map(Arc::new)

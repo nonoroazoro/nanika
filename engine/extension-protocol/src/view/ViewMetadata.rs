@@ -10,5 +10,8 @@ pub struct ViewMetadata {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional))]
     pub copyable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub tone: Option<crate::ViewMetadataTone>,
     pub value: ViewMetadataValue
 }

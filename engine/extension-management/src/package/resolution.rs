@@ -45,7 +45,7 @@ pub fn resolve_installed_extensions(
 pub(crate) fn reject_incomplete_package_transaction(
     paths: &NanikaPaths
 ) -> Result<(), ExtensionPackageError> {
-    let extensions_root = paths.app_data_root().join("extensions");
+    let extensions_root = paths.packages_dir();
     fs::create_dir_all(&extensions_root)?;
     let Some(transaction) = crate::PackageTransaction::load(&extensions_root)? else {
         return Ok(());
@@ -81,7 +81,7 @@ fn resolve_installed_extension(
     let install_path = installed.install_path.as_deref().ok_or_else(|| {
         ExtensionPackageError::Manifest("active install path is missing".to_owned())
     })?;
-    let extensions_root = paths.app_data_root().join("extensions");
+    let extensions_root = paths.packages_dir();
     validate_managed_path(&extensions_root, install_path)?;
     let canonical_root = fs::canonicalize(&extensions_root)?;
     let canonical_install = fs::canonicalize(install_path)?;

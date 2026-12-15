@@ -5,7 +5,8 @@ use uuid::Uuid;
 fn comments_are_accepted_at_the_typed_boundary() {
     let root = std::env::temp_dir().join(format!("nanika-config-jsonc-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = ConfigStore::open(&root).expect("store should open");
+    let store =
+        ConfigStore::open(root.join("config"), root.join("backups")).expect("store should open");
     let file = store.config_file();
     std::fs::write(
         &file,
@@ -25,22 +26,18 @@ fn comments_are_accepted_at_the_typed_boundary() {
 fn backups_preserve_relative_config_paths() {
     let root = std::env::temp_dir().join(format!("nanika-config-backups-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let store = ConfigStore::open(&root).expect("store should open");
+    let store =
+        ConfigStore::open(root.join("config"), root.join("backups")).expect("store should open");
     let value = serde_json::json!({"formatVersion": 1});
-    for extension in ["one", "two"] {
-        let path = store
-            .config_root()
-            .join("extensions")
-            .join(extension)
-            .join("settings.jsonc");
+    for extension in ["com.example.one", "com.example.two"] {
+        let path = store.extension_configuration_file(extension).unwrap();
         std::fs::create_dir_all(path.parent().expect("settings parent"))
             .expect("settings parent should exist");
         std::fs::write(&path, "{}\n").expect("initial settings should exist");
         store.save(&path, &value).expect("settings should save");
         assert!(
-            root.join("backups/config/extensions")
-                .join(extension)
-                .join("settings.jsonc")
+            root.join("backups/extensions")
+                .join(format!("{extension}.jsonc"))
                 .is_file()
         );
     }
@@ -49,7 +46,12 @@ fn backups_preserve_relative_config_paths() {
 
 #[test]
 fn relative_machine_roots_are_rejected_without_writing() {
-    assert!(ConfigStore::open("relative-machine").is_err());
+    assert!(ConfigStore::open("relative-machine", root_abs()).is_err());
+    assert!(ConfigStore::open(root_abs(), "relative-backups").is_err());
+}
+
+fn root_abs() -> std::path::PathBuf {
+    std::env::temp_dir()
 }
 
 #[test]
@@ -59,7 +61,8 @@ fn loads_are_confined_to_configuration_paths() {
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = ConfigStore::open(&root).expect("store should open");
+    let store =
+        ConfigStore::open(root.join("config"), root.join("backups")).expect("store should open");
     let outside = root.join("outside.jsonc");
     std::fs::write(&outside, "{}\n").expect("outside file should exist");
 
@@ -76,7 +79,8 @@ fn targeted_updates_preserve_comments_and_validate_the_result() {
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = ConfigStore::open(&root).expect("store should open");
+    let store =
+        ConfigStore::open(root.join("config"), root.join("backups")).expect("store should open");
     let file = store.config_file();
     std::fs::write(
         &file,
@@ -108,7 +112,8 @@ fn targeted_updates_create_missing_files() {
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = ConfigStore::open(&root).expect("store should open");
+    let store =
+        ConfigStore::open(root.join("config"), root.join("backups")).expect("store should open");
     let file = store.config_root().join("extensions/test/settings.jsonc");
 
     let value: serde_json::Value = store
@@ -131,7 +136,8 @@ fn rejected_targeted_updates_leave_the_original_untouched() {
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let store = ConfigStore::open(&root).expect("store should open");
+    let store =
+        ConfigStore::open(root.join("config"), root.join("backups")).expect("store should open");
     let file = store.config_file();
     let original = "{\n  \"enabled\": false\n}\n";
     std::fs::write(&file, original).expect("config should exist");
@@ -177,7 +183,7 @@ fn _assert_rejected_without_overwrite(
     assert_eq!(std::fs::read_to_string(path).unwrap(), original);
     assert!(
         !root
-            .join("machine/backups/config/extensions/test.extension/settings.jsonc")
+            .join("backups/extensions/test.extension.jsonc")
             .exists()
     );
 }
@@ -185,7 +191,7 @@ fn _assert_rejected_without_overwrite(
 #[test]
 fn all_managed_writes_reject_unsupported_versions_without_touching_backups() {
     let root = std::env::temp_dir().join(format!("nanika-version-{}", Uuid::new_v4()));
-    let store = ConfigStore::open(root.join("machine")).unwrap();
+    let store = ConfigStore::open(root.join("config"), root.join("backups")).unwrap();
     let path = store
         .extension_configuration_file("test.extension")
         .unwrap();
@@ -201,10 +207,11 @@ fn all_managed_writes_reject_unsupported_versions_without_touching_backups() {
 }
 
 #[test]
-fn configuration_is_fixed_under_the_data_root() {
+fn configuration_is_confined_to_config_root() {
     let root = std::env::temp_dir().join(format!("nanika-fixed-config-{}", Uuid::new_v4()));
-    let store = ConfigStore::open(&root).unwrap();
-    assert_eq!(store.config_root(), root.join("config"));
+    let config_root = root.join("config");
+    let store = ConfigStore::open(&config_root, root.join("backups")).unwrap();
+    assert_eq!(store.config_root(), config_root);
     assert!(store.config_root().is_dir());
     let outside = root.join("outside.jsonc");
     assert!(store.save(&outside, &serde_json::json!({})).is_err());
@@ -216,7 +223,7 @@ fn configuration_is_fixed_under_the_data_root() {
 #[test]
 fn extension_configuration_file_rejects_invalid_extension_ids() {
     let root = std::env::temp_dir().join(format!("nanika-invalid-ext-id-{}", Uuid::new_v4()));
-    let store = ConfigStore::open(root.join("machine")).unwrap();
+    let store = ConfigStore::open(root.join("config"), root.join("backups")).unwrap();
     for bad_id in ["foo/bar", "../escape", "CON", ""] {
         assert!(matches!(
             store.extension_configuration_file(bad_id),
@@ -234,7 +241,7 @@ fn extension_configuration_file_rejects_invalid_extension_ids() {
 #[test]
 fn syntax_broken_non_object_and_non_integer_version_files_are_rejected_without_overwrite() {
     let root = std::env::temp_dir().join(format!("nanika-syntax-guard-{}", Uuid::new_v4()));
-    let store = ConfigStore::open(root.join("machine")).unwrap();
+    let store = ConfigStore::open(root.join("config"), root.join("backups")).unwrap();
     let path = store
         .extension_configuration_file("test.extension")
         .unwrap();
@@ -270,7 +277,7 @@ fn syntax_broken_non_object_and_non_integer_version_files_are_rejected_without_o
 #[test]
 fn concurrent_atomic_saves_do_not_collide_on_temp_names() {
     let root = std::env::temp_dir().join(format!("nanika-concurrent-save-{}", Uuid::new_v4()));
-    let store = ConfigStore::open(root.join("machine")).unwrap();
+    let store = ConfigStore::open(root.join("config"), root.join("backups")).unwrap();
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
     let workers = (0..4)
         .map(|index| {
@@ -296,4 +303,77 @@ fn concurrent_atomic_saves_do_not_collide_on_temp_names() {
         worker.join().unwrap();
     }
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn open_rejects_filesystem_roots_and_overlapping_backup_dirs() {
+    let root = std::env::temp_dir().join(format!("nanika-open-guards-{}", Uuid::new_v4()));
+    let fs_root = if cfg!(windows) {
+        std::path::Path::new(r"C:\")
+    } else {
+        std::path::Path::new("/")
+    };
+    assert!(matches!(
+        ConfigStore::open(fs_root, root.join("backups")),
+        Err(ConfigError::Invalid(_))
+    ));
+    assert!(matches!(
+        ConfigStore::open(root.join("config"), fs_root),
+        Err(ConfigError::Invalid(_))
+    ));
+    assert!(matches!(
+        ConfigStore::open(root.join("config"), root.join("config")),
+        Err(ConfigError::Invalid(_))
+    ));
+    assert!(matches!(
+        ConfigStore::open(root.join("config"), root.join("config/backups")),
+        Err(ConfigError::Invalid(_))
+    ));
+    assert!(matches!(
+        ConfigStore::open(root.join("config/nested"), root.join("config")),
+        Err(ConfigError::Invalid(_))
+    ));
+
+    let dot_segment = if cfg!(windows) {
+        std::path::PathBuf::from(r"C:\Users\alice\.\nanika")
+    } else {
+        std::path::PathBuf::from("/Users/alice/./nanika")
+    };
+    let parent_segment = if cfg!(windows) {
+        std::path::PathBuf::from(r"C:\tmp\..\escaped")
+    } else {
+        std::path::PathBuf::from("/tmp/../escaped")
+    };
+    let trailing_dot = if cfg!(windows) {
+        std::path::PathBuf::from(r"C:\tmp\nanika\.")
+    } else {
+        std::path::PathBuf::from("/tmp/nanika/.")
+    };
+    for invalid in [dot_segment, parent_segment, trailing_dot] {
+        assert!(matches!(
+            ConfigStore::open(&invalid, root.join("backups")),
+            Err(ConfigError::Invalid(_))
+        ));
+        assert!(matches!(
+            ConfigStore::open(root.join("config"), &invalid),
+            Err(ConfigError::Invalid(_))
+        ));
+    }
+
+    #[cfg(unix)]
+    {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let non_utf8_dot = std::path::Path::new(OsStr::from_bytes(b"/tmp/\xff/./nanika"));
+        assert!(matches!(
+            ConfigStore::open(non_utf8_dot, root.join("backups")),
+            Err(ConfigError::Invalid(_))
+        ));
+        let non_utf8_valid = root.join(OsStr::from_bytes(b"non-utf8-\xff-nanika"));
+        let non_utf8_backups = root.join(OsStr::from_bytes(b"non-utf8-\xff-backups"));
+        let result = ConfigStore::open(&non_utf8_valid, &non_utf8_backups);
+        assert!(!matches!(result, Err(ConfigError::Invalid(_))));
+        drop(result);
+    }
 }

@@ -9,5 +9,11 @@ pub struct SettingsAction {
     pub description: nanika_protocol::LocalizedText,
     /// Concise button text when the adjacent Settings title already names the operation.
     #[serde(default)]
-    pub button_label: Option<nanika_protocol::LocalizedText>
+    pub button_label: Option<nanika_protocol::LocalizedText>,
+    /// Property key this action attaches to inline instead of rendering in a standalone actions card.
+    #[serde(default)]
+    pub property: Option<String>,
+    /// Short localized label rendered inline on successful invocation.
+    #[serde(default)]
+    pub success_label: Option<nanika_protocol::LocalizedText>
 }

@@ -12,12 +12,14 @@ mod adapter;
 #[allow(unsafe_code)]
 mod adapter;
 
+#[cfg(target_os = "macos")]
+pub use adapter::is_finder_alias_fd;
 pub use adapter::{
     LanguageChangeObserver, ProcessTree, SingleInstance, acquire_instance, atomic_replace,
     clipboard_revision, clipboard_revision_is_after, companion_executable,
-    configure_process_command, keyboard_layout_labels, make_executable, open_regular_file,
-    prefers_reduced_motion, product_paths, report_fatal_error, signal_activate, target_platform,
-    target_triple
+    configure_process_command, is_finder_alias, is_package_directory, keyboard_layout_labels,
+    make_executable, open_nonblocking_regular_file, open_regular_file, prefers_reduced_motion,
+    report_fatal_error, signal_activate, target_platform, target_triple
 };
 pub(crate) use adapter::{set_startup_enabled, startup_status};
 
@@ -39,9 +41,10 @@ pub use png_resource_error::*;
 #[path = "contracts/StartupStatus.rs"]
 mod startup_status;
 pub use startup_status::*;
-#[path = "contracts/ProductPaths.rs"]
-mod product_paths;
-pub use product_paths::*;
+/// Resolve the current user's home directory.
+pub fn home_dir() -> Option<std::path::PathBuf> {
+    directories::BaseDirs::new().map(|base| base.home_dir().to_path_buf())
+}
 #[path = "shared/BoundedWorker.rs"]
 mod bounded_worker;
 pub(crate) use bounded_worker::BoundedWorker;

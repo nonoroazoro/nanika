@@ -6,5 +6,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ConversationPermissionOption {
     pub id: String,
-    pub title: crate::LocalizedText
+    pub title: crate::LocalizedText,
+    #[serde(default)]
+    pub tone: crate::ConversationPermissionOptionTone
 }

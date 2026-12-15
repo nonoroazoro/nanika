@@ -46,6 +46,24 @@ fn same_file_identity(before: &fs::Metadata, after: &fs::Metadata) -> bool {
     before.dev() == after.dev() && before.ino() == after.ino()
 }
 
+/// Open a regular file without blocking on FIFOs or following symlinks.
+pub fn open_nonblocking_regular_file(path: &Path) -> std::io::Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "path is not a regular file"
+        ));
+    }
+    Ok(file)
+}
+
 /// Preliminary permission check; the supervised probe establishes actual launchability.
 pub fn validate_executable_candidate(_path: &Path, metadata: &fs::Metadata) -> io::Result<()> {
     if metadata.permissions().mode() & 0o111 == 0 {

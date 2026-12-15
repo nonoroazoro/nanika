@@ -58,9 +58,10 @@ impl RuntimeService {
             .map(|entry| entry.manifest.id.clone())
             .collect::<Vec<_>>();
         let mut diagnostics = Vec::new();
-        let config_store = ConfigStore::open(paths.app_data_root()).map_err(|error| {
-            OperationError::with_detail(Code::HostConfigurationUnavailable, error.to_string())
-        })?;
+        let config_store = ConfigStore::open(paths.config_root(), paths.config_backups_dir())
+            .map_err(|error| {
+                OperationError::with_detail(Code::HostConfigurationUnavailable, error.to_string())
+            })?;
         let registry = ExtensionRegistryConfig::load(&config_store).map_err(|error| {
             OperationError::with_detail(Code::ExtensionRegistryUnavailable, error.to_string())
         })?;
@@ -101,7 +102,7 @@ impl RuntimeService {
             storage.attach_search(search.clone());
         }
 
-        let (router, service_errors) = HostServiceRouter::spawn(paths.app_data_root());
+        let (router, service_errors) = HostServiceRouter::spawn(&paths.extension_data_dir());
         diagnostics.extend(service_errors.into_iter().map(|detail| {
             crate::RuntimeWarning::new(
                 None,
@@ -444,9 +445,7 @@ impl RuntimeService {
             .as_ref()
             .and_then(|configuration| {
                 configuration
-                    .actions
-                    .iter()
-                    .find(|item| item.action.id == action_id)
+                    .visible_action_for_platform(action_id, nanika_platform::target_platform())
             })
             .ok_or_else(|| OperationError::new(Code::ActionUnavailable))?;
         if invocation == nanika_protocol::ActionInvocation::Default
@@ -671,14 +670,16 @@ impl RuntimeService {
                         }
                         nanika_extension_package::ConfigurationMenuItem::Action { id } => {
                             crate::ConfigurationMenuControl::Action {
-                                action: configuration
-                                    .contribution
-                                    .actions
-                                    .iter()
-                                    .find(|item| item.action.id == *id)
-                                    .expect("validated menu action")
-                                    .action
-                                    .clone()
+                                action: Box::new(
+                                    configuration
+                                        .contribution
+                                        .actions
+                                        .iter()
+                                        .find(|item| item.action.id == *id)
+                                        .expect("validated menu action")
+                                        .action
+                                        .clone()
+                                )
                             }
                         }
                     })
@@ -708,11 +709,8 @@ impl RuntimeService {
             .get(extension_id)
             .and_then(|extension| extension.contributes.configuration.as_ref())
             .is_some_and(|configuration| {
-                configuration.exposes_menu_item(
-                    &nanika_extension_package::ConfigurationMenuItem::Action {
-                        id: action_id.into()
-                    }
-                )
+                configuration
+                    .exposes_menu_action_for_platform(action_id, nanika_platform::target_platform())
             })
         {
             return Err(OperationError::with_detail(

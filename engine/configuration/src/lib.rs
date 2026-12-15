@@ -94,12 +94,12 @@ pub(crate) fn save_atomic(
 }
 
 fn backup_path(
-    machine_root: &Path,
+    backup_root: &Path,
     config_root: &Path,
     path: &Path
 ) -> Result<PathBuf, ConfigError> {
     let relative = relative_config_path(config_root, path)?;
-    Ok(machine_root.join("backups").join("config").join(relative))
+    Ok(backup_root.join(relative))
 }
 
 fn relative_config_path<'a>(root: &Path, path: &'a Path) -> Result<&'a Path, ConfigError> {

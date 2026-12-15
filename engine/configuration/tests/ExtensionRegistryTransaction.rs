@@ -3,7 +3,7 @@ use nanika_config::{ConfigStore, ExtensionRegistryConfig, ExtensionRegistryTrans
 #[test]
 fn concurrent_transactions_preserve_other_extensions_and_rollback_is_isolated() {
     let root = _temporary_root("concurrent");
-    let store = ConfigStore::open(root.join("machine")).unwrap();
+    let store = ConfigStore::open(root.join("config"), root.join("backups")).unwrap();
     let first = ExtensionRegistryTransaction::begin(&store).unwrap();
     let (started, ready) = std::sync::mpsc::sync_channel(1);
     let (done, complete) = std::sync::mpsc::sync_channel(1);
@@ -44,7 +44,7 @@ fn concurrent_transactions_preserve_other_extensions_and_rollback_is_isolated() 
 #[test]
 fn rollback_restores_original_bytes_and_save_rejects_malformed_configuration() {
     let root = _temporary_root("original-bytes");
-    let store = ConfigStore::open(root.join("machine")).unwrap();
+    let store = ConfigStore::open(root.join("config"), root.join("backups")).unwrap();
     for original in [
         br#"{ "formatVersion": 1, "extensions": { "com.example.extension": false } }"#.as_slice(),
         br#"{ "formatVersion": 1, "extensions": { "com.example.extension": "invalid" } }"#

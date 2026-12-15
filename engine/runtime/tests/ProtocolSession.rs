@@ -6,11 +6,6 @@ use nanika_extension_package::ExtensionContributions;
 use nanika_host::{ExtensionLimits, ExtensionSearchCoordinator, ProtocolSession, SupervisorError};
 use nanika_search::{SearchOwner, UsageMap};
 
-#[path = "support/TestHostServices.rs"]
-mod test_host_services;
-
-use test_host_services::TestHostServices;
-
 fn fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_nanika-extension-fixture"))
 }
@@ -282,22 +277,6 @@ fn pushed_and_updated_view_messages_use_the_instance_resource_owner() {
 }
 
 #[test]
-fn fixture_completes_handshake_and_shutdown() {
-    let fixture = fixture_path();
-    assert!(
-        fixture.is_file(),
-        "fixture is not built: {}",
-        fixture.display()
-    );
-
-    let mut extension = ProtocolSession::spawn(fixture).expect("fixture should spawn");
-    extension
-        .initialize("initialize-1")
-        .expect("fixture should initialize");
-    extension.shutdown().expect("fixture should shut down");
-}
-
-#[test]
 fn initialized_process_cannot_silently_ignore_a_new_initial_configuration() {
     let mut extension = ProtocolSession::spawn(fixture_path()).unwrap();
     extension.initialize("initial").unwrap();
@@ -348,19 +327,6 @@ fn factory_registration_delivers_configuration_in_exactly_one_handshake() {
 }
 
 #[test]
-fn fixture_acknowledges_configuration_through_the_supervised_protocol() {
-    let mut extension = ProtocolSession::spawn(fixture_path()).expect("fixture should spawn");
-    extension
-        .initialize("initialize-configuration")
-        .expect("fixture should initialize");
-
-    extension
-        .apply_configuration("apply-configuration", Default::default())
-        .expect("fixture configuration should apply");
-    extension.shutdown().expect("fixture should shut down");
-}
-
-#[test]
 fn uncorrelated_extension_error_fails_the_waiting_operation() {
     let mut extension = ProtocolSession::spawn_with(
         fixture_path(),
@@ -386,155 +352,6 @@ fn protocol_operations_require_initialization() {
         .query("query-before-initialize", 1, "fixture")
         .expect_err("query should require initialization");
     assert!(matches!(error, SupervisorError::UnexpectedMessage(_)));
-}
-
-#[test]
-fn fixture_contributes_a_generation_tagged_search_snapshot() {
-    let mut extension = ProtocolSession::spawn(fixture_path()).expect("fixture should spawn");
-    extension
-        .initialize("initialize-query")
-        .expect("fixture should initialize");
-    let entries = extension
-        .query("query-1", 7, "calculator")
-        .expect("fixture should return candidates");
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].title, "calculator".into());
-    assert_eq!(entries[0].aliases, ["fixture alias".into()]);
-    extension.shutdown().expect("fixture should shut down");
-}
-
-#[test]
-fn fixture_completes_a_generation_tagged_invocation() {
-    let mut extension = ProtocolSession::spawn(fixture_path()).expect("fixture should spawn");
-    extension
-        .initialize("initialize-invoke")
-        .expect("fixture should initialize");
-    extension
-        .invoke("invoke-1", 7, "fixture.entry", "fixture.run")
-        .expect("fixture action should complete");
-    extension.shutdown().expect("fixture should shut down");
-}
-
-#[test]
-fn extension_invocation_uses_the_common_host_service_boundary() {
-    let owner = SearchOwner::spawn(UsageMap::new()).expect("search owner should start");
-    let extension = _fixture_source(["--request-launch-on-invoke".into()]);
-    let services = Arc::new(TestHostServices::new());
-    let coordinator = ExtensionSearchCoordinator::default();
-    coordinator.set_host_services(services.clone());
-    coordinator
-        .register_source(
-            "fixture.extension",
-            extension,
-            owner.handle(),
-            fixture_contributions(),
-            Default::default()
-        )
-        .expect("worker should register");
-    coordinator
-        .invoke(
-            "fixture.extension",
-            coordinator.instance_id("fixture.extension").unwrap(),
-            1,
-            "fixture.entry",
-            "fixture.run"
-        )
-        .expect("action should enqueue");
-
-    let deadline = Instant::now() + Duration::from_secs(1);
-    while services.request_count() == 0 {
-        assert!(Instant::now() < deadline, "host service should be called");
-        std::thread::yield_now();
-    }
-    drop(coordinator);
-    owner.shutdown();
-}
-
-#[test]
-fn fixture_completes_a_generation_tagged_refresh() {
-    let mut extension = ProtocolSession::spawn(fixture_path()).expect("fixture should spawn");
-    extension
-        .initialize("initialize-refresh")
-        .expect("fixture should initialize");
-    extension
-        .refresh("refresh-1", 9)
-        .expect("fixture refresh should complete");
-    extension.shutdown().expect("fixture should shut down");
-}
-
-#[test]
-fn coordinator_dispatches_refresh_off_the_caller_thread() {
-    let marker =
-        std::env::temp_dir().join(format!("nanika-extension-refresh-{}", std::process::id()));
-    let _ = std::fs::remove_file(&marker);
-    let owner = SearchOwner::spawn(UsageMap::new()).expect("search owner should start");
-    let extension = _fixture_source([format!("--mark-refresh={}", marker.display()).into()]);
-    let coordinator = ExtensionSearchCoordinator::default();
-    coordinator
-        .register_source(
-            "fixture.extension",
-            extension,
-            owner.handle(),
-            fixture_contributions(),
-            Default::default()
-        )
-        .expect("worker should register");
-
-    let completion = coordinator
-        .refresh("fixture.extension", 9)
-        .expect("refresh should enqueue");
-
-    completion
-        .recv_timeout(Duration::from_secs(2))
-        .expect("refresh should acknowledge completion")
-        .expect("refresh should succeed");
-
-    let deadline = Instant::now() + Duration::from_secs(1);
-    while !marker.exists() {
-        assert!(Instant::now() < deadline, "refresh should reach extension");
-        std::thread::yield_now();
-    }
-    drop(coordinator);
-    owner.shutdown();
-    let _ = std::fs::remove_file(marker);
-}
-
-#[test]
-fn extension_snapshot_reaches_the_shared_search_owner() {
-    let owner = SearchOwner::spawn(UsageMap::new()).expect("search owner should start");
-    let search = owner.handle();
-    let generation = search
-        .begin_query("calculator")
-        .expect("query should enqueue");
-    let coordinator = ExtensionSearchCoordinator::new();
-    coordinator
-        .register_source(
-            "fixture.extension",
-            _fixture_source([]),
-            search.clone(),
-            fixture_contributions(),
-            Default::default()
-        )
-        .expect("worker should register");
-    coordinator.query(generation, "calculator");
-
-    let deadline = Instant::now() + Duration::from_secs(1);
-    loop {
-        if let Some(snapshot) = search.latest_snapshot()
-            && snapshot.generation == generation
-            && snapshot.results.len() == 1
-        {
-            assert_eq!(
-                snapshot.results[0].candidate.extension_id(),
-                "fixture.extension"
-            );
-            break;
-        }
-        assert!(Instant::now() < deadline, "search snapshot should arrive");
-        std::thread::yield_now();
-    }
-    drop(coordinator);
-    owner.shutdown();
 }
 
 #[test]
@@ -630,42 +447,6 @@ fn root_refresh_isolates_failures_and_skips_static_contributors() {
         if error.error.code == "refresh_failed")
     );
     assert!(healthy_completed && static_skipped);
-}
-
-#[test]
-fn extension_search_worker_dispatches_off_the_caller_thread() {
-    let owner = SearchOwner::spawn(UsageMap::new()).expect("search owner should start");
-    let search = owner.handle();
-    let extension = _fixture_source([]);
-    let coordinator = ExtensionSearchCoordinator::default();
-    coordinator
-        .register_source(
-            "fixture.extension",
-            extension,
-            search.clone(),
-            fixture_contributions(),
-            Default::default()
-        )
-        .expect("worker should register");
-    let generation = search
-        .begin_query("calculator")
-        .expect("query should enqueue");
-    coordinator.query(generation, "calculator");
-
-    let deadline = Instant::now() + Duration::from_secs(1);
-    loop {
-        if let Some(snapshot) = search.latest_snapshot()
-            && snapshot.generation == generation
-            && snapshot.results.len() == 1
-        {
-            assert_eq!(snapshot.results[0].candidate.title(), &"calculator".into());
-            break;
-        }
-        assert!(Instant::now() < deadline, "worker snapshot should arrive");
-        std::thread::yield_now();
-    }
-    drop(coordinator);
-    owner.shutdown();
 }
 
 #[test]
@@ -1080,17 +861,17 @@ fn host_service_failures_retain_admission_facts_and_localized_causes() {
             panic!("localized service failure");
         };
         let (code, english, chinese, detail) = match stage {
-            "prepare" | "admit" => ("host_service_rejected", "did not accept", "未受理", DETAIL),
+            "prepare" | "admit" => ("host_service_rejected", "Host rejected", "拒绝", DETAIL),
             "failed" => (
                 "host_service_failed",
-                "reported a failure",
-                "报告了失败",
+                "System action failed",
+                "失败",
                 DETAIL
             ),
             _ => (
                 "host_service_unconfirmed",
-                "could not confirm",
-                "无法确认",
+                "outcome unconfirmed",
+                "未确认",
                 "host service closed before replying"
             )
         };

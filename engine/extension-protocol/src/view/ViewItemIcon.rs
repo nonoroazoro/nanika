@@ -15,3 +15,19 @@ pub enum ViewItemIcon {
     Package { path: String },
     Native(crate::IconReference)
 }
+
+impl ViewItemIcon {
+    pub(crate) fn validate(&self, field: &str) -> Result<(), String> {
+        if let Self::Package { path } = self
+            && !crate::is_valid_package_icon_path(path)
+        {
+            return Err(format!("{field} package icon path is invalid"));
+        }
+        if let Self::Native(reference) = self
+            && !reference.is_valid()
+        {
+            return Err(format!("{field} reference is invalid"));
+        }
+        Ok(())
+    }
+}

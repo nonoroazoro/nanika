@@ -33,8 +33,8 @@
 //!
 //! The host supplies `--data-root` and `--cache-root` scoped to the current extension identity,
 //! never the global Nanika roots. `TMPDIR`, `TMP` and `TEMP` point to that extension's cache/tmp.
-//! Configuration is host-managed in `config/extensions/<id>/settings.jsonc`; the ordinary
-//! state service uses one independent `extension-data/<id>/state.db` per extension.
+//! Configuration is host-managed in `<config_root>/extensions/<id>.jsonc`; the ordinary
+//! state service uses one independent `extensions/<id>/state.db` per extension under the data root.
 //! Domain databases and payloads belong below the supplied data root; icon caches below
 //! `cache-root/icons`. No state, configuration or temporary-directory migration is implicit.
 //! These namespaces isolate host-managed data, not arbitrary OS filesystem access by executables.

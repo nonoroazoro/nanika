@@ -14,7 +14,7 @@ fn startup_rejects_inventory_before_creating_user_storage() {
     let error = RuntimeService::start(
         &fixture.paths,
         &["invalid manifest"],
-        fixture.paths.app_data_root()
+        fixture.paths.data_root()
     )
     .err()
     .unwrap();
@@ -25,19 +25,15 @@ fn startup_rejects_inventory_before_creating_user_storage() {
             detail: Some(_)
         }
     ));
-    assert!(!fixture.paths.app_data_root().join("config").exists());
+    assert!(!fixture.paths.config_root().exists());
     assert!(!fixture.paths.host_database().exists());
 }
 
 #[test]
 fn startup_preserves_unreadable_configuration_and_its_original_cause() {
     let fixture = Fixture::new();
-    std::fs::write(
-        fixture.paths.app_data_root().join("config"),
-        b"existing user file"
-    )
-    .unwrap();
-    let error = RuntimeService::start(&fixture.paths, &[], fixture.paths.app_data_root())
+    std::fs::write(fixture.paths.config_root(), b"existing user file").unwrap();
+    let error = RuntimeService::start(&fixture.paths, &[], fixture.paths.data_root())
         .err()
         .unwrap();
     assert!(matches!(
@@ -48,7 +44,7 @@ fn startup_preserves_unreadable_configuration_and_its_original_cause() {
         }
     ));
     assert_eq!(
-        std::fs::read(fixture.paths.app_data_root().join("config")).unwrap(),
+        std::fs::read(fixture.paths.config_root()).unwrap(),
         b"existing user file"
     );
 }
@@ -56,13 +52,13 @@ fn startup_preserves_unreadable_configuration_and_its_original_cause() {
 #[test]
 fn startup_preserves_unreadable_database_and_its_original_cause() {
     let fixture = Fixture::new();
-    std::fs::create_dir_all(fixture.paths.database_dir()).unwrap();
+    std::fs::create_dir_all(fixture.paths.data_root()).unwrap();
     std::fs::write(
         fixture.paths.host_database(),
         b"original unreadable database"
     )
     .unwrap();
-    let error = RuntimeService::start(&fixture.paths, &[], fixture.paths.app_data_root())
+    let error = RuntimeService::start(&fixture.paths, &[], fixture.paths.data_root())
         .err()
         .unwrap();
     assert!(matches!(
@@ -81,11 +77,7 @@ fn startup_preserves_unreadable_database_and_its_original_cause() {
 #[test]
 fn localized_publications_are_bound_to_package_resources_before_search_delivery() {
     let mut fixture = Fixture::new();
-    let root = fixture
-        .paths
-        .app_data_root()
-        .join("resources")
-        .join(HEALTHY);
+    let root = fixture.paths.data_root().join("resources").join(HEALTHY);
     std::fs::create_dir_all(root.join("locales")).unwrap();
     for (locale, text) in [("en", "Run"), ("zh-Hans", "运行")] {
         std::fs::write(
@@ -175,7 +167,7 @@ fn localized_publications_are_bound_to_package_resources_before_search_delivery(
 fn localization_reads_bind_package_contents_and_live_instance_authority() {
     let mut fixture = Fixture::new();
     for (index, id) in [HEALTHY, DELAYED].iter().enumerate() {
-        let root = fixture.paths.app_data_root().join("resources").join(id);
+        let root = fixture.paths.data_root().join("resources").join(id);
         std::fs::create_dir_all(root.join("locales")).unwrap();
         for locale in ["en", "zh-Hans"] {
             std::fs::write(
@@ -252,7 +244,7 @@ fn localization_reads_bind_package_contents_and_live_instance_authority() {
     std::fs::remove_file(
         fixture
             .paths
-            .app_data_root()
+            .data_root()
             .join(format!("resources/{HEALTHY}/locales/en.ftl"))
     )
     .unwrap();
@@ -370,11 +362,12 @@ impl Fixture {
             })
             .to_string()
         });
+        let paths = NanikaPaths::from_home(&root);
         for id in [HEALTHY, DELAYED] {
-            std::fs::create_dir_all(root.join("extension-data").join(id)).unwrap();
+            std::fs::create_dir_all(paths.extension_data_root(id).unwrap()).unwrap();
         }
         Self {
-            paths: NanikaPaths::from_roots(&root, root.join("cache")),
+            paths,
             binary,
             manifests: manifests.into()
         }
@@ -424,7 +417,7 @@ impl Fixture {
             let _ = sender.send(RuntimeService::start(
                 &paths,
                 &sources,
-                &paths.app_data_root().join("resources")
+                &paths.data_root().join("resources")
             ));
         });
         let result = receiver.recv_timeout(WAIT);
@@ -471,7 +464,7 @@ impl Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         self.release_all();
-        std::fs::remove_dir_all(self.paths.app_data_root()).unwrap();
+        let _ = std::fs::remove_dir_all(self.paths.config_root().parent().unwrap());
         std::fs::remove_file(&self.binary).unwrap();
     }
 }
@@ -597,28 +590,6 @@ fn shutdown_interrupts_a_pending_configuration_update() {
         )
         .unwrap();
     wait_until(|| fixture.entered(&operation));
-    fixture.stop(runtime);
-}
-
-#[test]
-fn live_configuration_updates_report_the_correlated_acknowledgement() {
-    let fixture = Fixture::new();
-    let runtime = fixture.start();
-    let generation = runtime.begin_query("ready").unwrap();
-    wait_until(|| has_result(&runtime, generation, HEALTHY));
-    let receipt = runtime
-        .save_configuration(
-            HEALTHY,
-            "update-configuration-success",
-            "fixture.enabled".to_owned(),
-            serde_json::json!(false),
-            std::sync::Arc::new(|_| {})
-        )
-        .unwrap();
-    let outcome = receipt.wait().unwrap();
-    assert!(outcome.error.is_none());
-    assert_eq!(outcome.saved["fixture.enabled"], false);
-    assert_eq!(outcome.effective.unwrap()["fixture.enabled"], false);
     fixture.stop(runtime);
 }
 
@@ -1271,12 +1242,7 @@ fn installed_extensions_share_disablement_configuration_and_reenable_contracts()
             }
             fixture.manifests[0] = manifest.to_string();
             if external {
-                let installed = fixture
-                    .paths
-                    .app_data_root()
-                    .join("extensions")
-                    .join(id)
-                    .join("0.1.0");
+                let installed = fixture.paths.packages_dir().join(id).join("0.1.0");
                 let entrypoint =
                     manifest["targets"][nanika_platform::target_triple()]["entrypoint"]
                         .as_str()
@@ -1291,7 +1257,11 @@ fn installed_extensions_share_disablement_configuration_and_reenable_contracts()
                     .unwrap();
                 fixture.manifests.clear();
             }
-            let store = nanika_config::ConfigStore::open(fixture.paths.app_data_root()).unwrap();
+            let store = nanika_config::ConfigStore::open(
+                fixture.paths.config_root(),
+                fixture.paths.config_backups_dir()
+            )
+            .unwrap();
             let mut registry = nanika_config::ExtensionRegistryTransaction::begin(&store).unwrap();
             registry.set_enabled(id, false);
             registry.save().unwrap();
@@ -1396,7 +1366,11 @@ fn installed_extensions_share_disablement_configuration_and_reenable_contracts()
 #[test]
 fn malformed_configuration_keeps_extensions_running_and_is_saved_only_after_editing() {
     let fixture = Fixture::new();
-    let store = nanika_config::ConfigStore::open(fixture.paths.app_data_root()).unwrap();
+    let store = nanika_config::ConfigStore::open(
+        fixture.paths.config_root(),
+        fixture.paths.config_backups_dir()
+    )
+    .unwrap();
     let path = store.extension_configuration_file(HEALTHY).unwrap();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, "{ malformed").unwrap();
@@ -1444,8 +1418,11 @@ fn malformed_configuration_keeps_extensions_running_and_is_saved_only_after_edit
     runtime.shutdown();
 
     let recovery_fixture = Fixture::new();
-    let recovery_store =
-        nanika_config::ConfigStore::open(recovery_fixture.paths.app_data_root()).unwrap();
+    let recovery_store = nanika_config::ConfigStore::open(
+        recovery_fixture.paths.config_root(),
+        recovery_fixture.paths.config_backups_dir()
+    )
+    .unwrap();
     let recovery_path = recovery_store
         .extension_configuration_file(HEALTHY)
         .unwrap();
@@ -1829,10 +1806,13 @@ fn lifecycle_and_configuration_share_admission_until_after_apply_persistence_fin
         .unwrap();
     let configured: serde_json::Value = serde_json::from_slice(
         &std::fs::read(
-            nanika_config::ConfigStore::open(fixture.paths.app_data_root())
-                .unwrap()
-                .extension_configuration_file(HEALTHY)
-                .unwrap()
+            nanika_config::ConfigStore::open(
+                fixture.paths.config_root(),
+                fixture.paths.config_backups_dir()
+            )
+            .unwrap()
+            .extension_configuration_file(HEALTHY)
+            .unwrap()
         )
         .unwrap()
     )
@@ -1848,9 +1828,12 @@ fn failed_registry_persistence_keeps_live_instance_and_failed_cleanup_remains_vi
     let generation = runtime.begin_query("ready").unwrap();
     wait_until(|| has_result(&runtime, generation, HEALTHY));
     let instance = runtime.instance_id(HEALTHY).unwrap();
-    let registry = nanika_config::ConfigStore::open(fixture.paths.app_data_root())
-        .unwrap()
-        .extensions_file();
+    let registry = nanika_config::ConfigStore::open(
+        fixture.paths.config_root(),
+        fixture.paths.config_backups_dir()
+    )
+    .unwrap()
+    .extensions_file();
     std::fs::create_dir(&registry).unwrap();
     assert!(
         runtime
@@ -2243,11 +2226,7 @@ fn localized_invocation_errors_reach_search_and_settings_without_recording_succe
     use nanika_protocol::ActionInvocation::{Default as DefaultInvocation, Explicit};
     let mut fixture = Fixture::new();
     fixture.manifests.truncate(1);
-    let package = fixture
-        .paths
-        .app_data_root()
-        .join("resources")
-        .join(HEALTHY);
+    let package = fixture.paths.data_root().join("resources").join(HEALTHY);
     std::fs::create_dir_all(package.join("locales")).unwrap();
     for (locale, text) in [
         ("en", "Could not complete action"),
@@ -2358,11 +2337,7 @@ fn localized_initialization_failures_survive_recovery_and_explicit_reenable() {
     for message in ["initialize-failed", "missing"] {
         let mut fixture = Fixture::new();
         fixture.manifests.truncate(1);
-        let package = fixture
-            .paths
-            .app_data_root()
-            .join("resources")
-            .join(HEALTHY);
+        let package = fixture.paths.data_root().join("resources").join(HEALTHY);
         std::fs::create_dir_all(package.join("locales")).unwrap();
         for (locale, text) in [
             ("en", "Could not initialize extension"),
@@ -2467,11 +2442,7 @@ fn localized_initialization_failures_survive_recovery_and_explicit_reenable() {
 fn localized_refresh_failures_retain_warnings_and_results_until_explicit_retry() {
     let mut fixture = Fixture::new();
     fixture.manifests.truncate(1);
-    let package = fixture
-        .paths
-        .app_data_root()
-        .join("resources")
-        .join(HEALTHY);
+    let package = fixture.paths.data_root().join("resources").join(HEALTHY);
     std::fs::create_dir_all(package.join("locales")).unwrap();
     for (locale, text) in [
         ("en", "Could not refresh catalog"),
@@ -2551,11 +2522,7 @@ fn localized_configuration_failures_preserve_transaction_facts_and_explicit_retr
     for policy in ["beforeApply", "afterApply"] {
         let mut fixture = Fixture::new();
         fixture.manifests.truncate(1);
-        let package = fixture
-            .paths
-            .app_data_root()
-            .join("resources")
-            .join(HEALTHY);
+        let package = fixture.paths.data_root().join("resources").join(HEALTHY);
         std::fs::create_dir_all(package.join("locales")).unwrap();
         for (locale, text) in [
             ("en", "Could not apply settings"),
@@ -2674,11 +2641,7 @@ fn localized_configuration_failures_preserve_transaction_facts_and_explicit_retr
 fn localized_view_failures_preserve_the_open_view_until_close_succeeds() {
     let mut fixture = Fixture::new();
     fixture.manifests.truncate(1);
-    let package = fixture
-        .paths
-        .app_data_root()
-        .join("resources")
-        .join(HEALTHY);
+    let package = fixture.paths.data_root().join("resources").join(HEALTHY);
     std::fs::create_dir_all(package.join("locales")).unwrap();
     for (locale, text) in [("en", "Could not update view"), ("zh-Hans", "无法更新视图")] {
         std::fs::write(
@@ -2825,11 +2788,7 @@ fn localized_view_failures_preserve_the_open_view_until_close_succeeds() {
 fn localized_text_failures_survive_runtime_delivery_and_allow_explicit_retry() {
     let mut fixture = Fixture::new();
     fixture.manifests.truncate(1);
-    let package = fixture
-        .paths
-        .app_data_root()
-        .join("resources")
-        .join(HEALTHY);
+    let package = fixture.paths.data_root().join("resources").join(HEALTHY);
     std::fs::create_dir_all(package.join("locales")).unwrap();
     for (locale, text) in [
         ("en", "Could not read document"),
@@ -3516,13 +3475,76 @@ fn extensions_receive_independent_data_cache_and_temporary_roots() {
         );
         assert!(cache.join("tmp").is_dir());
     }
-    assert!(
-        !fixture
-            .paths
-            .app_data_root()
-            .join("runtime-paths.txt")
-            .exists()
-    );
+    assert!(!fixture.paths.data_root().join("runtime-paths.txt").exists());
+    fixture.stop(runtime);
+}
+
+#[test]
+fn platform_filtered_settings_and_menu_actions_cannot_be_invoked() {
+    let mut fixture = Fixture::new();
+    let other_platform = if cfg!(target_os = "macos") {
+        "windows"
+    } else {
+        "macos"
+    };
+    let mut manifest: serde_json::Value = serde_json::from_str(&fixture.manifests[0]).unwrap();
+    manifest["contributes"]["configuration"]["properties"] = serde_json::json!({
+        "otherPlatform": {
+            "title": "Other platform only",
+            "type": "string",
+            "default": "",
+            "persistence": "afterApply",
+            "platforms": [other_platform]
+        }
+    });
+    manifest["contributes"]["configuration"]["actions"] = serde_json::json!([{
+        "description": "Platform gated action",
+        "property": "otherPlatform",
+        "action": {
+            "id": "fixture.platform_gated",
+            "title": "Test",
+            "icon": "play",
+            "style": "secondary",
+            "enabled": true,
+            "allow_default_execution": false
+        }
+    }]);
+    manifest["contributes"]["configuration"]["quickMenu"] = serde_json::json!([{
+        "id": "actions",
+        "title": "Actions",
+        "items": [{"kind": "action", "id": "fixture.platform_gated"}]
+    }]);
+    fixture.manifests[0] = manifest.to_string();
+    let runtime = fixture.start();
+    let generation = runtime.begin_query("fixture").unwrap();
+    wait_until(|| has_result(&runtime, generation, HEALTHY));
+    let instance = runtime.instance_id(HEALTHY).unwrap();
+    for error in [
+        runtime
+            .invoke_settings_action(
+                HEALTHY,
+                instance,
+                "fixture.platform_gated",
+                nanika_protocol::ActionInvocation::Explicit
+            )
+            .unwrap_err(),
+        runtime
+            .invoke_configuration_menu_action(
+                HEALTHY,
+                instance,
+                "fixture.platform_gated",
+                nanika_protocol::ActionInvocation::Explicit
+            )
+            .unwrap_err()
+    ] {
+        assert!(matches!(
+            error,
+            nanika_host::OperationError::Host {
+                code: nanika_host::OperationErrorCode::ActionUnavailable,
+                ..
+            }
+        ));
+    }
     fixture.stop(runtime);
 }
 

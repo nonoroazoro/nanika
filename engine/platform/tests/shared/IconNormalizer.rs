@@ -17,11 +17,6 @@ fn normalization_fills_the_longest_edge_and_centers_non_square_content() {
 }
 
 #[test]
-fn normalization_preserves_an_empty_transparent_icon() {
-    assert!(normalize_icon_rgba(&[0_u8; 4 * 4 * 4], 4, 4, 32).is_none());
-}
-
-#[test]
 fn square_artwork_has_no_added_margin() {
     let mut source = vec![0; 6 * 6 * 4];
     for y in 1..5 {

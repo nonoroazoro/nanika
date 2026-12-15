@@ -9,8 +9,8 @@ fn invalid_localization_updates_preserve_the_active_package_and_registry() {
     let root = temporary_root("localization-rollback");
     cleanup(&root);
     std::fs::create_dir_all(&root).unwrap();
-    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
-    let store = ConfigStore::open(paths.app_data_root()).unwrap();
+    let paths = NanikaPaths::from_home(&root);
+    let store = ConfigStore::open(paths.config_root(), paths.config_backups_dir()).unwrap();
     let package = root.join("example.nanika");
     _package(
         &package,
@@ -50,8 +50,8 @@ fn invalid_localization_updates_preserve_the_active_package_and_registry() {
         assert_eq!(std::fs::read(store.extensions_file()).unwrap(), registry);
         assert!(
             !paths
-                .app_data_root()
-                .join("extensions/com.example.extension/1.1.0")
+                .packages_dir()
+                .join("com.example.extension/1.1.0")
                 .exists()
         );
         assert_eq!(
@@ -68,7 +68,7 @@ fn invalid_localization_updates_preserve_the_active_package_and_registry() {
         );
     }
     assert!(
-        std::fs::read_dir(paths.app_data_root().join("extensions"))
+        std::fs::read_dir(paths.packages_dir())
             .unwrap()
             .all(|entry| {
                 !entry
@@ -87,8 +87,8 @@ fn admitted_resources_survive_update_and_removed_source_files() {
     let root = temporary_root("localization-lifetime");
     cleanup(&root);
     std::fs::create_dir_all(&root).unwrap();
-    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
-    let store = ConfigStore::open(paths.app_data_root()).unwrap();
+    let paths = NanikaPaths::from_home(&root);
+    let store = ConfigStore::open(paths.config_root(), paths.config_backups_dir()).unwrap();
     let package = root.join("example.nanika");
     _package(
         &package,
@@ -160,8 +160,8 @@ fn declarations_and_missing_resources_fail_before_installation() {
     let root = temporary_root("localization-declarations");
     cleanup(&root);
     std::fs::create_dir_all(&root).unwrap();
-    let paths = NanikaPaths::from_roots(root.join("data"), root.join("cache"));
-    let store = ConfigStore::open(paths.app_data_root()).unwrap();
+    let paths = NanikaPaths::from_home(&root);
+    let store = ConfigStore::open(paths.config_root(), paths.config_backups_dir()).unwrap();
     let package = root.join("example.nanika");
     for (declaration, expected) in [
         (_declaration(), "locales/en.ftl"),
@@ -198,12 +198,7 @@ fn declarations_and_missing_resources_fail_before_installation() {
                 .unwrap()
                 .is_empty()
         );
-        assert!(
-            !paths
-                .app_data_root()
-                .join("extensions/com.example.extension")
-                .exists()
-        );
+        assert!(!paths.packages_dir().join("com.example.extension").exists());
     }
     cleanup(&root);
 }

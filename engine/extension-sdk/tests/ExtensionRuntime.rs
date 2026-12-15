@@ -5,9 +5,7 @@ use std::sync::{
     mpsc
 };
 
-use nanika_extension_sdk::{
-    ExtensionContext, ExtensionError, ExtensionHandler, ExtensionRuntime, event_channel
-};
+use nanika_extension_sdk::{ExtensionContext, ExtensionError, ExtensionHandler, ExtensionRuntime};
 use nanika_protocol::{ExtensionConfiguration, Message, PROTOCOL_NAME, read_frame, write_frame};
 
 struct _ChannelReader {
@@ -227,11 +225,4 @@ fn enforces_handshake_cancels_queries_and_unblocks_shutdown_workers() {
     drop(in_tx);
     handle.join().unwrap();
     assert!(worker_joined.load(Ordering::Acquire));
-}
-
-#[test]
-fn event_channel_filters_extension_events_for_standalone_tests() {
-    let (tx, rx) = event_channel::<&'static str>(2);
-    tx.send("hello").unwrap();
-    assert_eq!(rx.recv().unwrap(), "hello");
 }

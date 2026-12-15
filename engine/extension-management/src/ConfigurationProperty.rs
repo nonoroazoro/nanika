@@ -20,6 +20,11 @@ pub struct ConfigurationProperty {
     pub platforms: Vec<nanika_platform::TargetPlatform>,
     #[serde(default)]
     pub order: u16,
+    #[serde(default)]
+    pub advanced: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub placeholder: Option<nanika_protocol::LocalizedText>,
     #[serde(flatten)]
     pub schema: ConfigurationSchema
 }

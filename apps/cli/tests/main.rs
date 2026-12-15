@@ -20,7 +20,7 @@ fn diagnostics_export_contains_metadata_and_logs() {
         .expect("stray file should be written");
     let destination = root.join("diagnostics.zip");
 
-    export_diagnostics(&root, &destination).expect("diagnostics should export");
+    export_diagnostics(&logs, &destination).expect("diagnostics should export");
 
     let file = std::fs::File::open(&destination).expect("archive should exist");
     let mut archive = zip::ZipArchive::new(file).expect("archive should open");
@@ -40,11 +40,12 @@ fn diagnostics_export_contains_metadata_and_logs() {
 #[test]
 fn diagnostics_never_overwrites_the_destination() {
     let root = temporary_root("no-clobber");
-    std::fs::create_dir_all(root.join("logs")).expect("log directory should exist");
+    let logs = root.join("logs");
+    std::fs::create_dir_all(&logs).expect("log directory should exist");
     let destination = root.join("diagnostics.zip");
     std::fs::write(&destination, "keep").expect("destination fixture should exist");
 
-    assert!(export_diagnostics(&root, &destination).is_err());
+    assert!(export_diagnostics(&logs, &destination).is_err());
     assert_eq!(
         std::fs::read_to_string(&destination).expect("destination should remain readable"),
         "keep"

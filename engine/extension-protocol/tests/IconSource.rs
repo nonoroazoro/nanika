@@ -29,6 +29,13 @@ fn sources_have_one_unambiguous_wire_identity() {
 }
 
 #[test]
+fn icon_references_reject_paths() {
+    assert!(IconReference::new("application-fallback-v1").is_ok());
+    assert!(IconReference::new("../outside").is_err());
+    assert!(IconReference::new("folder/icon.png").is_err());
+}
+
+#[test]
 fn package_paths_cannot_address_host_files_or_urls() {
     for valid in ["icon.png", "assets/nested/icon-2.png"] {
         assert!(is_valid_package_icon_path(valid));

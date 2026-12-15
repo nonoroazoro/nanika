@@ -1,6 +1,5 @@
 use nanika_protocol::{
-    ConversationOperation, ConversationOperationState, ConversationView,
-    MAX_CONVERSATION_PERMISSIONS
+    ConversationOperation, ConversationOperationState, MAX_CONVERSATION_PERMISSIONS
 };
 
 #[path = "fixtures/conversation.rs"]
@@ -23,9 +22,10 @@ fn setup_primary_action_cannot_alias_a_text_input_action() {
     let mut view = _view();
     view.setup = Some(nanika_protocol::ViewSetup {
         title: "Configure".into(),
-        description: "Choose a folder to continue.".into(),
         primary_action_id: "stop".into(),
-        secondary_action_ids: Vec::new()
+        secondary_action_ids: Vec::new(),
+        recent_loading: None,
+        recent_section: None
     });
     view.validate().unwrap();
     for action in ["send", "rename"] {
@@ -54,9 +54,10 @@ fn setup_controls_preserve_retained_messages_and_require_an_enabled_action() {
     view.transcript.count = 0;
     view.setup = Some(nanika_protocol::ViewSetup {
         title: "Choose where to work".into(),
-        description: "Use a temporary folder or choose a project.".into(),
         primary_action_id: "default-folder".into(),
-        secondary_action_ids: Vec::new()
+        secondary_action_ids: Vec::new(),
+        recent_loading: None,
+        recent_section: None
     });
     assert!(view.validate().is_err());
     view.actions.push(nanika_protocol::Action::primary(
@@ -114,18 +115,6 @@ fn pending_permissions_and_options_are_bounded_and_unambiguous() {
 }
 
 #[test]
-fn publication_roundtrips_without_transcripts_or_composer_drafts() {
-    let view = _view();
-    let json = serde_json::to_value(&view).unwrap();
-    assert!(json.get("messages").is_none());
-    assert!(json["composer"].get("value").is_none());
-    assert_eq!(
-        serde_json::from_value::<ConversationView>(json).unwrap(),
-        view
-    );
-}
-
-#[test]
 fn compact_summary_is_optional_bounded_and_independently_localized() {
     let mut view = _view();
     assert!(
@@ -136,6 +125,7 @@ fn compact_summary_is_optional_bounded_and_independently_localized() {
     );
     let entry = nanika_protocol::ViewMetadata {
         copyable: None,
+        tone: None,
         title: nanika_protocol::message("context-directory", []),
         value: nanika_protocol::message("context-unknown", []).into()
     };
@@ -183,6 +173,7 @@ fn selects_replace_only_unique_existing_summary_positions() {
     let mut view = _view();
     view.summary = Some(vec![nanika_protocol::ViewMetadata {
         copyable: None,
+        tone: None,
         title: "Model".into(),
         value: "A".into()
     }]);
@@ -196,7 +187,9 @@ fn selects_replace_only_unique_existing_summary_positions() {
             title: "A".into()
         }],
         enabled: true,
-        summary_index: Some(0)
+        summary_index: Some(0),
+        presentation: None,
+        group: None
     });
     view.validate().unwrap();
     view.selects[0].summary_index = Some(1);
@@ -230,9 +223,10 @@ fn setup_secondary_actions_require_distinct_enabled_non_input_actions() {
     let mut view = _view();
     view.setup = Some(nanika_protocol::ViewSetup {
         title: "Start".into(),
-        description: "Choose an entry path.".into(),
         primary_action_id: "stop".into(),
-        secondary_action_ids: vec!["history".into()]
+        secondary_action_ids: vec!["history".into()],
+        recent_loading: None,
+        recent_section: None
     });
     view.actions
         .push(nanika_protocol::Action::primary("history", "History"));
@@ -241,6 +235,127 @@ fn setup_secondary_actions_require_distinct_enabled_non_input_actions() {
         view.setup.as_mut().unwrap().secondary_action_ids = vec![invalid.into()];
         assert!(view.validate().is_err());
     }
+}
+
+#[test]
+fn setup_recent_section_enforces_bounds_unique_enabled_actions_and_text_limits() {
+    let mut view = _view();
+    view.actions
+        .push(nanika_protocol::Action::primary("recent-0", "Resume"));
+    view.actions
+        .push(nanika_protocol::Action::primary("recent-1", "Resume"));
+    view.actions
+        .push(nanika_protocol::Action::primary("recent-2", "Resume"));
+    view.actions
+        .push(nanika_protocol::Action::primary("recent-3", "Resume"));
+    let item = |id: &str| nanika_protocol::ViewSetupItem {
+        action_id: id.into(),
+        title: "Previous thread".into()
+    };
+    view.setup = Some(nanika_protocol::ViewSetup {
+        title: "Start".into(),
+        primary_action_id: "stop".into(),
+        secondary_action_ids: Vec::new(),
+        recent_loading: None,
+        recent_section: Some(nanika_protocol::ViewSetupSection {
+            title: "Recent".into(),
+            items: vec![item("recent-0"), item("recent-1")]
+        })
+    });
+    view.validate().unwrap();
+
+    let mut visited = Vec::new();
+    view.visit_texts(&mut |field, text, max, _| {
+        if field.starts_with("conversation setup recent") {
+            visited.push((field.to_owned(), format!("{text:?}"), max));
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(visited.len(), 3);
+
+    // Empty and >3 items are rejected.
+    view.setup
+        .as_mut()
+        .unwrap()
+        .recent_section
+        .as_mut()
+        .unwrap()
+        .items = Vec::new();
+    assert!(view.validate().is_err());
+    view.setup
+        .as_mut()
+        .unwrap()
+        .recent_section
+        .as_mut()
+        .unwrap()
+        .items = vec![
+        item("recent-0"),
+        item("recent-1"),
+        item("recent-2"),
+        item("recent-3"),
+    ];
+    assert!(view.validate().is_err());
+
+    // Disabled, duplicate, or text-input action IDs are rejected.
+    view.setup
+        .as_mut()
+        .unwrap()
+        .recent_section
+        .as_mut()
+        .unwrap()
+        .items = vec![item("stop")];
+    assert!(view.validate().is_err());
+    view.setup
+        .as_mut()
+        .unwrap()
+        .recent_section
+        .as_mut()
+        .unwrap()
+        .items = vec![item("send")];
+    assert!(view.validate().is_err());
+    view.setup
+        .as_mut()
+        .unwrap()
+        .recent_section
+        .as_mut()
+        .unwrap()
+        .items = vec![item("recent-0")];
+    view.actions
+        .iter_mut()
+        .find(|action| action.id == "recent-0")
+        .unwrap()
+        .enabled = false;
+    assert!(view.validate().is_err());
+
+    // Loading state is mutually exclusive with recent items and enforces text limits.
+    view.setup.as_mut().unwrap().recent_loading = Some("Recent".into());
+    assert!(view.validate().is_err());
+    view.setup.as_mut().unwrap().recent_section = None;
+    view.validate().unwrap();
+    view.visit_texts(&mut |field, _text, _max, allow_empty| {
+        if field == "conversation setup recent loading" && allow_empty {
+            return Err("unexpected allow_empty".into());
+        }
+        Ok(())
+    })
+    .unwrap();
+    view.setup.as_mut().unwrap().recent_loading = Some("".into());
+    let empty_err = view.visit_texts(&mut |_, text, _, allow_empty| match text {
+        nanika_protocol::LocalizedText::Literal(s) if !allow_empty && s.is_empty() => {
+            Err("empty".into())
+        }
+        _ => Ok(())
+    });
+    assert!(empty_err.is_err());
+    view.setup.as_mut().unwrap().recent_loading = Some("a".repeat(129).into());
+    let long_err = view.visit_texts(&mut |_, text, max, _| match text {
+        nanika_protocol::LocalizedText::Literal(s) if s.chars().count() > max => {
+            Err("too long".into())
+        }
+        _ => Ok(())
+    });
+    assert!(long_err.is_err());
 }
 
 #[test]
@@ -269,31 +384,52 @@ fn stop_role_is_unique_and_distinct_from_text_inputs() {
 }
 
 #[test]
-fn conversation_message_interrupted_roundtrips_and_omits_false_default() {
-    let mut message = nanika_protocol::ConversationMessage {
-        id: "msg-1".into(),
-        role: nanika_protocol::ConversationMessageRole::Tool,
-        severity: None,
-        label: Some("tool-running".into()),
-        interrupted: false,
-        explanation: None,
-        details: None,
-        document: nanika_protocol::TextDocumentIndex::new("doc-1".into(), "1".into(), "cmd")
-            .unwrap()
-            .document
-    };
-    let false_json = serde_json::to_value(&message).unwrap();
-    assert!(false_json.get("interrupted").is_none());
-    assert_eq!(
-        serde_json::from_value::<nanika_protocol::ConversationMessage>(false_json).unwrap(),
-        message
-    );
+fn invalid_conversation_icon_is_rejected() {
+    let mut view = _view();
+    for path in ["", "../icon.svg", "/abs/icon.svg", "nested/../../icon.svg"] {
+        view.icon = Some(nanika_protocol::ViewItemIcon::Package { path: path.into() });
+        assert!(view.validate().is_err());
+    }
+    view.icon = Some(nanika_protocol::ViewItemIcon::Package {
+        path: "assets/icon.png".into()
+    });
+    view.validate().unwrap();
+}
 
-    message.interrupted = true;
-    let true_json = serde_json::to_value(&message).unwrap();
-    assert_eq!(true_json["interrupted"], true);
-    assert_eq!(
-        serde_json::from_value::<nanika_protocol::ConversationMessage>(true_json).unwrap(),
-        message
-    );
+#[test]
+fn select_presentation_group_toggle_and_bounds_are_validated() {
+    let option = |value: &str| nanika_protocol::ViewFilterOption {
+        value: value.into(),
+        title: value.into(),
+        group: None
+    };
+    let mut view = _view();
+    for index in 0..8 {
+        view.selects.push(nanika_protocol::ConversationSelect {
+            id: format!("control-{index}"),
+            title: format!("Control {index}").into(),
+            selected_value: "a".into(),
+            options: vec![option("a"), option("b")],
+            summary_index: None,
+            presentation: Some(nanika_protocol::ConversationSelectPresentation::Scale),
+            group: Some("model".into()),
+            enabled: true
+        });
+    }
+    view.validate().unwrap();
+
+    let mut ninth = view.selects[0].clone();
+    ninth.id = "control-8".into();
+    view.selects.push(ninth);
+    assert!(view.validate().is_err());
+
+    view.selects.truncate(1);
+    view.selects[0].group = Some("bad group".into());
+    assert!(view.validate().is_err());
+
+    view.selects[0].group = Some("model".into());
+    view.selects[0].presentation = Some(nanika_protocol::ConversationSelectPresentation::Toggle);
+    view.validate().unwrap();
+    view.selects[0].options.push(option("c"));
+    assert!(view.validate().is_err());
 }

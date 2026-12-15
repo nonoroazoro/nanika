@@ -15,20 +15,14 @@ pub(crate) mod startup;
 pub(crate) mod system_action;
 
 pub use fatal_error::report as report_fatal_error;
-pub use filesystem::{atomic_replace, companion_executable, make_executable, open_regular_file};
+pub use filesystem::{
+    atomic_replace, companion_executable, make_executable, open_nonblocking_regular_file,
+    open_regular_file
+};
 pub use instance::{acquire as acquire_instance, signal_activate};
 pub use process_tree::{ProcessTree, configure_process_command};
 pub use single_instance::SingleInstance;
 pub(crate) use startup::{set_enabled as set_startup_enabled, status as startup_status};
-
-/// Resolve macOS product roots using the application name rather than the bundle identifier.
-pub fn product_paths(product_name: &str) -> Option<crate::ProductPaths> {
-    let base = directories::BaseDirs::new()?;
-    Some(crate::ProductPaths::new(
-        base.data_local_dir().join(product_name),
-        base.cache_dir().join(product_name)
-    ))
-}
 
 /// Current native pasteboard revision used to distinguish host writes from external copies.
 pub fn clipboard_revision() -> u64 {
@@ -73,3 +67,118 @@ pub(crate) use executable_search::{
 
 mod motion;
 pub use motion::prefers_reduced_motion;
+
+/// Returns `true` when `path` is a macOS Finder Alias (or cannot be inspected safely).
+pub fn is_finder_alias(path: &std::path::Path) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
+        return true;
+    };
+    let mut buf = [0u8; _FINDER_INFO_LEN];
+    let rc = unsafe {
+        libc::getxattr(
+            c_path.as_ptr(),
+            c"com.apple.FinderInfo".as_ptr(),
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+            0,
+            libc::XATTR_NOFOLLOW
+        )
+    };
+    _finder_info_flag_from_xattr(rc, &buf, _K_IS_ALIAS)
+}
+
+/// Returns `true` when the open file descriptor refers to a macOS Finder Alias (or cannot be inspected safely).
+pub fn is_finder_alias_fd(fd: std::os::fd::RawFd) -> bool {
+    let mut buf = [0u8; _FINDER_INFO_LEN];
+    let rc = unsafe {
+        libc::fgetxattr(
+            fd,
+            c"com.apple.FinderInfo".as_ptr(),
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+            0,
+            0
+        )
+    };
+    _finder_info_flag_from_xattr(rc, &buf, _K_IS_ALIAS)
+}
+
+/// Returns `true` when `path` is a macOS bundle/package directory (or cannot be inspected safely).
+pub fn is_package_directory(path: &std::path::Path) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    if path.join("Contents").join("Info.plist").exists() {
+        return true;
+    }
+    let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
+        return true;
+    };
+    let mut buf = [0u8; _FINDER_INFO_LEN];
+    let rc = unsafe {
+        libc::getxattr(
+            c_path.as_ptr(),
+            c"com.apple.FinderInfo".as_ptr(),
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+            0,
+            libc::XATTR_NOFOLLOW
+        )
+    };
+    if _finder_info_flag_from_xattr(rc, &buf, _K_HAS_BUNDLE) {
+        return true;
+    }
+    _is_cfurl_package(path)
+}
+
+const _K_IS_ALIAS: u16 = 0x8000;
+const _K_HAS_BUNDLE: u16 = 0x2000;
+const _FINDER_INFO_LEN: usize = 32;
+
+fn _finder_info_flag_from_xattr(
+    rc: libc::ssize_t,
+    buf: &[u8; _FINDER_INFO_LEN],
+    mask: u16
+) -> bool {
+    if rc < 0 {
+        return !matches!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::ENOATTR | libc::ENOTSUP)
+        );
+    }
+    if (rc as usize) < 10 {
+        return false;
+    }
+    let flags = u16::from_be_bytes([buf[8], buf[9]]);
+    (flags & mask) != 0
+}
+
+fn _is_cfurl_package(path: &std::path::Path) -> bool {
+    use objc2_core_foundation::{CFBoolean, CFRetained, CFType, CFURL, kCFURLIsPackageKey};
+    use std::ptr::NonNull;
+
+    let Some(url) = CFURL::from_file_path(path) else {
+        return true;
+    };
+    let mut value: *const CFType = std::ptr::null();
+    let ok = unsafe {
+        url.resource_property_for_key(
+            kCFURLIsPackageKey,
+            (&raw mut value).cast(),
+            std::ptr::null_mut()
+        )
+    };
+    if !ok {
+        return true;
+    }
+    if value.is_null() {
+        return false;
+    }
+    let retained = unsafe { CFRetained::from_raw(NonNull::new_unchecked(value as *mut CFType)) };
+    retained
+        .downcast::<CFBoolean>()
+        .is_ok_and(|flag| flag.as_bool())
+}

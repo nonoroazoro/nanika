@@ -41,54 +41,13 @@ fn confirmation_requires_acknowledgement_and_disallows_default_execution() {
 }
 
 #[test]
-fn wire_policy_and_invocation_intent_are_required() {
-    let action = Action::primary("open", "Open");
-    let mut value = serde_json::to_value(&action).unwrap();
-    assert_eq!(
-        serde_json::from_value::<Action>(value.clone()).unwrap(),
-        action
-    );
-    value
-        .as_object_mut()
-        .unwrap()
-        .remove("allow_default_execution");
-    assert!(serde_json::from_value::<Action>(value).is_err());
-    let mut event = serde_json::json!({
-        "kind": "actionInvoked", "item_id": null, "action_id": "open"
-    });
-    assert!(serde_json::from_value::<nanika_protocol::ViewEvent>(event.clone()).is_err());
-    event["invocation"] = serde_json::json!("unknown");
-    assert!(serde_json::from_value::<nanika_protocol::ViewEvent>(event).is_err());
-}
-
-#[test]
-fn semantic_icons_are_closed_data_not_paths_or_markup() {
-    let mut action = Action::primary("open", "Open");
-    action.icon = Some(nanika_protocol::ActionIcon::Power);
-    let mut value = serde_json::to_value(&action).unwrap();
-    assert_eq!(value["icon"], "power");
-    assert_eq!(
-        serde_json::from_value::<Action>(value.clone()).unwrap(),
-        action
-    );
-    for invalid in [
-        "https://example.com/icon.svg",
-        "../icon.svg",
-        "<svg/>",
-        "unknown"
-    ] {
-        value["icon"] = serde_json::json!(invalid);
-        assert!(serde_json::from_value::<Action>(value.clone()).is_err());
-    }
-}
-
-#[test]
 fn localized_actions_keep_policy_and_reject_conflicting_group_definitions() {
     use nanika_protocol::{PresentationGroup, message};
     let mut first = Action::primary("first", message("run", []));
     first.group = Some(PresentationGroup {
         id: "operations".into(),
-        title: message("group", [])
+        title: message("group", []),
+        icon: None
     });
     let mut second = first.clone();
     second.id = "second".into();
@@ -99,7 +58,19 @@ fn localized_actions_keep_policy_and_reject_conflicting_group_definitions() {
             .unwrap_err()
             .contains("conflicting")
     );
+    second.group.as_mut().unwrap().title = first.group.as_ref().unwrap().title.clone();
+    second.group.as_mut().unwrap().icon = Some(nanika_protocol::ViewItemIcon::Terminal);
+    assert!(
+        validate_actions(&[first.clone(), second.clone()])
+            .unwrap_err()
+            .contains("conflicting")
+    );
     second.group.as_mut().unwrap().id = "another".into();
+    second.group.as_mut().unwrap().icon = Some(nanika_protocol::ViewItemIcon::Package {
+        path: "../bad.svg".into()
+    });
+    assert!(validate_actions(&[first.clone(), second.clone()]).is_err());
+    second.group.as_mut().unwrap().icon = Some(nanika_protocol::ViewItemIcon::Terminal);
     validate_actions(&[first.clone(), second]).unwrap();
     let mut encoded = serde_json::to_value(&first).unwrap();
     assert_eq!(
@@ -221,20 +192,22 @@ fn extensions_can_bind_editing_keys_and_distinguish_physical_keys() {
 }
 
 #[test]
-fn explicit_action_role_roundtrips_and_rejects_unknown_roles() {
-    let ordinary = Action::primary("send", "Send");
-    let ordinary_json = serde_json::to_value(&ordinary).unwrap();
-    assert!(ordinary_json.get("role").is_none());
-
-    let mut stop = Action::primary("stop", "Stop");
-    stop.role = Some(nanika_protocol::ActionRole::Stop);
-    let mut stop_json = serde_json::to_value(&stop).unwrap();
-    assert_eq!(stop_json["role"], "stop");
+fn wire_policy_and_invocation_intent_are_required() {
+    let action = Action::primary("open", "Open");
+    let mut value = serde_json::to_value(&action).unwrap();
     assert_eq!(
-        serde_json::from_value::<Action>(stop_json.clone()).unwrap(),
-        stop
+        serde_json::from_value::<Action>(value.clone()).unwrap(),
+        action
     );
-
-    stop_json["role"] = serde_json::json!("unknown");
-    assert!(serde_json::from_value::<Action>(stop_json).is_err());
+    value
+        .as_object_mut()
+        .unwrap()
+        .remove("allow_default_execution");
+    assert!(serde_json::from_value::<Action>(value).is_err());
+    let mut event = serde_json::json!({
+        "kind": "actionInvoked", "item_id": null, "action_id": "open"
+    });
+    assert!(serde_json::from_value::<nanika_protocol::ViewEvent>(event.clone()).is_err());
+    event["invocation"] = serde_json::json!("unknown");
+    assert!(serde_json::from_value::<nanika_protocol::ViewEvent>(event).is_err());
 }

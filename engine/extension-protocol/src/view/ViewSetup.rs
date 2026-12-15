@@ -6,7 +6,12 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ViewSetup {
     pub title: crate::LocalizedText,
-    pub description: crate::LocalizedText,
     pub primary_action_id: String,
-    pub secondary_action_ids: Vec<String>
+    pub secondary_action_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub recent_loading: Option<crate::LocalizedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub recent_section: Option<crate::ViewSetupSection>
 }

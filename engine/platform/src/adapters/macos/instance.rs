@@ -1,6 +1,7 @@
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, PipeReader, Read, Write};
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::net::UnixDatagram;
 use std::path::Path;
 use std::sync::mpsc;
@@ -12,14 +13,25 @@ const LOCK_FILE: &str = "nanika.instance.lock";
 const SOCKET_FILE: &str = "nanika.instance.sock";
 const ACTIVATE_REQUEST: u8 = b'a';
 
-pub fn acquire(_identity: &str, app_data_root: &Path) -> Result<InstanceRole, PlatformError> {
-    std::fs::create_dir_all(app_data_root)?;
+pub fn acquire(_identity: &str, runtime_root: &Path) -> Result<InstanceRole, PlatformError> {
+    let uid = unsafe { libc::geteuid() };
+    _open_verified_runtime_dir(runtime_root, uid, true)?;
     let mut lock_file = OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(app_data_root.join(LOCK_FILE))?;
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(runtime_root.join(LOCK_FILE))?;
+    if lock_file.metadata()?.uid() != uid {
+        return Err(PlatformError::Message(
+            "Instance lock file is not owned by the current user".to_owned()
+        ));
+    }
+    if unsafe { libc::fchmod(lock_file.as_raw_fd(), 0o600) } != 0 {
+        return Err(PlatformError::Io(std::io::Error::last_os_error()));
+    }
     if unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         let error = std::io::Error::last_os_error();
         if matches!(error.kind(), ErrorKind::WouldBlock) {
@@ -31,7 +43,7 @@ pub fn acquire(_identity: &str, app_data_root: &Path) -> Result<InstanceRole, Pl
     lock_file.set_len(0)?;
     lock_file.write_all(&std::process::id().to_le_bytes())?;
 
-    let activation_path = app_data_root.join(SOCKET_FILE);
+    let activation_path = runtime_root.join(SOCKET_FILE);
     match std::fs::remove_file(&activation_path) {
         Ok(()) => {}
         Err(error) if error.kind() == ErrorKind::NotFound => {}
@@ -56,15 +68,41 @@ pub fn acquire(_identity: &str, app_data_root: &Path) -> Result<InstanceRole, Pl
 
 pub fn signal_activate(
     _identity: &str,
-    app_data_root: &Path,
+    runtime_root: &Path,
     expected_pid: Option<u32>
 ) -> Result<(), PlatformError> {
-    let path = app_data_root.join(SOCKET_FILE);
+    let uid = unsafe { libc::geteuid() };
+    let path = runtime_root.join(SOCKET_FILE);
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut request = [0; 5];
     request[0] = ACTIVATE_REQUEST;
     request[1..].copy_from_slice(&expected_pid.unwrap_or(0).to_le_bytes());
     loop {
+        if let Ok(meta) = std::fs::symlink_metadata(runtime_root)
+            && (meta.file_type().is_symlink() || !meta.is_dir() || meta.uid() != uid)
+        {
+            return Err(PlatformError::Message(
+                "Runtime directory is invalid or not owned by the current user".to_owned()
+            ));
+        }
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) => {
+                use std::os::unix::fs::FileTypeExt;
+                if meta.file_type().is_symlink()
+                    || !meta.file_type().is_socket()
+                    || meta.uid() != uid
+                {
+                    return Err(PlatformError::Message(
+                        "Runtime socket is invalid or not owned by the current user".to_owned()
+                    ));
+                }
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+                continue;
+            }
+            Err(error) => return Err(PlatformError::Io(error))
+        }
         let socket = UnixDatagram::unbound()?;
         match socket.connect(&path) {
             Ok(()) => {}
@@ -79,9 +117,19 @@ pub fn signal_activate(
             }
             Err(error) => return Err(PlatformError::Io(error))
         }
+        _open_verified_runtime_dir(runtime_root, uid, false)?;
         if let Some(expected) = expected_pid {
+            let mut lock_file = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW)
+                .open(runtime_root.join(LOCK_FILE))?;
+            if lock_file.metadata()?.uid() != uid {
+                return Err(PlatformError::Message(
+                    "Instance lock file is not owned by the current user".to_owned()
+                ));
+            }
             let mut recorded = [0; 4];
-            std::fs::File::open(app_data_root.join(LOCK_FILE))?.read_exact(&mut recorded)?;
+            lock_file.read_exact(&mut recorded)?;
             if u32::from_le_bytes(recorded) != expected {
                 return Err(PlatformError::Message(
                     "Activation target changed".to_owned()
@@ -94,6 +142,42 @@ pub fn signal_activate(
             Err(error) => Err(PlatformError::Io(error))
         };
     }
+}
+
+fn _open_verified_runtime_dir(
+    runtime_root: &Path,
+    uid: libc::uid_t,
+    create: bool
+) -> Result<(), PlatformError> {
+    match std::fs::symlink_metadata(runtime_root) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err(PlatformError::Message(
+                    "Runtime directory must be a non-symlink directory".to_owned()
+                ));
+            }
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound && create => {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(runtime_root)?;
+        }
+        Err(error) => return Err(PlatformError::Io(error))
+    }
+    let dir = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(runtime_root)?;
+    if dir.metadata()?.uid() != uid {
+        return Err(PlatformError::Message(
+            "Runtime directory is not owned by the current user".to_owned()
+        ));
+    }
+    if create && unsafe { libc::fchmod(dir.as_raw_fd(), 0o700) } != 0 {
+        return Err(PlatformError::Io(std::io::Error::last_os_error()));
+    }
+    Ok(())
 }
 
 fn _run_event_loop(

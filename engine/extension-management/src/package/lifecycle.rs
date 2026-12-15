@@ -95,7 +95,7 @@ pub fn remove_extension(
             "built-in extensions cannot be removed".to_owned()
         ));
     }
-    let extensions_root = paths.app_data_root().join("extensions");
+    let extensions_root = paths.packages_dir();
     let extension_root = extensions_root.join(extension_id);
     validate_managed_path(&extensions_root, &extension_root)?;
     let removed_root =
@@ -146,7 +146,7 @@ pub fn repair_package_transaction(
     store: &ConfigStore
 ) -> Result<PackageRepairOutcome, ExtensionPackageError> {
     let mut registry = acquire_registry_lock(store)?;
-    let extensions_root = paths.app_data_root().join("extensions");
+    let extensions_root = paths.packages_dir();
     fs::create_dir_all(&extensions_root)?;
     let Some(transaction) = PackageTransaction::load(&extensions_root)? else {
         return Ok(PackageRepairOutcome::NothingToRepair);
@@ -180,7 +180,7 @@ fn _apply_package(
     operation: PackageOperation
 ) -> Result<InstalledExtension, ExtensionPackageError> {
     validate_package_path(package_path)?;
-    let extension_root = paths.app_data_root().join("extensions");
+    let extension_root = paths.packages_dir();
     fs::create_dir_all(&extension_root)?;
     let staged_package = StagedPackage::create(
         package_path,

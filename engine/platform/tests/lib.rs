@@ -81,6 +81,126 @@ mod instance {
         assert!(signal_activate(&identity, &root, Some(std::process::id())).is_err());
         let _ = std::fs::remove_dir_all(root);
     }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn acquires_and_signals_reject_symlinked_runtime_or_lock_paths() {
+        let base =
+            std::env::temp_dir().join(format!("nanika-symlink-guard-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let outside = base.join("outside");
+        let runtime_link = base.join("runtime-link");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, &runtime_link).unwrap();
+        assert!(acquire_instance("com.nanika.symlink", &runtime_link).is_err());
+        assert!(signal_activate("com.nanika.symlink", &runtime_link, None).is_err());
+
+        let runtime_dir = base.join("runtime-dir");
+        std::fs::create_dir_all(&runtime_dir).unwrap();
+        let outside_lock = base.join("outside-lock");
+        std::fs::write(&outside_lock, [0_u8; 4]).unwrap();
+        std::os::unix::fs::symlink(&outside_lock, runtime_dir.join("nanika.instance.lock"))
+            .unwrap();
+        assert!(acquire_instance("com.nanika.symlink", &runtime_dir).is_err());
+
+        let outside_sock = base.join("outside.sock");
+        std::fs::write(&outside_sock, b"").unwrap();
+        std::os::unix::fs::symlink(&outside_sock, runtime_dir.join("nanika.instance.sock"))
+            .unwrap();
+        assert!(signal_activate("com.nanika.symlink", &runtime_dir, None).is_err());
+
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[allow(unsafe_code)]
+    #[test]
+    fn finder_alias_and_package_directory_inspect_xattrs_and_bundle_structure() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+
+        let base = std::env::temp_dir().join(format!("nanika-finder-flags-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+
+        let plain = base.join("plain.txt");
+        std::fs::write(&plain, b"hello").unwrap();
+        assert!(!nanika_platform::is_finder_alias(&plain));
+
+        let set_finder_info = |path: &std::path::Path, bytes: &[u8; 32]| {
+            let c_path = CString::new(path.as_os_str().as_bytes()).unwrap();
+            let rc = unsafe {
+                libc::setxattr(
+                    c_path.as_ptr(),
+                    c"com.apple.FinderInfo".as_ptr(),
+                    bytes.as_ptr().cast(),
+                    bytes.len(),
+                    0,
+                    libc::XATTR_NOFOLLOW
+                )
+            };
+            assert_eq!(
+                rc,
+                0,
+                "setxattr failed: {}",
+                std::io::Error::last_os_error()
+            );
+        };
+
+        let non_alias = base.join("non_alias.txt");
+        std::fs::write(&non_alias, b"hello").unwrap();
+        let mut non_alias_info = [0u8; 32];
+        non_alias_info[8] = 0x20;
+        set_finder_info(&non_alias, &non_alias_info);
+        assert!(!nanika_platform::is_finder_alias(&non_alias));
+
+        let file = std::fs::File::open(&non_alias).unwrap();
+        use std::os::fd::AsRawFd;
+        assert!(!nanika_platform::is_finder_alias_fd(file.as_raw_fd()));
+
+        let alias = base.join("alias.txt");
+        std::fs::write(&alias, b"hello").unwrap();
+        let mut alias_info = [0u8; 32];
+        alias_info[8] = 0x80;
+        set_finder_info(&alias, &alias_info);
+        assert!(nanika_platform::is_finder_alias(&alias));
+        let alias_file = std::fs::File::open(&alias).unwrap();
+        assert!(nanika_platform::is_finder_alias_fd(alias_file.as_raw_fd()));
+
+        let regular_dir = base.join("folder");
+        std::fs::create_dir_all(&regular_dir).unwrap();
+        assert!(!nanika_platform::is_package_directory(&regular_dir));
+
+        let bundle_dir = base.join("disguised");
+        std::fs::create_dir_all(&bundle_dir).unwrap();
+        let mut bundle_info = [0u8; 32];
+        bundle_info[8] = 0x20;
+        set_finder_info(&bundle_dir, &bundle_info);
+        assert!(nanika_platform::is_package_directory(&bundle_dir));
+
+        let plist_dir = base.join("plist_bundle");
+        std::fs::create_dir_all(plist_dir.join("Contents")).unwrap();
+        std::fs::write(plist_dir.join("Contents").join("Info.plist"), b"<plist/>").unwrap();
+        assert!(nanika_platform::is_package_directory(&plist_dir));
+
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn distinct_runtime_roots_with_same_identity_are_isolated() {
+        let identity = format!("com.nanika.isolated.{}", std::process::id());
+        let base = std::env::temp_dir().join(&identity);
+        let _ = std::fs::remove_dir_all(&base);
+        let root_a = base.join("a");
+        let root_b = base.join("b");
+        let role_a = acquire_instance(&identity, &root_a).expect("root A should acquire primary");
+        let role_b = acquire_instance(&identity, &root_b).expect("root B should acquire primary");
+        assert!(matches!(role_a, InstanceRole::Primary(_)));
+        assert!(matches!(role_b, InstanceRole::Primary(_)));
+        drop(role_b);
+        drop(role_a);
+        let _ = std::fs::remove_dir_all(base);
+    }
 }
 
 mod filesystem {

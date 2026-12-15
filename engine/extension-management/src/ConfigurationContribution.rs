@@ -37,6 +37,16 @@ impl ConfigurationContribution {
                 return Err(format!("invalid configuration platforms for {key}"));
             }
             property.schema.validate_definition()?;
+            if property.placeholder.is_some()
+                && !matches!(
+                    property.schema.value_type,
+                    crate::ConfigurationValueType::String
+                )
+            {
+                return Err(format!(
+                    "configuration property {key} placeholder requires a string schema"
+                ));
+            }
             property
                 .schema
                 .validate_value(&property.default)
@@ -51,6 +61,7 @@ impl ConfigurationContribution {
                 .map(|item| item.action.clone())
                 .collect::<Vec<_>>()
         )?;
+        let mut bound_properties = HashSet::new();
         for item in &self.actions {
             if item.action.allow_default_execution {
                 return Err("settings actions require explicit invocation".into());
@@ -59,6 +70,34 @@ impl ConfigurationContribution {
                 && item.action.confirmation_title.is_none()
             {
                 return Err("destructive settings actions require confirmation".into());
+            }
+            if let Some(property) = &item.property {
+                if item.action.style == nanika_protocol::ActionStyle::Destructive
+                    || item.action.confirmation_title.is_some()
+                {
+                    return Err(
+                        "inline property actions cannot be destructive or request confirmation"
+                            .into()
+                    );
+                }
+                let Some(target) = self.properties.get(property) else {
+                    return Err(format!(
+                        "settings action references unknown property: {property}"
+                    ));
+                };
+                if !matches!(
+                    target.schema.value_type,
+                    crate::ConfigurationValueType::String
+                ) {
+                    return Err(format!(
+                        "inline settings action property {property} must be a string setting"
+                    ));
+                }
+                if !bound_properties.insert(property) {
+                    return Err(format!(
+                        "multiple settings actions cannot bind to property: {property}"
+                    ));
+                }
             }
         }
         self._validate_quick_menu()?;
@@ -85,12 +124,19 @@ impl ConfigurationContribution {
         visible.properties.retain(|_, property| {
             property.platforms.is_empty() || property.platforms.contains(&platform)
         });
+        visible.actions.retain(|item| {
+            item.property
+                .as_ref()
+                .is_none_or(|key| visible.properties.contains_key(key))
+        });
         for group in &mut visible.quick_menu {
             group.items.retain(|item| match item {
                 crate::ConfigurationMenuItem::Toggle { key } => {
                     visible.properties.contains_key(key)
                 }
-                crate::ConfigurationMenuItem::Action { .. } => true
+                crate::ConfigurationMenuItem::Action { id } => {
+                    visible.actions.iter().any(|action| action.action.id == *id)
+                }
             });
         }
         visible.quick_menu.retain(|group| !group.items.is_empty());
@@ -119,6 +165,35 @@ impl ConfigurationContribution {
         self.quick_menu
             .iter()
             .any(|group| group.items.contains(item))
+    }
+
+    pub fn visible_action_for_platform(
+        &self,
+        action_id: &str,
+        platform: nanika_platform::TargetPlatform
+    ) -> Option<&crate::SettingsAction> {
+        self.actions.iter().find(|item| {
+            item.action.id == action_id
+                && item.property.as_ref().is_none_or(|key| {
+                    self.properties.get(key).is_some_and(|property| {
+                        property.platforms.is_empty() || property.platforms.contains(&platform)
+                    })
+                })
+        })
+    }
+
+    pub fn exposes_menu_action_for_platform(
+        &self,
+        action_id: &str,
+        platform: nanika_platform::TargetPlatform
+    ) -> bool {
+        self.visible_action_for_platform(action_id, platform)
+            .is_some()
+            && self.quick_menu.iter().any(|group| {
+                group.items.iter().any(|item| {
+                    matches!(item, crate::ConfigurationMenuItem::Action { id } if id == action_id)
+                })
+            })
     }
 
     /// Validate every rendered field before admission, then retain every source name for search.
@@ -175,6 +250,9 @@ impl ConfigurationContribution {
             search.insert(format!("field:{key}"), values);
         }
         for item in &self.actions {
+            if item.property.is_some() {
+                continue;
+            }
             let mut values = Vec::new();
             for text in std::iter::once(&item.action.title)
                 .chain(item.action.group.as_ref().map(|group| &group.title))
@@ -210,6 +288,9 @@ impl ConfigurationContribution {
             if let Some(description) = &property.description {
                 visitor(&format!("properties.{key}.description"), description, 512)?;
             }
+            if let Some(placeholder) = &property.placeholder {
+                visitor(&format!("properties.{key}.placeholder"), placeholder, 128)?;
+            }
         }
         for item in &self.actions {
             visitor(
@@ -224,6 +305,13 @@ impl ConfigurationContribution {
                     128
                 )?;
             }
+            if let Some(label) = &item.success_label {
+                visitor(
+                    &format!("actions.{}.successLabel", item.action.id),
+                    label,
+                    128
+                )?;
+            }
         }
         for group in &self.quick_menu {
             visitor(&format!("quickMenu.{}.title", group.id), &group.title, 128)?;
@@ -232,27 +320,16 @@ impl ConfigurationContribution {
     }
 
     fn _validate_groups(&self) -> Result<(), String> {
-        let mut definitions = self
+        let definitions = self
             .properties
             .values()
-            .filter_map(|property| property.group.clone())
+            .filter_map(|property| property.group.as_ref())
             .chain(
                 self.actions
                     .iter()
-                    .filter_map(|item| item.action.group.clone())
-            )
-            .collect::<Vec<_>>();
-        let mut menus = HashSet::new();
-        for group in &self.quick_menu {
-            if !menus.insert(&group.id) {
-                return Err("duplicate configuration menu group id".into());
-            }
-            definitions.push(nanika_protocol::PresentationGroup {
-                id: group.id.clone(),
-                title: group.title.clone()
-            });
-        }
-        nanika_protocol::PresentationGroup::validate_definitions(&definitions)
+                    .filter_map(|item| item.action.group.as_ref())
+            );
+        validate_presentation_groups(definitions, &self.quick_menu)
     }
 
     fn _validate_quick_menu(&self) -> Result<(), String> {
@@ -290,6 +367,32 @@ impl ConfigurationContribution {
         }
         Ok(())
     }
+}
+
+pub(crate) fn validate_presentation_groups<'a>(
+    definitions: impl IntoIterator<Item = &'a nanika_protocol::PresentationGroup>,
+    quick_menu: &[crate::ConfigurationMenuGroup]
+) -> Result<(), String> {
+    let definitions: Vec<_> = definitions.into_iter().collect();
+    nanika_protocol::PresentationGroup::validate_definitions(definitions.iter().copied())?;
+    let by_id: std::collections::BTreeMap<_, _> = definitions
+        .into_iter()
+        .map(|group| (&group.id, &group.title))
+        .collect();
+    let mut menus = HashSet::new();
+    for group in quick_menu {
+        nanika_protocol::PresentationGroup::validate_id(&group.id)?;
+        if !menus.insert(&group.id) {
+            return Err("duplicate configuration menu group id".into());
+        }
+        group.title.validate_literals(|_| Ok(()))?;
+        if let Some(existing) = by_id.get(&group.id)
+            && *existing != &group.title
+        {
+            return Err("conflicting presentation group titles for the same id".into());
+        }
+    }
+    Ok(())
 }
 
 fn validate_text(

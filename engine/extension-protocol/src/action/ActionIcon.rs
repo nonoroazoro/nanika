@@ -17,5 +17,6 @@ pub enum ActionIcon {
     Plus,
     History,
     Pencil,
+    Play,
     Trash
 }

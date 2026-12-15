@@ -32,18 +32,19 @@ fn run() -> Result<String, String> {
     let paths = nanika_storage::NanikaPaths::discover()
         .ok_or_else(|| "failed to resolve platform data directories".to_owned())?;
     if let Command::Diagnostics(destination) = &command {
-        export_diagnostics(paths.app_data_root(), destination)?;
+        export_diagnostics(paths.logs_root(), destination)?;
         return Ok(format!("exported diagnostics to {}", destination.display()));
     }
     let instance = nanika_platform::acquire_instance(
         nanika_foundation::PROJECT_IDENTITY.bundle_id,
-        paths.app_data_root()
+        paths.runtime_root()
     )
     .map_err(|error| error.to_string())?;
     let InstanceRole::Primary(_instance) = instance else {
         return Err("close the running Nanika host before changing extensions".to_owned());
     };
-    let store = ConfigStore::open(paths.app_data_root()).map_err(|error| error.to_string())?;
+    let store = ConfigStore::open(paths.config_root(), paths.config_backups_dir())
+        .map_err(|error| error.to_string())?;
     let built_in_ids = nanika_builtin_inventory::MANIFESTS
         .iter()
         .map(|source| {
@@ -104,7 +105,7 @@ fn run() -> Result<String, String> {
     }
 }
 
-fn export_diagnostics(app_data_root: &Path, destination: &Path) -> Result<(), String> {
+fn export_diagnostics(log_root: &Path, destination: &Path) -> Result<(), String> {
     if destination.exists() {
         return Err("diagnostic destination already exists".to_owned());
     }
@@ -148,8 +149,7 @@ fn export_diagnostics(app_data_root: &Path, destination: &Path) -> Result<(), St
             })
             .map_err(|error| error.to_string())?;
 
-        let log_root = app_data_root.join("logs");
-        let log_root_metadata = fs::symlink_metadata(&log_root);
+        let log_root_metadata = fs::symlink_metadata(log_root);
         if log_root_metadata
             .as_ref()
             .is_ok_and(|metadata| metadata.file_type().is_dir())

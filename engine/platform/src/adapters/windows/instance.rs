@@ -30,9 +30,10 @@ unsafe extern "system" fn window_proc(
 
 pub fn acquire(
     identity: &str,
-    _app_data_root: &std::path::Path
+    runtime_root: &std::path::Path
 ) -> Result<InstanceRole, PlatformError> {
-    let mutex_name = to_wide(&format!("Local\\{identity}"));
+    let scoped = _scoped_identity(identity, runtime_root);
+    let mutex_name = to_wide(&format!("Local\\{scoped}"));
     let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, mutex_name.as_ptr()) };
     if mutex.is_null() {
         return Err(os_error("CreateMutexW"));
@@ -46,7 +47,7 @@ pub fn acquire(
 
     let (events, event_receiver) = mpsc::channel();
     let (ready_sender, ready_receiver) = mpsc::sync_channel(1);
-    let thread_identity = identity.to_owned();
+    let thread_identity = scoped;
     let event_thread = match std::thread::Builder::new()
         .name("nanika-instance-events".to_owned())
         .spawn(move || run_event_loop(&thread_identity, events, ready_sender))
@@ -87,11 +88,12 @@ pub fn acquire(
 
 pub fn signal_activate(
     identity: &str,
-    _app_data_root: &std::path::Path,
+    runtime_root: &std::path::Path,
     expected_pid: Option<u32>
 ) -> Result<(), PlatformError> {
-    let class_name = to_wide(&format!("{identity}.activation"));
-    let window_name = to_wide(identity);
+    let scoped = _scoped_identity(identity, runtime_root);
+    let class_name = to_wide(&format!("{scoped}.activation"));
+    let window_name = to_wide(&scoped);
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         let window = unsafe {
@@ -210,6 +212,92 @@ fn create_activation_window(identity: &str) -> Result<HWND, PlatformError> {
         return Err(os_error("CreateWindowExW"));
     }
     Ok(window)
+}
+
+fn _normalize_scope_path(path: &std::path::Path) -> std::path::PathBuf {
+    let lexical = _lexical_normalize_absolute(path);
+    let mut existing = Some(lexical.as_path());
+    let mut tail = Vec::new();
+    while let Some(candidate) = existing {
+        if let Ok(canonical) = std::fs::canonicalize(candidate) {
+            let mut normalized = canonical;
+            for component in tail.into_iter().rev() {
+                normalized.push(component);
+            }
+            return normalized;
+        }
+        let Some(name) = candidate.file_name() else {
+            break;
+        };
+        tail.push(name.to_os_string());
+        existing = candidate.parent();
+    }
+    lexical
+}
+
+fn _lexical_normalize_absolute(path: &std::path::Path) -> std::path::PathBuf {
+    use std::path::Component;
+
+    let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut normalized = std::path::PathBuf::new();
+    for component in abs.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !matches!(
+                    normalized.components().next_back(),
+                    Some(Component::Prefix(_) | Component::RootDir) | None
+                ) {
+                    normalized.pop();
+                }
+            }
+            other => normalized.push(other.as_os_str())
+        }
+    }
+    normalized
+}
+
+fn _scoped_identity(identity: &str, runtime_root: &std::path::Path) -> String {
+    use std::path::{Component, Prefix};
+
+    let normalized = _normalize_scope_path(runtime_root);
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mut push_bytes = |bytes: &[u8]| {
+        for &byte in bytes {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+        hash ^= u64::from(b'\0');
+        hash = hash.wrapping_mul(0x100000001b3);
+    };
+    for component in normalized.components() {
+        match component {
+            Component::Prefix(prefix) => match prefix.kind() {
+                Prefix::VerbatimDisk(drive) | Prefix::Disk(drive) => {
+                    let text = format!("{}:", (drive as char).to_ascii_lowercase());
+                    push_bytes(text.as_bytes());
+                }
+                Prefix::VerbatimUNC(server, share) | Prefix::UNC(server, share) => {
+                    let server = server.to_string_lossy().to_lowercase();
+                    let share = share.to_string_lossy().to_lowercase();
+                    push_bytes(format!(r"\\{server}\{share}").as_bytes());
+                }
+                Prefix::Verbatim(name) => {
+                    let text = name.to_string_lossy().to_lowercase();
+                    push_bytes(text.as_bytes());
+                }
+                Prefix::DeviceNS(name) => {
+                    let text = name.to_string_lossy().to_lowercase();
+                    push_bytes(text.as_bytes());
+                }
+            },
+            other => {
+                let text = other.as_os_str().to_string_lossy().to_lowercase();
+                push_bytes(text.as_bytes());
+            }
+        }
+    }
+    format!("{identity}.{hash:016x}")
 }
 
 fn to_wide(value: &str) -> Vec<u16> {
