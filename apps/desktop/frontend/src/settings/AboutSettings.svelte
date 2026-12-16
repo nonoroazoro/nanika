@@ -1,6 +1,6 @@
 <script lang="ts">
 import { localization } from "../localization/state.svelte";
-import appIcon from "../../../shell/icons/icon.svg";
+import appIcon from "../../../shell/icons/icon.png";
 import { settingsAnchor } from "./anchor";
 
 const { version }: { version: string; } = $props();
