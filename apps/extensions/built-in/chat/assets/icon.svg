@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <path id="squircle" d="M 154 16 H 358 C 412 16 444 25 465.5 46.5 C 487 68 496 100 496 154 V 358 C 496 412 487 444 465.5 465.5 C 444 487 412 496 358 496 H 154 C 100 496 68 487 46.5 465.5 C 25 444 16 412 16 358 V 154 C 16 100 25 68 46.5 46.5 C 68 25 100 16 154 16 Z"/>
+    <clipPath id="plate-clip"><use href="#squircle"/></clipPath>
+
+    <path id="bubble-shape" d="M 160 128 H 352 C 383 128 408 153 408 184 V 290 C 408 321 383 346 352 346 H 196 C 175 370 150 385 128 391 C 121 393 116 386 120 380 C 129 364 133 349 132 337 C 114 328 104 310 104 290 V 184 C 104 153 129 128 160 128 Z"/>
+    <path id="star-main" d="M 242 160 C 242 206 272 236 318 236 C 272 236 242 266 242 312 C 242 266 212 236 166 236 C 212 236 242 206 242 160 Z"/>
+    <path id="star-small" d="M 330 158 C 330 174 340 184 356 184 C 340 184 330 194 330 210 C 330 194 320 184 304 184 C 320 184 330 174 330 158 Z"/>
+
+    <linearGradient id="plate-bg" x1="56" y1="36" x2="456" y2="476" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#52c4ff"/>
+      <stop offset="0.50" stop-color="#8b6eff"/>
+      <stop offset="1" stop-color="#f26ba8"/>
+    </linearGradient>
+    <radialGradient id="top-sheen" cx="50%" cy="2%" r="70%">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="plate-depth" x1="256" y1="300" x2="256" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3c1275" stop-opacity="0"/>
+      <stop offset="1" stop-color="#3c1275" stop-opacity="0.16"/>
+    </linearGradient>
+    <linearGradient id="rim-top" x1="256" y1="16" x2="256" y2="280" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.62"/>
+      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rim-bottom" x1="256" y1="310" x2="256" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2c0e63" stop-opacity="0"/>
+      <stop offset="1" stop-color="#2c0e63" stop-opacity="0.26"/>
+    </linearGradient>
+
+    <linearGradient id="bubble-glass" x1="256" y1="128" x2="256" y2="391" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.40"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.18"/>
+    </linearGradient>
+    <linearGradient id="bubble-rim" x1="256" y1="128" x2="256" y2="391" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.92"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.34"/>
+    </linearGradient>
+    <linearGradient id="sparkle-pearl" x1="242" y1="158" x2="242" y2="312" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.6" stop-color="#f5f7ff"/>
+      <stop offset="1" stop-color="#e4eaff"/>
+    </linearGradient>
+
+    <filter id="back-shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <feOffset in="SourceAlpha" dx="0" dy="4"/>
+      <feGaussianBlur stdDeviation="3.5" result="b1"/>
+      <feFlood flood-color="#2c106e" flood-opacity="0.26"/>
+      <feComposite in2="b1" operator="in" result="s1"/>
+      <feOffset in="SourceAlpha" dx="0" dy="14"/>
+      <feGaussianBlur stdDeviation="12" result="b2"/>
+      <feFlood flood-color="#2c106e" flood-opacity="0.22"/>
+      <feComposite in2="b2" operator="in" result="s2"/>
+      <feMerge>
+        <feMergeNode in="s2"/>
+        <feMergeNode in="s1"/>
+      </feMerge>
+    </filter>
+    <filter id="sparkle-shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="6" result="gb"/>
+      <feFlood flood-color="#ffffff" flood-opacity="0.45"/>
+      <feComposite in2="gb" operator="in" result="glow"/>
+      <feOffset in="SourceAlpha" dx="0" dy="4"/>
+      <feGaussianBlur stdDeviation="3.5" result="b1"/>
+      <feFlood flood-color="#2c106e" flood-opacity="0.28"/>
+      <feComposite in2="b1" operator="in" result="s1"/>
+      <feOffset in="SourceAlpha" dx="0" dy="12"/>
+      <feGaussianBlur stdDeviation="10" result="b2"/>
+      <feFlood flood-color="#2c106e" flood-opacity="0.22"/>
+      <feComposite in2="b2" operator="in" result="s2"/>
+      <feMerge>
+        <feMergeNode in="s2"/>
+        <feMergeNode in="s1"/>
+        <feMergeNode in="glow"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#plate-clip)">
+    <rect x="16" y="16" width="480" height="480" fill="url(#plate-bg)"/>
+    <rect x="16" y="16" width="480" height="480" fill="url(#top-sheen)"/>
+    <rect x="16" y="16" width="480" height="480" fill="url(#plate-depth)"/>
+    <use href="#squircle" stroke="url(#rim-top)" stroke-width="4"/>
+    <use href="#squircle" stroke="url(#rim-bottom)" stroke-width="4"/>
+  </g>
+
+  <g filter="url(#back-shadow)">
+    <use href="#bubble-shape" transform="translate(0, 4)" fill="#000000"/>
+  </g>
+
+  <g>
+    <use href="#bubble-shape" transform="translate(0, 4)" fill="#ffffff" fill-opacity="0.16"/>
+    <use href="#bubble-shape" fill="url(#bubble-glass)"/>
+    <path d="M 160 129.25 H 352 C 382.3 129.25 406.75 153.7 406.75 184 V 290 C 406.75 320.3 382.3 344.75 352 344.75 H 195.4 C 174.4 368.75 149.7 383.75 127.7 389.8 C 121.9 391.4 117.7 385.5 121 380.7 C 130.1 364.6 134.2 349.2 133.2 336.5 C 115.2 327.6 105.25 309.7 105.25 290 V 184 C 105.25 153.7 129.7 129.25 160 129.25 Z" stroke="url(#bubble-rim)" stroke-width="2.5"/>
+  </g>
+
+  <g filter="url(#sparkle-shadow)" fill="#000000">
+    <use href="#star-main" transform="translate(0, 4)"/>
+    <use href="#star-small" transform="translate(0, 4)"/>
+  </g>
+
+  <g>
+    <use href="#star-main" transform="translate(0, 4.5)" fill="#c9d2fc"/>
+    <use href="#star-small" transform="translate(0, 4)" fill="#c9d2fc"/>
+
+    <use href="#star-main" fill="url(#sparkle-pearl)"/>
+    <path d="M 242 236 L 318 236 C 272 236 242 266 242 312 Z" fill="#cfd8ff" fill-opacity="0.58"/>
+    <path d="M 242 236 L 242 160 C 242 206 272 236 318 236 Z" fill="#eaefff" fill-opacity="0.45"/>
+
+    <use href="#star-small" fill="url(#sparkle-pearl)"/>
+    <path d="M 330 184 L 356 184 C 340 184 330 194 330 210 Z" fill="#cfd8ff" fill-opacity="0.55"/>
+  </g>
+</svg>

@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <path id="squircle" d="M 154 16 H 358 C 412 16 444 25 465.5 46.5 C 487 68 496 100 496 154 V 358 C 496 412 487 444 465.5 465.5 C 444 487 412 496 358 496 H 154 C 100 496 68 487 46.5 465.5 C 25 444 16 412 16 358 V 154 C 16 100 25 68 46.5 46.5 C 68 25 100 16 154 16 Z"/>
+    <clipPath id="plate-clip"><use href="#squircle"/></clipPath>
+
+    <linearGradient id="plate-bg" x1="76" y1="36" x2="436" y2="476" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5de3f8"/>
+      <stop offset="0.52" stop-color="#29b2fa"/>
+      <stop offset="1" stop-color="#1a7ce8"/>
+    </linearGradient>
+    <radialGradient id="top-sheen" cx="50%" cy="2%" r="70%">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="plate-depth" x1="256" y1="300" x2="256" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#08408a" stop-opacity="0"/>
+      <stop offset="1" stop-color="#08408a" stop-opacity="0.16"/>
+    </linearGradient>
+    <linearGradient id="rim-top" x1="256" y1="16" x2="256" y2="280" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.62"/>
+      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rim-bottom" x1="256" y1="310" x2="256" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#063575" stop-opacity="0"/>
+      <stop offset="1" stop-color="#063575" stop-opacity="0.26"/>
+    </linearGradient>
+
+    <linearGradient id="board-glass" x1="256" y1="126" x2="256" y2="414" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.44"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="glass-rim" x1="256" y1="126" x2="256" y2="414" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.92"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.34"/>
+    </linearGradient>
+    <linearGradient id="sheet-white" x1="256" y1="166" x2="256" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.65" stop-color="#f0f7ff"/>
+      <stop offset="1" stop-color="#dceeff"/>
+    </linearGradient>
+    <linearGradient id="clasp-white" x1="256" y1="96" x2="256" y2="150" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.6" stop-color="#eff6ff"/>
+      <stop offset="1" stop-color="#d7e9fc"/>
+    </linearGradient>
+    <linearGradient id="pearl-edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <filter id="back-shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <feOffset in="SourceAlpha" dx="0" dy="4"/>
+      <feGaussianBlur stdDeviation="3.5" result="b1"/>
+      <feFlood flood-color="#08478f" flood-opacity="0.26"/>
+      <feComposite in2="b1" operator="in" result="s1"/>
+      <feOffset in="SourceAlpha" dx="0" dy="14"/>
+      <feGaussianBlur stdDeviation="12" result="b2"/>
+      <feFlood flood-color="#08478f" flood-opacity="0.22"/>
+      <feComposite in2="b2" operator="in" result="s2"/>
+      <feMerge>
+        <feMergeNode in="s2"/>
+        <feMergeNode in="s1"/>
+      </feMerge>
+    </filter>
+    <filter id="front-shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <feOffset in="SourceAlpha" dx="0" dy="4"/>
+      <feGaussianBlur stdDeviation="3.5" result="b1"/>
+      <feFlood flood-color="#08478f" flood-opacity="0.26"/>
+      <feComposite in2="b1" operator="in" result="s1"/>
+      <feOffset in="SourceAlpha" dx="0" dy="12"/>
+      <feGaussianBlur stdDeviation="10" result="b2"/>
+      <feFlood flood-color="#08478f" flood-opacity="0.20"/>
+      <feComposite in2="b2" operator="in" result="s2"/>
+      <feMerge>
+        <feMergeNode in="s2"/>
+        <feMergeNode in="s1"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#plate-clip)">
+    <rect x="16" y="16" width="480" height="480" fill="url(#plate-bg)"/>
+    <rect x="16" y="16" width="480" height="480" fill="url(#top-sheen)"/>
+    <rect x="16" y="16" width="480" height="480" fill="url(#plate-depth)"/>
+    <use href="#squircle" stroke="url(#rim-top)" stroke-width="4"/>
+    <use href="#squircle" stroke="url(#rim-bottom)" stroke-width="4"/>
+  </g>
+
+  <g filter="url(#back-shadow)">
+    <rect x="122" y="126" width="268" height="292" rx="40" fill="#000000"/>
+  </g>
+  <g>
+    <rect x="122" y="130" width="268" height="288" rx="40" fill="#ffffff" fill-opacity="0.16"/>
+    <rect x="122" y="126" width="268" height="288" rx="40" fill="url(#board-glass)"/>
+    <rect x="123.25" y="127.25" width="265.5" height="285.5" rx="38.75" stroke="url(#glass-rim)" stroke-width="2.5"/>
+  </g>
+
+  <g filter="url(#front-shadow)">
+    <rect x="148" y="166" width="216" height="229" rx="24" fill="#000000"/>
+  </g>
+  <g>
+    <rect x="148" y="171" width="216" height="224" rx="24" fill="#b7d9f8"/>
+    <rect x="148" y="166" width="216" height="224" rx="24" fill="url(#sheet-white)"/>
+    <rect x="149.25" y="167.25" width="213.5" height="221.5" rx="22.75" stroke="url(#pearl-edge)" stroke-width="2.5"/>
+  </g>
+
+  <g>
+    <rect x="182" y="236" width="148" height="22" rx="11" fill="#3bb2f5"/>
+    <path d="M 193 237 H 319" stroke="#187ec2" stroke-opacity="0.32" stroke-width="2" stroke-linecap="round"/>
+    <rect x="182" y="282" width="104" height="22" rx="11" fill="#3bb2f5"/>
+    <path d="M 193 283 H 275" stroke="#187ec2" stroke-opacity="0.32" stroke-width="2" stroke-linecap="round"/>
+  </g>
+
+  <g filter="url(#front-shadow)">
+    <rect x="194" y="96" width="124" height="59" rx="27" fill="#000000"/>
+  </g>
+  <g>
+    <rect x="194" y="101" width="124" height="54" rx="27" fill="#b0d4f7"/>
+    <rect x="194" y="96" width="124" height="54" rx="27" fill="url(#clasp-white)"/>
+    <rect x="195.25" y="97.25" width="121.5" height="51.5" rx="25.75" stroke="url(#pearl-edge)" stroke-width="2.5"/>
+    <rect x="232" y="117" width="48" height="12" rx="6" fill="#35aaf2"/>
+    <path d="M 238 118.2 H 274" stroke="#1572b3" stroke-opacity="0.38" stroke-width="2" stroke-linecap="round"/>
+  </g>
+</svg>

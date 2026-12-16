@@ -1,8 +1,8 @@
 <script lang="ts">
 import type { ViewItemIcon } from "../../generated/ViewItemIcon";
-import fileIcon from "../../assets/clipboard-file.png";
-import imageIcon from "../../assets/clipboard-image.png";
-import textIcon from "../../assets/clipboard-text.png";
+import fileIcon from "../../assets/content-file.png";
+import imageIcon from "../../assets/content-image.png";
+import textIcon from "../../assets/content-text.png";
 
 import MessageCircleIcon from "../icons/MessageCircleIcon.svelte";
 import TerminalIcon from "../icons/TerminalIcon.svelte";

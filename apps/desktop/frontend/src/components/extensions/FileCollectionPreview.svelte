@@ -1,7 +1,7 @@
 <script lang="ts">
 import { hasSettledGroup, markSettledGroup } from "./settledPreviewGroups";
 import type { DetailView } from "../../generated/DetailView";
-import fileIcon from "../../assets/clipboard-file.png";
+import fileIcon from "../../assets/content-file.png";
 import CachedFileIcon from "./CachedFileIcon.svelte";
 
 const { files, resourceOrigin, extensionId, groupKey }: {

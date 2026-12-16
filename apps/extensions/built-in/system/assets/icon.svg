@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <path id="squircle" d="M 154 16 H 358 C 412 16 444 25 465.5 46.5 C 487 68 496 100 496 154 V 358 C 496 412 487 444 465.5 465.5 C 444 487 412 496 358 496 H 154 C 100 496 68 487 46.5 465.5 C 25 444 16 412 16 358 V 154 C 16 100 25 68 46.5 46.5 C 68 25 100 16 154 16 Z"/>
+    <clipPath id="plate-clip"><use href="#squircle"/></clipPath>
+
+    <g id="power-glyph" stroke-linecap="round">
+      <path d="M 206 205 A 74 74 0 1 0 306 205"/>
+      <path d="M 256 164 V 246"/>
+    </g>
+
+    <linearGradient id="plate-bg" x1="76" y1="36" x2="436" y2="476" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#adbed6"/>
+      <stop offset="0.52" stop-color="#8094b2"/>
+      <stop offset="1" stop-color="#556886"/>
+    </linearGradient>
+    <radialGradient id="top-sheen" cx="50%" cy="2%" r="70%">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="plate-depth" x1="256" y1="300" x2="256" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1b2638" stop-opacity="0"/>
+      <stop offset="1" stop-color="#1b2638" stop-opacity="0.16"/>
+    </linearGradient>
+    <linearGradient id="rim-top" x1="256" y1="16" x2="256" y2="280" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.62"/>
+      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rim-bottom" x1="256" y1="310" x2="256" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#141e2e" stop-opacity="0"/>
+      <stop offset="1" stop-color="#141e2e" stop-opacity="0.26"/>
+    </linearGradient>
+
+    <linearGradient id="disc-glass" x1="256" y1="110" x2="256" y2="402" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.38"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.16"/>
+    </linearGradient>
+    <radialGradient id="disc-metal-sheen" cx="35%" cy="22%" r="62%">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="dial-rim" x1="256" y1="110" x2="256" y2="402" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.88"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.28"/>
+    </linearGradient>
+    <linearGradient id="power-pearl" x1="256" y1="164" x2="256" y2="334" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.65" stop-color="#f2f6fc"/>
+      <stop offset="1" stop-color="#dce5f2"/>
+    </linearGradient>
+
+    <filter id="back-shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <feOffset in="SourceAlpha" dx="0" dy="4"/>
+      <feGaussianBlur stdDeviation="3.5" result="b1"/>
+      <feFlood flood-color="#1c273b" flood-opacity="0.26"/>
+      <feComposite in2="b1" operator="in" result="s1"/>
+      <feOffset in="SourceAlpha" dx="0" dy="14"/>
+      <feGaussianBlur stdDeviation="12" result="b2"/>
+      <feFlood flood-color="#1c273b" flood-opacity="0.22"/>
+      <feComposite in2="b2" operator="in" result="s2"/>
+      <feMerge>
+        <feMergeNode in="s2"/>
+        <feMergeNode in="s1"/>
+      </feMerge>
+    </filter>
+    <filter id="front-shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <feOffset in="SourceAlpha" dx="0" dy="4"/>
+      <feGaussianBlur stdDeviation="3.5" result="b1"/>
+      <feFlood flood-color="#1c273b" flood-opacity="0.30"/>
+      <feComposite in2="b1" operator="in" result="s1"/>
+      <feOffset in="SourceAlpha" dx="0" dy="12"/>
+      <feGaussianBlur stdDeviation="10" result="b2"/>
+      <feFlood flood-color="#1c273b" flood-opacity="0.24"/>
+      <feComposite in2="b2" operator="in" result="s2"/>
+      <feMerge>
+        <feMergeNode in="s2"/>
+        <feMergeNode in="s1"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#plate-clip)">
+    <rect x="16" y="16" width="480" height="480" fill="url(#plate-bg)"/>
+    <rect x="16" y="16" width="480" height="480" fill="url(#top-sheen)"/>
+    <rect x="16" y="16" width="480" height="480" fill="url(#plate-depth)"/>
+    <use href="#squircle" stroke="url(#rim-top)" stroke-width="4"/>
+    <use href="#squircle" stroke="url(#rim-bottom)" stroke-width="4"/>
+  </g>
+
+  <g filter="url(#back-shadow)">
+    <circle cx="256" cy="259" r="147" fill="#000000"/>
+  </g>
+
+  <g>
+    <circle cx="256" cy="260" r="146" fill="#ffffff" fill-opacity="0.16"/>
+    <circle cx="256" cy="256" r="146" fill="url(#disc-glass)"/>
+    <circle cx="256" cy="256" r="146" fill="url(#disc-metal-sheen)"/>
+    <circle cx="256" cy="256" r="144.75" stroke="url(#dial-rim)" stroke-width="2.5"/>
+    <circle cx="256" cy="256" r="122" stroke="#1c273b" stroke-opacity="0.14" stroke-width="1.5"/>
+  </g>
+
+  <g filter="url(#front-shadow)">
+    <use href="#power-glyph" transform="translate(0, 4)" fill="none" stroke="#000000" stroke-width="26"/>
+  </g>
+
+  <use href="#power-glyph" transform="translate(0, 5)" fill="none" stroke="#b9c7dc" stroke-width="26"/>
+  <use href="#power-glyph" fill="none" stroke="url(#power-pearl)" stroke-width="26"/>
+  <use href="#power-glyph" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="8"/>
+</svg>

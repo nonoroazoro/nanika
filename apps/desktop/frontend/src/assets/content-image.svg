@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <path id="squircle" d="M 154 16 H 358 C 412 16 444 25 465.5 46.5 C 487 68 496 100 496 154 V 358 C 496 412 487 444 465.5 465.5 C 444 487 412 496 358 496 H 154 C 100 496 68 487 46.5 465.5 C 25 444 16 412 16 358 V 154 C 16 100 25 68 46.5 46.5 C 68 25 100 16 154 16 Z"/>
+    <clipPath id="plate-clip"><use href="#squircle"/></clipPath>
+
+    <linearGradient id="plate-bg" x1="76" y1="36" x2="436" y2="476" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5de3f8"/>
+      <stop offset="0.52" stop-color="#29b2fa"/>
+      <stop offset="1" stop-color="#1a7ce8"/>
+    </linearGradient>
+    <radialGradient id="top-sheen" cx="50%" cy="2%" r="70%">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="plate-depth" x1="256" y1="300" x2="256" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#08408a" stop-opacity="0"/>
+      <stop offset="1" stop-color="#08408a" stop-opacity="0.16"/>
+    </linearGradient>
+    <linearGradient id="rim-top" x1="256" y1="16" x2="256" y2="280" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.62"/>
+      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rim-bottom" x1="256" y1="310" x2="256" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#063575" stop-opacity="0"/>
+      <stop offset="1" stop-color="#063575" stop-opacity="0.26"/>
+    </linearGradient>
+
+    <linearGradient id="rear-frame" x1="256" y1="104" x2="256" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.46"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="glass-rim" x1="256" y1="104" x2="256" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.92"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.34"/>
+    </linearGradient>
+    <linearGradient id="front-card" x1="256" y1="144" x2="256" y2="388" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.65" stop-color="#f1f8ff"/>
+      <stop offset="1" stop-color="#ddeeff"/>
+    </linearGradient>
+    <linearGradient id="pearl-edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sky-grad" x1="256" y1="166" x2="256" y2="366" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7cdbff"/>
+      <stop offset="1" stop-color="#dcf7ff"/>
+    </linearGradient>
+    <radialGradient id="sun-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#ffe57a" stop-opacity="0.62"/>
+      <stop offset="1" stop-color="#ffe57a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sun-grad" cx="38%" cy="34%" r="68%">
+      <stop offset="0" stop-color="#fff4ad"/>
+      <stop offset="0.55" stop-color="#ffd54f"/>
+      <stop offset="1" stop-color="#ff9914"/>
+    </radialGradient>
+    <linearGradient id="mount-rear" x1="315" y1="258" x2="315" y2="366" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#86ccff"/>
+      <stop offset="1" stop-color="#3f94f0"/>
+    </linearGradient>
+    <linearGradient id="mount-front" x1="220" y1="222" x2="220" y2="366" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#58b4ff"/>
+      <stop offset="1" stop-color="#196fe6"/>
+    </linearGradient>
+
+    <clipPath id="photo-view">
+      <rect x="126" y="166" width="260" height="200" rx="20"/>
+    </clipPath>
+
+    <filter id="back-shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <feOffset in="SourceAlpha" dx="0" dy="4"/>
+      <feGaussianBlur stdDeviation="3.5" result="b1"/>
+      <feFlood flood-color="#08478f" flood-opacity="0.26"/>
+      <feComposite in2="b1" operator="in" result="s1"/>
+      <feOffset in="SourceAlpha" dx="0" dy="14"/>
+      <feGaussianBlur stdDeviation="12" result="b2"/>
+      <feFlood flood-color="#08478f" flood-opacity="0.22"/>
+      <feComposite in2="b2" operator="in" result="s2"/>
+      <feMerge>
+        <feMergeNode in="s2"/>
+        <feMergeNode in="s1"/>
+      </feMerge>
+    </filter>
+    <filter id="front-shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <feOffset in="SourceAlpha" dx="0" dy="4"/>
+      <feGaussianBlur stdDeviation="3.5" result="b1"/>
+      <feFlood flood-color="#08478f" flood-opacity="0.28"/>
+      <feComposite in2="b1" operator="in" result="s1"/>
+      <feOffset in="SourceAlpha" dx="0" dy="14"/>
+      <feGaussianBlur stdDeviation="12" result="b2"/>
+      <feFlood flood-color="#08478f" flood-opacity="0.22"/>
+      <feComposite in2="b2" operator="in" result="s2"/>
+      <feMerge>
+        <feMergeNode in="s2"/>
+        <feMergeNode in="s1"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#plate-clip)">
+    <rect x="16" y="16" width="480" height="480" fill="url(#plate-bg)"/>
+    <rect x="16" y="16" width="480" height="480" fill="url(#top-sheen)"/>
+    <rect x="16" y="16" width="480" height="480" fill="url(#plate-depth)"/>
+    <use href="#squircle" stroke="url(#rim-top)" stroke-width="4"/>
+    <use href="#squircle" stroke="url(#rim-bottom)" stroke-width="4"/>
+  </g>
+
+  <g filter="url(#back-shadow)">
+    <rect x="136" y="104" width="240" height="200" rx="30" fill="#000000"/>
+  </g>
+  <g>
+    <rect x="136" y="108" width="240" height="196" rx="30" fill="#ffffff" fill-opacity="0.16"/>
+    <rect x="136" y="104" width="240" height="196" rx="30" fill="url(#rear-frame)"/>
+    <rect x="137.25" y="105.25" width="237.5" height="193.5" rx="28.75" stroke="url(#glass-rim)" stroke-width="2.5"/>
+  </g>
+
+  <g filter="url(#front-shadow)">
+    <rect x="104" y="144" width="304" height="249" rx="36" fill="#000000"/>
+  </g>
+  <g>
+    <rect x="104" y="149" width="304" height="244" rx="36" fill="#b7d9f8"/>
+    <rect x="104" y="144" width="304" height="244" rx="36" fill="url(#front-card)"/>
+    <rect x="105.25" y="145.25" width="301.5" height="241.5" rx="34.75" stroke="url(#pearl-edge)" stroke-width="2.5"/>
+  </g>
+
+  <g clip-path="url(#photo-view)">
+    <rect x="126" y="166" width="260" height="200" fill="url(#sky-grad)"/>
+    <circle cx="322" cy="218" r="52" fill="url(#sun-glow)"/>
+    <circle cx="322" cy="218" r="26" fill="url(#sun-grad)"/>
+    <path d="M 230 366 L 302 268 C 309 258 321 258 328 268 L 400 366 Z" fill="url(#mount-rear)"/>
+    <path d="M 118 366 L 204 234 C 212 222 228 222 236 234 L 324 366 Z" fill="url(#mount-front)"/>
+    <path d="M 220 226 L 220 366 L 324 366 L 236 234 C 232 228 226 226 220 226 Z" fill="#0b469c" fill-opacity="0.16"/>
+    <rect x="126" y="166" width="260" height="200" rx="20" stroke="#08478f" stroke-opacity="0.22" stroke-width="3"/>
+  </g>
+</svg>

@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <path id="squircle" d="M 154 16 H 358 C 412 16 444 25 465.5 46.5 C 487 68 496 100 496 154 V 358 C 496 412 487 444 465.5 465.5 C 444 487 412 496 358 496 H 154 C 100 496 68 487 46.5 465.5 C 25 444 16 412 16 358 V 154 C 16 100 25 68 46.5 46.5 C 68 25 100 16 154 16 Z"/>
+    <clipPath id="plate-clip"><use href="#squircle"/></clipPath>
+
+    <linearGradient id="plate-bg" x1="76" y1="36" x2="436" y2="476" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5de3f8"/>
+      <stop offset="0.52" stop-color="#29b2fa"/>
+      <stop offset="1" stop-color="#1a7ce8"/>
+    </linearGradient>
+    <radialGradient id="top-sheen" cx="50%" cy="2%" r="70%">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="plate-depth" x1="256" y1="300" x2="256" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#08408a" stop-opacity="0"/>
+      <stop offset="1" stop-color="#08408a" stop-opacity="0.16"/>
+    </linearGradient>
+    <linearGradient id="rim-top" x1="256" y1="16" x2="256" y2="280" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.62"/>
+      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rim-bottom" x1="256" y1="310" x2="256" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#063575" stop-opacity="0"/>
+      <stop offset="1" stop-color="#063575" stop-opacity="0.26"/>
+    </linearGradient>
+
+    <linearGradient id="rear-page" x1="232" y1="104" x2="232" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.46"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.24"/>
+    </linearGradient>
+    <linearGradient id="glass-rim" x1="232" y1="104" x2="232" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.92"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.34"/>
+    </linearGradient>
+    <linearGradient id="front-page" x1="274" y1="126" x2="274" y2="412" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.65" stop-color="#f1f8ff"/>
+      <stop offset="1" stop-color="#ddeeff"/>
+    </linearGradient>
+    <linearGradient id="pearl-edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="aa-grad" x1="274" y1="170" x2="274" y2="266" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3ebcf7"/>
+      <stop offset="1" stop-color="#147ee0"/>
+    </linearGradient>
+
+    <filter id="back-shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <feOffset in="SourceAlpha" dx="0" dy="4"/>
+      <feGaussianBlur stdDeviation="3.5" result="b1"/>
+      <feFlood flood-color="#08478f" flood-opacity="0.26"/>
+      <feComposite in2="b1" operator="in" result="s1"/>
+      <feOffset in="SourceAlpha" dx="0" dy="14"/>
+      <feGaussianBlur stdDeviation="12" result="b2"/>
+      <feFlood flood-color="#08478f" flood-opacity="0.22"/>
+      <feComposite in2="b2" operator="in" result="s2"/>
+      <feMerge>
+        <feMergeNode in="s2"/>
+        <feMergeNode in="s1"/>
+      </feMerge>
+    </filter>
+    <filter id="front-shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <feOffset in="SourceAlpha" dx="0" dy="4"/>
+      <feGaussianBlur stdDeviation="3.5" result="b1"/>
+      <feFlood flood-color="#08478f" flood-opacity="0.28"/>
+      <feComposite in2="b1" operator="in" result="s1"/>
+      <feOffset in="SourceAlpha" dx="0" dy="14"/>
+      <feGaussianBlur stdDeviation="12" result="b2"/>
+      <feFlood flood-color="#08478f" flood-opacity="0.22"/>
+      <feComposite in2="b2" operator="in" result="s2"/>
+      <feMerge>
+        <feMergeNode in="s2"/>
+        <feMergeNode in="s1"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#plate-clip)">
+    <rect x="16" y="16" width="480" height="480" fill="url(#plate-bg)"/>
+    <rect x="16" y="16" width="480" height="480" fill="url(#top-sheen)"/>
+    <rect x="16" y="16" width="480" height="480" fill="url(#plate-depth)"/>
+    <use href="#squircle" stroke="url(#rim-top)" stroke-width="4"/>
+    <use href="#squircle" stroke="url(#rim-bottom)" stroke-width="4"/>
+  </g>
+
+  <g filter="url(#back-shadow)">
+    <rect x="114" y="104" width="236" height="290" rx="34" fill="#000000"/>
+  </g>
+  <g>
+    <rect x="114" y="108" width="236" height="286" rx="34" fill="#ffffff" fill-opacity="0.16"/>
+    <rect x="114" y="104" width="236" height="286" rx="34" fill="url(#rear-page)"/>
+    <rect x="115.25" y="105.25" width="233.5" height="283.5" rx="32.75" stroke="url(#glass-rim)" stroke-width="2.5"/>
+  </g>
+
+  <g filter="url(#front-shadow)">
+    <rect x="150" y="126" width="248" height="291" rx="34" fill="#000000"/>
+  </g>
+  <g>
+    <rect x="150" y="131" width="248" height="286" rx="34" fill="#b7d9f8"/>
+    <rect x="150" y="126" width="248" height="286" rx="34" fill="url(#front-page)"/>
+    <rect x="151.25" y="127.25" width="245.5" height="283.5" rx="32.75" stroke="url(#pearl-edge)" stroke-width="2.5"/>
+  </g>
+
+  <g fill="url(#aa-grad)">
+    <path fill-rule="evenodd" d="M 228 172 C 232 172 236 175 238 180 L 271 258 C 273 262 270 266 265 266 H 255 C 251 266 248 264 247 260 L 241 245 H 211 L 205 260 C 204 264 201 266 197 266 H 187 C 182 266 179 262 181 258 L 214 180 C 216 175 220 172 224 172 Z M 226 195 L 216 227 H 236 Z"/>
+    <path fill-rule="evenodd" d="M 317 195 C 338 195 350 206 350 225 V 259 C 350 263 347 266 343 266 H 335 C 331 266 329 263 328 259 C 323 264 315 267 306 267 C 290 267 280 258 280 244 C 280 230 291 221 312 220 L 327 219 V 217 C 327 211 322 207 314 207 C 307 207 303 210 300 214 C 298 217 294 217 290 215 L 286 213 C 282 211 282 207 285 204 C 291 198 302 195 317 195 Z M 327 233 L 313 234 C 304 235 300 238 300 244 C 300 250 305 253 312 253 C 321 253 327 248 327 239 Z"/>
+  </g>
+
+  <g>
+    <rect x="186" y="298" width="176" height="20" rx="10" fill="#46b7f5"/>
+    <path d="M 196 299 H 352" stroke="#1479bd" stroke-opacity="0.30" stroke-width="2" stroke-linecap="round"/>
+    <rect x="186" y="336" width="124" height="20" rx="10" fill="#46b7f5"/>
+    <path d="M 196 337 H 300" stroke="#1479bd" stroke-opacity="0.30" stroke-width="2" stroke-linecap="round"/>
+  </g>
+</svg>

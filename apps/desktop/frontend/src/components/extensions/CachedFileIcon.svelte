@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { IconReference } from "../../generated/IconReference";
-import fileIcon from "../../assets/clipboard-file.png";
+import fileIcon from "../../assets/content-file.png";
 
 const { reference, resourceOrigin, extensionId, preview = false, collection = false, onReady }: {
     reference: IconReference | null;
