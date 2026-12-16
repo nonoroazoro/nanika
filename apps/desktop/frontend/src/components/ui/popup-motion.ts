@@ -14,18 +14,17 @@ interface DisplacementMotionOptions
 }
 
 /**
- * Menus share a scale/fade entrance: 100ms to a 0.3% overshoot, then 50ms to rest.
- * Popovers and floating directories parameterize displacement while Bits owns presence and focus.
+ * Menus share a single-curve scale/fade entrance while popovers and floating
+ * directories parameterize displacement and Bits owns presence and focus.
  */
 export const menuMotion = _popupMotion("menu");
 export const popupMotion = _popupMotion({
     enterTransform: "translateY(4px) scale(0.97)",
     enterDuration: "--motion-popup-enter",
-    exitDuration: "--motion-exit",
+    exitDuration: "--motion-popup-exit",
     fadeEnterDuration: "--motion-enter",
-    enterEase: "--motion-ease",
-    exitEase: "--motion-ease",
-    fadeEase: "--motion-ease"
+    enterEase: "--motion-menu-expand-ease",
+    exitEase: "--motion-menu-exit-ease"
 });
 export const directoryMotion = _popupMotion({
     enterTransform: "translateX(6px) scale(0.98)",
@@ -52,7 +51,7 @@ function _popupMotion(options: "menu" | DisplacementMotionOptions): Attachment<H
             let alpha = fade.running ? fade.read(["opacity"]) : restFade;
             if (initial)
             {
-                from = { transform: options === "menu" ? "scale(0.94)" : options.enterTransform };
+                from = { transform: options === "menu" ? "scale(0.93)" : options.enterTransform };
                 alpha = { opacity: "0" };
             }
             const destination = shape.destination(["transform"]);
@@ -68,15 +67,7 @@ function _popupMotion(options: "menu" | DisplacementMotionOptions): Attachment<H
                 fade.between(alpha, opacity, open ? "--motion-menu-enter" : "--motion-menu-exit", ease);
                 if (open)
                 {
-                    shape.keyframes("transform", [
-                        { value: from.transform, offset: 0, easing: ease },
-                        {
-                            value: "scale(1.003)",
-                            offset: 2 / 3,
-                            easing: style.getPropertyValue("--motion-menu-settle-ease").trim()
-                        },
-                        { value: destination.transform, offset: 1, easing: "linear" }
-                    ], "--motion-menu-enter");
+                    shape.between(from, destination, "--motion-menu-enter", ease);
                 }
                 else
                 {
@@ -84,7 +75,7 @@ function _popupMotion(options: "menu" | DisplacementMotionOptions): Attachment<H
                     const scale = new DOMMatrixReadOnly(from.transform).a;
                     shape.between(
                         from,
-                        { transform: `scale(${Math.max(0.9, scale - 0.04)})` },
+                        { transform: `scale(${Number(Math.max(0.9, scale - 0.06).toFixed(3))})` },
                         "--motion-menu-exit",
                         ease
                     );
@@ -92,7 +83,7 @@ function _popupMotion(options: "menu" | DisplacementMotionOptions): Attachment<H
             }
             else
             {
-                const fadeEase = _readEase(style, options.fadeEase);
+                const fadeEase = _readEase(style, options.fadeEase ?? (open ? options.enterEase : options.exitEase));
                 const shapeEase = _readEase(style, open ? options.enterEase : options.exitEase);
                 fade.between(
                     alpha,

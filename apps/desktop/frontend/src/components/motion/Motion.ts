@@ -109,7 +109,7 @@ export class Motion
     between(from: Record<string, string>, to: Record<string, string>, token: string, ease?: string): void
     {
         this.settle();
-        if (!this._enabled)
+        if (!this._enabled || duration(this._element, token) <= 0)
         {
             return;
         }
@@ -139,7 +139,7 @@ export class Motion
     {
         const first = frames[0];
         this.settle();
-        if (!this._enabled || frames.every(frame => frame.value === first.value))
+        if (!this._enabled || duration(this._element, token) <= 0 || frames.every(frame => frame.value === first.value))
         {
             return;
         }

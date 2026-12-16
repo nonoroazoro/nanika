@@ -87,6 +87,47 @@ function _keydown(event: KeyboardEvent): void
         onClose();
     }
 }
+
+function _dismissFooter(node: HTMLElement): () => void
+{
+    let pressed = false;
+    const onMouseDown = (event: MouseEvent): void =>
+    {
+        event.preventDefault();
+    };
+    const onPointerDown = (event: PointerEvent): void =>
+    {
+        if (event.button === 0)
+        {
+            pressed = true;
+        }
+    };
+    const onPointerUp = (event: PointerEvent): void =>
+    {
+        if (pressed && event.button === 0)
+        {
+            pressed = false;
+            onClose();
+        }
+    };
+    const resetPress = (): void =>
+    {
+        pressed = false;
+    };
+    node.addEventListener("mousedown", onMouseDown);
+    node.addEventListener("pointerdown", onPointerDown);
+    node.addEventListener("pointerup", onPointerUp);
+    node.addEventListener("pointerleave", resetPress);
+    node.addEventListener("pointercancel", resetPress);
+    return () =>
+    {
+        node.removeEventListener("mousedown", onMouseDown);
+        node.removeEventListener("pointerdown", onPointerDown);
+        node.removeEventListener("pointerup", onPointerUp);
+        node.removeEventListener("pointerleave", resetPress);
+        node.removeEventListener("pointercancel", resetPress);
+    };
+}
 </script>
 
 {#snippet menuBody()}
@@ -207,7 +248,9 @@ function _keydown(event: KeyboardEvent): void
                             {@render menuBody()}
                         </div>
                     {/if}
-                    {#if anchor && footer}{@render footer()}{/if}
+                    {#if anchor && footer}
+                        <div class="context-menu-footer" {@attach _dismissFooter}>{@render footer()}</div>
+                    {/if}
                 </Menu.Content>
             </Menu.Portal>
         {/key}
@@ -225,9 +268,11 @@ function _keydown(event: KeyboardEvent): void
   );
 }
 
+.context-menu-footer { flex: none; }
+
 /* The menu keeps one scale/fade recipe; its origin follows the invocation. */
-:global(.context-menu) { transform: scale(1); box-shadow: var(--shadow-menu); }
-:global(.context-menu[data-state="closed"]) { opacity: 0; transform: scale(0.96); }
+:global(.popup-surface.context-menu) { transform: scale(1); box-shadow: var(--shadow-menu); }
+:global(.popup-surface.context-menu[data-state="closed"]) { opacity: 0; transform: scale(0.93); }
 :global(.context-menu[data-attached]) { --menu-footer-height: calc(var(--menu-anchor-height) - 2px); padding: 0; transform-origin: left bottom; }
 :global(.context-menu[data-attached][data-side="top"]) {
   transform-origin: calc(var(--menu-anchor-inset) + var(--menu-anchor-width) / 2) calc(100% - var(--menu-anchor-height) / 2);

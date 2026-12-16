@@ -154,6 +154,24 @@ test("timed overshoot runs even when its first and last samples match", () =>
     motion.destroy();
 });
 
+test("zero-duration tokens snap immediately without creating a WAAPI animation", () =>
+{
+    const fixture = _fixture();
+    const motion = new Motion(fixture.element);
+    motion.between({ opacity: "1" }, { opacity: "0" }, "--motion-instant");
+    motion.keyframes(
+        "transform",
+        [
+            { value: "translateX(-8px)", offset: 0, easing: "linear" },
+            { value: "none", offset: 1, easing: "linear" }
+        ],
+        "--motion-instant"
+    );
+    assert.equal(harness.animate.mock.calls.length, 0);
+    assert.equal(motion.running, false);
+    motion.destroy();
+});
+
 function _fixture()
 {
     const inline = new Map<string, string>();
@@ -171,6 +189,10 @@ function _fixture()
     vi.stubGlobal("getComputedStyle", () => ({
         getPropertyValue: (property: string) =>
         {
+            if (property === "--motion-instant")
+            {
+                return "0ms";
+            }
             if (property === "--motion-ease")
             {
                 return "cubic-bezier(0.2, 0, 0, 1)";

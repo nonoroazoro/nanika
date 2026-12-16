@@ -107,15 +107,17 @@
   --popup-item-height: 2rem;
   --shadow-popup: 0 6px 18px -6px rgb(0 0 0 / 18%);
   --shadow-menu: 0 1px 4px rgb(0 0 0 / 6%), 0 4px 24px rgb(0 0 0 / 14%);
+  --motion-instant: 0ms;
   --motion-control: 100ms;
   --motion-switch: 180ms;
   --motion-enter: 140ms;
   --motion-popup-enter: 200ms;
-  --motion-menu-enter: 150ms;
-  --motion-menu-exit: 110ms;
-  --motion-menu-expand-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --motion-popup-exit: 150ms;
+  --motion-menu-enter: 200ms;
+  --motion-menu-exit: 170ms;
+  --motion-menu-expand-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --motion-menu-settle-ease: cubic-bezier(0.42, 0, 0.58, 1);
-  --motion-menu-exit-ease: cubic-bezier(0.2, 0, 0, 1);
+  --motion-menu-exit-ease: cubic-bezier(0.23, 1, 0.32, 1);
   --motion-popup-ease: cubic-bezier(0.22, 1.16, 0.36, 1);
   --motion-selection: 220ms;
   --z-conversation-permissions: 12;
@@ -407,7 +409,7 @@ button:focus-visible {
 
 .popup-surface {
   position: relative;
-  transform: translateY(0);
+  transform: translateY(0) scale(1);
   transform-origin: var(--bits-floating-transform-origin);
   z-index: 10;
   max-width: calc(100vw - 16px);
@@ -423,7 +425,7 @@ button:focus-visible {
   outline: none;
 }
 .popup-surface[data-state="closed"] {
-  transform: translateY(4px);
+  transform: translateY(4px) scale(0.97);
   opacity: 0;
   pointer-events: none !important;
 }
@@ -448,6 +450,12 @@ button:focus-visible {
 /* A pending selection and its translated label must share the same right-aligned field. */
 .select-trigger { display: flex; justify-content: space-between; gap: var(--space-4); width: 160px; max-width: 100%; font-weight: 400; }
 .select-trigger svg { color: var(--text-secondary); flex-shrink: 0; }
+.select-trigger > svg { transition: transform var(--motion-enter) var(--motion-ease); }
+.select-trigger[aria-expanded="true"] > svg { transform: rotate(180deg); }
+:root[data-ui-active="false"] .select-trigger > svg { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .select-trigger > svg { transition: none; }
+}
 .select-group + .select-group { margin-top: .375rem; padding-top: .375rem; border-top: 1px solid var(--border-subtle); }
 .select-group-heading { margin: 0; padding: .375rem var(--space-3) .25rem; color: var(--text-primary); font-size: .75rem; font-weight: 650; letter-spacing: .04em; }
 .truncated-label-tooltip {

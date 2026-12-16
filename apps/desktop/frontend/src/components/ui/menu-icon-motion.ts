@@ -6,8 +6,23 @@ import { styleMotion } from "../motion/style";
 const feedback = styleMotion({
     properties: ["transform", "opacity"],
     scope: "button",
-    duration:
-        element => (element.closest("button")?.hasAttribute("data-hovered") ? "--motion-popup-enter" : "--motion-exit")
+    duration: element =>
+    {
+        const button = element.closest("button");
+        if (button?.getAttribute("aria-expanded") === "true")
+        {
+            return "--motion-instant";
+        }
+        if (button?.matches(":active"))
+        {
+            return "--motion-control";
+        }
+        if (button?.hasAttribute("data-hovered"))
+        {
+            return "--motion-enter";
+        }
+        return "--motion-menu-exit";
+    }
 });
 
 /**
@@ -39,6 +54,11 @@ export const menuIconMotion: Attachment<HTMLElement> = element =>
             button.removeAttribute("data-hovered");
         }
     };
+    const down = (): void =>
+    {
+        // Prevent pointerup from bouncing back to hover scale before async menu IPC opens.
+        button.removeAttribute("data-hovered");
+    };
     const focusin = (): void =>
     {
         button.removeAttribute("data-hovered");
@@ -55,6 +75,7 @@ export const menuIconMotion: Attachment<HTMLElement> = element =>
     observer.observe(button, { attributes: true, attributeFilter: ["aria-expanded"] });
     button.addEventListener("pointermove", move);
     button.addEventListener("pointerleave", leave);
+    button.addEventListener("pointerdown", down);
     button.addEventListener("focusin", focusin);
     const unsubscribe = uiActivity.subscribe(activity =>
     {
@@ -72,6 +93,7 @@ export const menuIconMotion: Attachment<HTMLElement> = element =>
         observer.disconnect();
         button.removeEventListener("pointermove", move);
         button.removeEventListener("pointerleave", leave);
+        button.removeEventListener("pointerdown", down);
         button.removeEventListener("focusin", focusin);
         button.removeAttribute("data-hovered");
     };

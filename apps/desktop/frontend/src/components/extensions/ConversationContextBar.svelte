@@ -279,8 +279,8 @@ $effect(() =>
 .conversation-summary dd { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conversation-summary dt { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .conversation-status-bar :global(.context-details-trigger) { display: grid; place-items: center; cursor: pointer; width: 1.75rem; height: 1.75rem; min-height: 1.75rem; padding: 0; flex-shrink: 0; border-radius: 50%; color: var(--text-secondary); }
-:global(.conversation-details) { z-index: 20; width: min(28rem, calc(100vw - 24px)); display: flex; flex-direction: column; max-height: min(32rem, var(--bits-link-preview-content-available-height)); overflow: hidden; padding: 0; --scrollbar-size: 10px; font-size: var(--font-meta); transform: translateY(0); transform-origin: var(--bits-link-preview-content-transform-origin); }
-:global(.conversation-details[data-state="closed"]) { opacity: 0; transform: translateY(4px); }
+:global(.conversation-details) { z-index: 20; width: min(28rem, calc(100vw - 24px)); display: flex; flex-direction: column; max-height: min(32rem, var(--bits-link-preview-content-available-height)); overflow: hidden; padding: 0; --scrollbar-size: 10px; font-size: var(--font-meta); transform: translateY(0) scale(1); transform-origin: var(--bits-link-preview-content-transform-origin); }
+:global(.conversation-details[data-state="closed"]) { opacity: 0; transform: translateY(4px) scale(0.97); }
 :global(.conversation-details-scroll) { padding-inline-end: 0; }
 :global(.conversation-details-scroll > .scroll-viewport > .scroll-content) { padding: 1rem; }
 :global(.conversation-details-scroll > .scroll-track) { inset-inline-end: 2px; padding: .5rem 0; }

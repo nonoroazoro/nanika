@@ -56,7 +56,7 @@ function handleInvoke(event: MouseEvent): void
 {#snippet statusEntry(entry: StatusBarEntry)}
     {#snippet content()}
         {#if entry.icon}
-            <span class="menu-icon-motion" {@attach menuIconMotion}>
+            <span class="menu-icon-motion" data-icon-kind={entry.icon === "app" ? "app" : "extension"} {@attach menuIconMotion}>
                 {#if entry.icon === "app"}<AppMark />{:else}<ExtensionIcon src={entry.icon.src} />{/if}
             </span>
         {/if}
@@ -86,7 +86,6 @@ function handleInvoke(event: MouseEvent): void
         <Button
             class={["status-entry", {
                 "icon-only": entry.iconOnly,
-                selected: entry.menu?.expanded,
                 pending: Boolean(entry.pending?.active)
             }]}
             feedback={!entry.icon}
@@ -145,12 +144,15 @@ function handleInvoke(event: MouseEvent): void
 /* Match the collection icon center: outer inset + row padding + half the icon width. */
 .leading-entries :global(button.icon-only:first-child) { margin-inline-start: calc(var(--collection-icon-inset) - var(--space-2) + (var(--icon-size) - var(--control-height)) / 2); }
 .status-bar :global(.menu-icon-motion) { display: inline-flex; --icon-size: 20px; color: var(--text-secondary); opacity: 0.72; transform: scale(1); transform-origin: center; }
-.status-bar :global(button.icon-only.selected .menu-icon-motion) { opacity: 0.82; }
-.status-bar :global(button.icon-only:focus-visible .menu-icon-motion) { opacity: 0.9; }
-.status-bar :global(button.icon-only:active:not(:disabled) .menu-icon-motion) { opacity: 0.95; }
+.status-bar :global(.menu-icon-motion[data-icon-kind="extension"]) { opacity: 0.94; }
+.status-bar :global(button.icon-only:focus-visible .menu-icon-motion) { opacity: 0.94; }
+.status-bar :global(button.icon-only:focus-visible .menu-icon-motion[data-icon-kind="extension"]) { opacity: 1; }
+.status-bar :global(button.icon-only:active:not(:disabled, [aria-expanded="true"]) .menu-icon-motion) { opacity: 1; }
 @media (hover: hover) and (pointer: fine) {
-  .status-bar :global(button.icon-only[data-hovered]:not(:disabled, :focus-visible) .menu-icon-motion) { opacity: 0.9; }
+  .status-bar :global(button.icon-only[data-hovered]:not(:disabled, :focus-visible, [aria-expanded="true"]) .menu-icon-motion) { opacity: 0.94; }
+  .status-bar :global(button.icon-only[data-hovered]:not(:disabled, :focus-visible, [aria-expanded="true"]) .menu-icon-motion[data-icon-kind="extension"]) { opacity: 1; }
 }
+.status-bar :global(button.icon-only[aria-expanded="true"] .menu-icon-motion) { opacity: 0; transform: scale(1); }
 .status-bar :global(button.icon-only:focus-visible) { background: transparent; box-shadow: none; color: var(--text-secondary); }
 .status-bar :global(button.pending:disabled) { opacity: 1; }
 .entry-label-stack { display: grid; min-width: 0; max-width: 40vw; }
@@ -158,8 +160,11 @@ function handleInvoke(event: MouseEvent): void
 .entry-label { overflow: hidden; text-overflow: ellipsis; }
 .entry-label-reserve { overflow: hidden; visibility: hidden; }
 :global(.pending) .entry-label { color: var(--text-secondary); }
+@media (prefers-reduced-motion: no-preference) {
+  :global(:root[data-ui-active="true"]) .status-bar :global(button.icon-only:active:not(:disabled, [aria-expanded="true"]) .menu-icon-motion) { transform: scale(0.96); }
+}
 @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
-  :global(:root[data-ui-active="true"]) .status-bar :global(button.icon-only[data-hovered]:not(:disabled, :focus-visible) .menu-icon-motion) { --motion-ease: var(--motion-popup-ease); transform: scale(1.16); }
+  :global(:root[data-ui-active="true"]) .status-bar :global(button.icon-only[data-hovered]:not(:disabled, :focus-visible, [aria-expanded="true"]) .menu-icon-motion) { --motion-ease: var(--motion-menu-expand-ease); transform: scale(1.06); }
 }
 @media (prefers-reduced-motion: no-preference) {
   :global(:root[data-ui-active="true"]) :global(.pending) .entry-label {

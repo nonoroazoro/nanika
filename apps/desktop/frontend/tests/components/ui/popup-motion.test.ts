@@ -35,7 +35,7 @@ vi.mock("../../../src/components/motion/Motion", () => ({
         {
             const style: Record<string, string> = harness.state === "open"
                 ? { transform: "matrix(1, 0, 0, 1, 0, 0)", opacity: "1" }
-                : { transform: "matrix(0.96, 0, 0, 0.96, 0, 0)", opacity: "0" };
+                : { transform: "matrix(0.93, 0, 0, 0.93, 0, 0)", opacity: "0" };
             return Object.fromEntries(properties.map(property => [property, style[property]]));
         };
     }
@@ -54,6 +54,19 @@ beforeEach(() =>
 });
 afterEach(() => vi.unstubAllGlobals());
 
+test("menu entrance uses a clean deceleration curve without overshoot keyframes", () =>
+{
+    const element = { dataset: { state: "open" } } as unknown as HTMLElement;
+    const cleanup = menuMotion(element);
+    assert.equal(harness.keyframes.mock.calls.length, 0);
+    assert.deepEqual(harness.between.mock.calls[0]?.slice(0, 3), [{ opacity: "0" }, { opacity: "1" }, "--motion-menu-enter"]);
+    assert.deepEqual(
+        harness.between.mock.calls[1]?.slice(0, 3),
+        [{ transform: "scale(0.93)" }, { transform: "matrix(1, 0, 0, 1, 0, 0)" }, "--motion-menu-enter"]
+    );
+    cleanup?.();
+});
+
 test("settled menu dismissal starts visibly, before the closed CSS destination", () =>
 {
     const element = { dataset: { state: "open" } } as unknown as HTMLElement;
@@ -63,7 +76,7 @@ test("settled menu dismissal starts visibly, before the closed CSS destination",
     element.dataset.state = "closed";
     harness.changed();
     assert.deepEqual(harness.between.mock.calls[0]?.slice(0, 2), [{ opacity: "1" }, { opacity: "0" }]);
-    assert.deepEqual(harness.between.mock.calls[1]?.[1], { transform: "scale(0.96)" });
+    assert.deepEqual(harness.between.mock.calls[1]?.[1], { transform: "scale(0.94)" });
     cleanup?.();
     assert.equal(harness.destroy.mock.calls.length, 2);
 });
@@ -79,7 +92,7 @@ test("an interrupted entrance dismisses from its rendered opacity and scale", ()
     harness.changed();
     assert.deepEqual(harness.between.mock.calls[0]?.[0], { opacity: "0.65" });
     assert.deepEqual(harness.between.mock.calls[1]?.[0], { transform: harness.rendered.transform });
-    assert.deepEqual(harness.between.mock.calls[1]?.[1], { transform: "scale(0.94)" });
+    assert.deepEqual(harness.between.mock.calls[1]?.[1], { transform: "scale(0.92)" });
     const calls = harness.between.mock.calls.length;
     harness.changed();
     assert.equal(harness.between.mock.calls.length, calls);
