@@ -1,7 +1,7 @@
 {
   "format": "nanika-extension",
   "manifestVersion": 1,
-  "id": "com.nanika.calculator",
+  "id": "nanika.calculator",
   "name": { "message": "extension-name" },
   "localization": {
     "defaultLocale": "en",

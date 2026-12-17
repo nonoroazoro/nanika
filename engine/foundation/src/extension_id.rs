@@ -1,7 +1,7 @@
 /// Maximum byte length allowed for an extension identifier (bounded for path safety).
 pub const MAX_EXTENSION_ID_LEN: usize = 128;
 
-/// Returns whether a value is a safe lowercase reverse-DNS extension identity.
+/// Returns whether a value is a safe lowercase dot-separated (`<publisher>.<name>`) extension identity.
 pub fn is_valid_extension_id(value: &str) -> bool {
     if value.is_empty() || value.len() > MAX_EXTENSION_ID_LEN {
         return false;
@@ -62,7 +62,7 @@ mod tests {
 
     #[test]
     fn enforces_max_extension_id_length() {
-        let prefix = "com.nanika.";
+        let prefix = "nanika.";
         let at_limit = format!(
             "{prefix}{}",
             "a".repeat(MAX_EXTENSION_ID_LEN - prefix.len())

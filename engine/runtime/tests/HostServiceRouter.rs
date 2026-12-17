@@ -11,14 +11,14 @@ fn reveal_requires_its_own_permission_before_accessing_the_platform() {
         extension_data_root: Err("payload unavailable".to_owned()),
         permissions: Default::default()
     };
-    router.register_permissions("com.nanika.test", ["process.launch".to_owned()]);
+    router.register_permissions("nanika.test", ["process.launch".to_owned()]);
     let request = || HostServiceRequest::RevealPath {
         path: "relative.exe".to_owned()
     };
-    let error = _prepare(&router, "com.nanika.test", request()).unwrap_err();
+    let error = _prepare(&router, "nanika.test", request()).unwrap_err();
     assert!(error.contains("files.reveal"));
-    router.register_permissions("com.nanika.test", ["files.reveal".to_owned()]);
-    let error = _prepare(&router, "com.nanika.test", request()).unwrap_err();
+    router.register_permissions("nanika.test", ["files.reveal".to_owned()]);
+    let error = _prepare(&router, "nanika.test", request()).unwrap_err();
     assert!(error.contains("launcher unavailable"));
 }
 
@@ -33,10 +33,10 @@ fn clipboard_and_payload_unavailability_do_not_disable_process_launch() {
         extension_data_root: Err("payload unavailable".to_owned()),
         permissions: Default::default()
     };
-    router.register_permissions("com.nanika.test", ["process.launch".to_owned()]);
+    router.register_permissions("nanika.test", ["process.launch".to_owned()]);
     let result = _prepare(
         &router,
-        "com.nanika.test",
+        "nanika.test",
         HostServiceRequest::Launch {
             descriptor: LaunchDescriptor::Program {
                 program: String::new(),
@@ -89,7 +89,7 @@ fn host_services_enforce_manifest_permissions() {
     };
     let error = _prepare(
         &router,
-        "com.nanika.test",
+        "nanika.test",
         HostServiceRequest::WriteClipboard {
             content: ClipboardContent::Text {
                 value: "value".to_owned()
@@ -135,7 +135,7 @@ fn system_permissions_are_action_specific_and_denied_requests_do_not_start_a_wor
     assert!(
         _prepare(
             &router,
-            "com.nanika.system",
+            "nanika.system",
             HostServiceRequest::SystemAction {
                 action: SystemAction::OpenTrash
             }

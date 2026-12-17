@@ -9,13 +9,13 @@ use crate::{ExtensionStateError, ExtensionStateStore};
 #[test]
 fn absent_state_reopens_and_lost_acknowledgement_does_not_duplicate_write() {
     _with_database(|path| {
-        let mut store = _open(path, "com.nanika.chat");
+        let mut store = _open(path, "nanika.chat");
         assert_eq!(store.read().unwrap().revision, 0);
         assert_eq!(store.read().unwrap().value, json!({}));
         let value = json!({"codex": {"nativeSessionId": "native-一"}});
         let _lost_reply = store.replace(0, 1, &value).unwrap();
         drop(store);
-        let mut reopened = _open(path, "com.nanika.chat");
+        let mut reopened = _open(path, "nanika.chat");
         let saved = reopened.read().unwrap();
         assert_eq!(saved.revision, 1);
         assert_eq!(saved.value, value);
@@ -40,12 +40,12 @@ fn namespaces_are_independent_and_invalid_scope_does_not_create_storage() {
         }
         for limit in [0, 65_537] {
             assert!(matches!(
-                ExtensionStateStore::open(path, "com.nanika.chat", limit),
+                ExtensionStateStore::open(path, "nanika.chat", limit),
                 Err(ExtensionStateError::InvalidScope)
             ));
         }
         assert!(!path.exists());
-        let mut first = _open(path, "com.nanika.chat");
+        let mut first = _open(path, "nanika.chat");
         let other_path = path.with_file_name("other.db");
         let mut second = _open(&other_path, "com.example.other");
         first
@@ -74,7 +74,7 @@ fn namespaces_are_independent_and_invalid_scope_does_not_create_storage() {
 #[test]
 fn invalid_and_oversized_replacement_preserves_state() {
     _with_database(|path| {
-        let mut store = ExtensionStateStore::open(path, "com.nanika.chat", 32).unwrap();
+        let mut store = ExtensionStateStore::open(path, "nanika.chat", 32).unwrap();
         let original = store.replace(0, 1, &json!({"id": "original"})).unwrap();
         for value in [json!(null), json!([]), json!({"id": "界".repeat(20)})] {
             assert!(matches!(
@@ -89,8 +89,8 @@ fn invalid_and_oversized_replacement_preserves_state() {
 #[test]
 fn concurrent_replacements_have_one_winner_and_one_revision_conflict() {
     _with_database(|path| {
-        let first = _open(path, "com.nanika.chat");
-        let second = _open(path, "com.nanika.chat");
+        let first = _open(path, "nanika.chat");
+        let second = _open(path, "nanika.chat");
         let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
         let workers = [first, second]
             .into_iter()
@@ -121,14 +121,14 @@ fn concurrent_replacements_have_one_winner_and_one_revision_conflict() {
             1
         );
         let winner = results.into_iter().find_map(Result::ok).unwrap();
-        assert_eq!(_open(path, "com.nanika.chat").read().unwrap(), winner);
+        assert_eq!(_open(path, "nanika.chat").read().unwrap(), winner);
     });
 }
 
 #[test]
 fn failed_write_rolls_back_without_incrementing_revision() {
     _with_database(|path| {
-        let mut store = _open(path, "com.nanika.chat");
+        let mut store = _open(path, "nanika.chat");
         let original = store.replace(0, 1, &json!({"id": "original"})).unwrap();
         let control = Connection::open(path).unwrap();
         control
@@ -158,7 +158,7 @@ fn failed_write_rolls_back_without_incrementing_revision() {
 #[test]
 fn damaged_document_and_exhausted_revision_are_not_overwritten() {
     _with_database(|path| {
-        let mut store = _open(path, "com.nanika.chat");
+        let mut store = _open(path, "nanika.chat");
         store.replace(0, 1, &json!({})).unwrap();
         let control = Connection::open(path).unwrap();
         control
@@ -194,7 +194,7 @@ fn damaged_document_and_exhausted_revision_are_not_overwritten() {
 #[test]
 fn schema_mismatch_is_preserved_and_schema_version_remains_one() {
     _with_database(|path| {
-        drop(_open(path, "com.nanika.chat"));
+        drop(_open(path, "nanika.chat"));
         let control = Connection::open(path).unwrap();
         let version: u32 = control
             .query_row("PRAGMA user_version", [], |row| row.get(0))
@@ -206,7 +206,7 @@ fn schema_mismatch_is_preserved_and_schema_version_remains_one() {
             )
             .unwrap();
         assert!(matches!(
-            ExtensionStateStore::open(path, "com.nanika.chat", 1024),
+            ExtensionStateStore::open(path, "nanika.chat", 1024),
             Err(ExtensionStateError::Storage(_))
         ));
         let retained: String = control
@@ -219,7 +219,7 @@ fn schema_mismatch_is_preserved_and_schema_version_remains_one() {
 #[test]
 fn state_connections_require_full_commit_synchronization() {
     _with_database(|path| {
-        let store = _open(path, "com.nanika.chat");
+        let store = _open(path, "nanika.chat");
         let synchronous: u32 = store
             ._connection
             .query_row("PRAGMA synchronous", [], |row| row.get(0))
@@ -241,7 +241,7 @@ fn state_connections_require_full_commit_synchronization() {
 #[test]
 fn process_exit_before_commit_preserves_previous_selection() {
     _with_database(|path| {
-        let mut store = _open(path, "com.nanika.chat");
+        let mut store = _open(path, "nanika.chat");
         let original = store.replace(0, 1, &json!({"id": "original"})).unwrap();
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
@@ -279,12 +279,12 @@ fn interrupted_writer_child() {
 #[test]
 fn rejects_mismatched_application_id_and_newer_user_version() {
     _with_database(|path| {
-        drop(_open(path, "com.nanika.chat"));
+        drop(_open(path, "nanika.chat"));
         let control = Connection::open(path).unwrap();
         control.execute_batch("PRAGMA user_version=2;").unwrap();
         drop(control);
         assert!(matches!(
-            ExtensionStateStore::open(path, "com.nanika.chat", 1024),
+            ExtensionStateStore::open(path, "nanika.chat", 1024),
             Err(ExtensionStateError::Storage(_))
         ));
 
@@ -294,7 +294,7 @@ fn rejects_mismatched_application_id_and_newer_user_version() {
             .unwrap();
         drop(control);
         assert!(matches!(
-            ExtensionStateStore::open(path, "com.nanika.chat", 1024),
+            ExtensionStateStore::open(path, "nanika.chat", 1024),
             Err(ExtensionStateError::Storage(_))
         ));
     });
@@ -303,7 +303,7 @@ fn rejects_mismatched_application_id_and_newer_user_version() {
 #[test]
 fn schema_version_upgrade_and_downgrade_protection_persist_across_reopen() {
     _with_database(|path| {
-        let mut store = _open(path, "com.nanika.chat");
+        let mut store = _open(path, "nanika.chat");
         let saved = store.replace(0, 1, &json!({"id":"original"})).unwrap();
         assert_eq!(saved.schema_version, 1);
 
@@ -313,7 +313,7 @@ fn schema_version_upgrade_and_downgrade_protection_persist_across_reopen() {
         assert_eq!(store.read().unwrap(), migrated);
         drop(store);
 
-        assert_eq!(_open(path, "com.nanika.chat").read().unwrap(), migrated);
+        assert_eq!(_open(path, "nanika.chat").read().unwrap(), migrated);
     });
 }
 

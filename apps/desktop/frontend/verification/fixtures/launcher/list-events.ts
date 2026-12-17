@@ -130,7 +130,7 @@ export function createListFixture(state: LauncherFixtureState): {
                     routeId: 1,
                     extensionId: state.variant?.startsWith("chat-") || state.variant?.startsWith("conversation")
                         ? chat.id
-                        : "com.nanika.clipboard",
+                        : "nanika.clipboard",
                     extensionName: { message: "extension-name" },
                     resourceScope: state.variant?.startsWith("chat-") || state.variant?.startsWith("conversation")
                         ? chatScope

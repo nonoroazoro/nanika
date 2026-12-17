@@ -131,12 +131,12 @@ async function _verifyChatAdvancedOverflowAndTooltips(browser: BrowserCommand): 
     await browser("mouse", "move", "0", "0");
     await verifyClickStability(browser, {
         label: "settings hint trigger direct click without hover",
-        clickSelector: "[id='settings/com.nanika.chat/field/chat.proxy'] button.setting-hint-trigger",
+        clickSelector: "[id='settings/nanika.chat/field/chat.proxy'] button.setting-hint-trigger",
         waitForSelector: ".setting-tooltip:not(.is-error)",
         lockedSelectors: [
             ".sidebar",
             "input[aria-label='Default proxy']",
-            "[id='settings/com.nanika.chat/field/chat.proxy'] button.inline-property-action"
+            "[id='settings/nanika.chat/field/chat.proxy'] button.inline-property-action"
         ],
         viewportWidthSelector: ".settings-detail .scroll-viewport"
     });
@@ -147,8 +147,8 @@ async function _verifyChatAdvancedOverflowAndTooltips(browser: BrowserCommand): 
     await browser("eval", "window.failNextProxyTest(true); true");
     await verifyClickStability(browser, {
         label: "settings inline proxy test error click",
-        clickSelector: "[id='settings/com.nanika.chat/field/chat.proxy'] button.inline-property-action",
-        waitForSelector: "[id='settings/com.nanika.chat/field/chat.proxy'] button.setting-error-trigger",
+        clickSelector: "[id='settings/nanika.chat/field/chat.proxy'] button.inline-property-action",
+        waitForSelector: "[id='settings/nanika.chat/field/chat.proxy'] button.setting-error-trigger",
         lockedSelectors: [".sidebar", "input[aria-label='Default proxy']"],
         viewportWidthSelector: ".settings-detail .scroll-viewport"
     });
@@ -156,7 +156,7 @@ async function _verifyChatAdvancedOverflowAndTooltips(browser: BrowserCommand): 
     await browser("mouse", "move", "0", "0");
     await verifyClickStability(browser, {
         label: "settings error trigger direct click without hover",
-        clickSelector: "[id='settings/com.nanika.chat/field/chat.proxy'] button.setting-error-trigger",
+        clickSelector: "[id='settings/nanika.chat/field/chat.proxy'] button.setting-error-trigger",
         waitForSelector: ".setting-tooltip.is-error",
         lockedSelectors: [".sidebar", "input[aria-label='Default proxy']"],
         viewportWidthSelector: ".settings-detail .scroll-viewport"

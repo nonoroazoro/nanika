@@ -108,7 +108,7 @@ export async function verifyValidation(browser: BrowserCommand, output: string):
     })()`
     );
     await browser("screenshot", join(output, "settings-validation-chinese.png"));
-    await browser("hover", '[id="settings/com.nanika.clipboard/field/fixture.count"] button.setting-error-trigger');
+    await browser("hover", '[id="settings/nanika.clipboard/field/fixture.count"] button.setting-error-trigger');
     await browser("wait", ".setting-tooltip.is-error");
     await browser(
         "eval",
@@ -128,7 +128,7 @@ export async function verifyValidation(browser: BrowserCommand, output: string):
     await browser(
         "wait",
         "--fn",
-        "document.querySelector('[id=\"settings/com.nanika.clipboard/field/fixture.text\"] .setting-error-indicator')?.textContent.includes('UTF-8')"
+        "document.querySelector('[id=\"settings/nanika.clipboard/field/fixture.text\"] .setting-error-indicator')?.textContent.includes('UTF-8')"
     );
     await browser(
         "eval",
@@ -162,7 +162,7 @@ export async function verifyValidation(browser: BrowserCommand, output: string):
     await browser(
         "wait",
         "--fn",
-        "document.querySelector('[id=\"settings/com.nanika.clipboard/field/fixture.options\"] .setting-error-indicator')?.textContent.includes('Entry')"
+        "document.querySelector('[id=\"settings/nanika.clipboard/field/fixture.options\"] .setting-error-indicator')?.textContent.includes('Entry')"
     );
     await browser(
         "eval",
@@ -176,7 +176,7 @@ export async function verifyValidation(browser: BrowserCommand, output: string):
     await browser(
         "wait",
         "--fn",
-        "document.querySelector('[id=\"settings/com.nanika.clipboard/field/fixture.options\"] .setting-error-indicator')?.textContent.includes('个条目')"
+        "document.querySelector('[id=\"settings/nanika.clipboard/field/fixture.options\"] .setting-error-indicator')?.textContent.includes('个条目')"
     );
     await browser(
         "eval",
@@ -184,7 +184,7 @@ export async function verifyValidation(browser: BrowserCommand, output: string):
         const kept = window.retainedArrayValidation;
         if (document.querySelector('.array') !== kept.group || document.querySelector('input[id="setting-fixture.options-20-count"]') !== kept.input || kept.input.value !== '0') throw new Error('Locale discarded the expanded array draft');
         if (document.activeElement !== kept.input || kept.input.selectionStart !== 1) throw new Error('Locale moved nested field focus');
-        const optionsError = document.querySelector('[id="settings/com.nanika.clipboard/field/fixture.options"] .setting-error-indicator');
+        const optionsError = document.querySelector('[id="settings/nanika.clipboard/field/fixture.options"] .setting-error-indicator');
         if (!optionsError.textContent.includes('21') || !optionsError.textContent.includes('count')) throw new Error('Nested error lost its exact field path');
         if (!kept.group.textContent.includes('添加条目') || !kept.group.textContent.includes('移除') || !kept.group.textContent.includes('包含')) throw new Error('Structured field controls did not translate');
         if (document.documentElement.dataset.settingsWrites !== kept.writes || kept.writes !== '1') throw new Error('Invalid array was saved');

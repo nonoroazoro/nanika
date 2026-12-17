@@ -23,7 +23,7 @@ export async function verifyChatSettings(browser: BrowserCommand, output: string
         if (!document.querySelector('input[aria-label="Default proxy"]')) {
             throw new Error('Missing global Default proxy setting');
         }
-        const initialProxyBtn = document.querySelector('[id="settings/com.nanika.chat/field/chat.proxy"] button.inline-property-action');
+        const initialProxyBtn = document.querySelector('[id="settings/nanika.chat/field/chat.proxy"] button.inline-property-action');
         if (!initialProxyBtn?.hasAttribute('disabled')) {
             throw new Error('Expected empty Default proxy play button to be disabled and grayed out');
         }
@@ -82,7 +82,7 @@ export async function verifyChatSettings(browser: BrowserCommand, output: string
         "eval",
         `(() => {
         window.failNextSettingsWrite("rejected");
-        window.__cliRowHeightBefore = document.querySelector('[id="settings/com.nanika.chat/field/chat.codex.executable"]')?.getBoundingClientRect().height ?? 0;
+        window.__cliRowHeightBefore = document.querySelector('[id="settings/nanika.chat/field/chat.codex.executable"]')?.getBoundingClientRect().height ?? 0;
         return true;
     })()`
     );
@@ -91,13 +91,13 @@ export async function verifyChatSettings(browser: BrowserCommand, output: string
     await browser("eval", "if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); true");
     await browser(
         "wait",
-        "[id='settings/com.nanika.chat/field/chat.codex.executable'] .setting-error-indicator .setting-error-dot"
+        "[id='settings/nanika.chat/field/chat.codex.executable'] .setting-error-indicator .setting-error-dot"
     );
     await browser(
         "eval",
         `(() => {
         if (document.querySelector('.toast') || document.querySelector('.settings-banner')) throw new Error('Field failure rendered a toast or banner');
-        const cliRowHeightAfter = document.querySelector('[id="settings/com.nanika.chat/field/chat.codex.executable"]')?.getBoundingClientRect().height ?? 0;
+        const cliRowHeightAfter = document.querySelector('[id="settings/nanika.chat/field/chat.codex.executable"]')?.getBoundingClientRect().height ?? 0;
         if (Math.abs(cliRowHeightAfter - window.__cliRowHeightBefore) > 0.5) {
             throw new Error('Field error caused layout shift: ' + window.__cliRowHeightBefore + ' -> ' + cliRowHeightAfter);
         }
@@ -109,7 +109,7 @@ export async function verifyChatSettings(browser: BrowserCommand, output: string
         return true;
     })()`
     );
-    await browser("hover", "[id='settings/com.nanika.chat/field/chat.codex.executable'] button.setting-error-trigger");
+    await browser("hover", "[id='settings/nanika.chat/field/chat.codex.executable'] button.setting-error-trigger");
     await browser("wait", ".setting-tooltip.is-error");
     await browser(
         "eval",
@@ -123,7 +123,7 @@ export async function verifyChatSettings(browser: BrowserCommand, output: string
     );
     await browser("mouse", "move", "0", "0");
     await browser("wait", "--fn", "!document.querySelector('.setting-tooltip.is-error')");
-    await browser("click", "[id='settings/com.nanika.chat/field/chat.codex.executable'] button.setting-error-trigger");
+    await browser("click", "[id='settings/nanika.chat/field/chat.codex.executable'] button.setting-error-trigger");
     await browser("wait", ".setting-tooltip.is-error");
     await browser("mouse", "move", "0", "0");
 
@@ -139,7 +139,7 @@ export async function verifyChatSettings(browser: BrowserCommand, output: string
         "document.querySelector('button.advanced-summary[aria-label=\"Codex Advanced\"]')?.getAttribute('aria-expanded') === 'false'"
     );
     await browser("eval", "window.releaseSettingsWrite(); true");
-    await browser("wait", "[id='settings/com.nanika.chat/field/chat.codex.proxy'] .setting-error-indicator");
+    await browser("wait", "[id='settings/nanika.chat/field/chat.codex.proxy'] .setting-error-indicator");
     await browser(
         "wait",
         "--fn",
@@ -155,7 +155,7 @@ export async function verifyChatSettings(browser: BrowserCommand, output: string
     await browser(
         "eval",
         `(() => {
-        const testButton = document.querySelector('[id="settings/com.nanika.chat/field/chat.proxy"] button.inline-property-action');
+        const testButton = document.querySelector('[id="settings/nanika.chat/field/chat.proxy"] button.inline-property-action');
         if (!testButton) throw new Error('Missing embedded inline proxy play button');
         if (testButton.hasAttribute('disabled')) {
             throw new Error('Inline proxy play button must enable once Default proxy is filled');
@@ -182,46 +182,46 @@ export async function verifyChatSettings(browser: BrowserCommand, output: string
                 throw new Error('Open Advanced summary must keep square bottom corners: ' + style.borderBottomLeftRadius);
             }
         }
-        const hintTrigger = document.querySelector('[id="settings/com.nanika.chat/field/chat.proxy"] button.setting-hint-trigger');
+        const hintTrigger = document.querySelector('[id="settings/nanika.chat/field/chat.proxy"] button.setting-hint-trigger');
         if (!hintTrigger) {
             throw new Error('Expected setting hint (i) trigger next to Default proxy');
         }
-        if (document.querySelector('[id="settings/com.nanika.chat/field/chat.proxy"] .property-copy p')) {
+        if (document.querySelector('[id="settings/nanika.chat/field/chat.proxy"] .property-copy p')) {
             throw new Error('Static property descriptions must live inside (i) tooltip instead of inline <p>');
         }
-        window.__proxyRowHeightBefore = document.querySelector('[id="settings/com.nanika.chat/field/chat.proxy"]')?.getBoundingClientRect().height ?? 0;
+        window.__proxyRowHeightBefore = document.querySelector('[id="settings/nanika.chat/field/chat.proxy"]')?.getBoundingClientRect().height ?? 0;
         window.failNextProxyTest(true);
         return true;
     })()`
     );
-    await browser("click", "[id='settings/com.nanika.chat/field/chat.proxy'] button.inline-property-action");
+    await browser("click", "[id='settings/nanika.chat/field/chat.proxy'] button.inline-property-action");
     await browser(
         "wait",
-        "[id='settings/com.nanika.chat/field/chat.proxy'] .setting-error-indicator .setting-error-dot"
+        "[id='settings/nanika.chat/field/chat.proxy'] .setting-error-indicator .setting-error-dot"
     );
-    await browser("wait", "[id='settings/com.nanika.chat/field/chat.proxy'] button.inline-property-action.is-error");
+    await browser("wait", "[id='settings/nanika.chat/field/chat.proxy'] button.inline-property-action.is-error");
     await browser(
         "eval",
         `(() => {
-        const proxyRowHeightAfter = document.querySelector('[id="settings/com.nanika.chat/field/chat.proxy"]')?.getBoundingClientRect().height ?? 0;
+        const proxyRowHeightAfter = document.querySelector('[id="settings/nanika.chat/field/chat.proxy"]')?.getBoundingClientRect().height ?? 0;
         if (Math.abs(proxyRowHeightAfter - window.__proxyRowHeightBefore) > 0.5) {
             throw new Error('Proxy test failure caused layout shift: ' + window.__proxyRowHeightBefore + ' -> ' + proxyRowHeightAfter);
         }
         return true;
     })()`
     );
-    await browser("click", "[id='settings/com.nanika.chat/field/chat.proxy'] button.inline-property-action");
+    await browser("click", "[id='settings/nanika.chat/field/chat.proxy'] button.inline-property-action");
     await browser(
         "wait",
-        "[id='settings/com.nanika.chat/field/chat.proxy'] button.inline-property-action[data-status='success']"
+        "[id='settings/nanika.chat/field/chat.proxy'] button.inline-property-action[data-status='success']"
     );
     await browser(
         "eval",
         `(() => {
-        if (document.querySelector('[id="settings/com.nanika.chat/field/chat.proxy"] .setting-error-indicator')) {
+        if (document.querySelector('[id="settings/nanika.chat/field/chat.proxy"] .setting-error-indicator')) {
             throw new Error('Successful proxy check must not render a verbose status paragraph');
         }
-        const status = document.querySelector('[id="settings/com.nanika.chat/field/chat.proxy"] [role="status"]');
+        const status = document.querySelector('[id="settings/nanika.chat/field/chat.proxy"] [role="status"]');
         if (!status?.textContent?.trim()) {
             throw new Error('Successful proxy check must expose an accessible role=status announcement');
         }
@@ -230,15 +230,15 @@ export async function verifyChatSettings(browser: BrowserCommand, output: string
     );
     // Move pointer off the button before clicking again so hovering opens the fresh success tooltip reliably.
     await browser("hover", "input[aria-label='Default proxy']");
-    await browser("click", "[id='settings/com.nanika.chat/field/chat.proxy'] button.inline-property-action");
+    await browser("click", "[id='settings/nanika.chat/field/chat.proxy'] button.inline-property-action");
     await browser(
         "wait",
-        "[id='settings/com.nanika.chat/field/chat.proxy'] button.inline-property-action[data-status='success']"
+        "[id='settings/nanika.chat/field/chat.proxy'] button.inline-property-action[data-status='success']"
     );
     await browser("hover", "input[aria-label='Default proxy']");
     await browser(
         "hover",
-        "[id='settings/com.nanika.chat/field/chat.proxy'] button.inline-property-action[data-status='success']"
+        "[id='settings/nanika.chat/field/chat.proxy'] button.inline-property-action[data-status='success']"
     );
     await browser("wait", ".setting-tooltip.is-success");
     await browser(
@@ -248,7 +248,7 @@ export async function verifyChatSettings(browser: BrowserCommand, output: string
         if (!successTip?.textContent?.trim()) {
             throw new Error('Successful proxy check must show success tooltip label');
         }
-        document.querySelector('[id="settings/com.nanika.chat/field/chat.proxy"] button.inline-property-action')?.focus();
+        document.querySelector('[id="settings/nanika.chat/field/chat.proxy"] button.inline-property-action')?.focus();
         return true;
     })()`
     );
@@ -256,16 +256,16 @@ export async function verifyChatSettings(browser: BrowserCommand, output: string
     await browser(
         "wait",
         "--fn",
-        "document.activeElement === document.querySelector('[id=\"settings/com.nanika.chat/field/chat.proxy\"] button.inline-property-action')"
+        "document.activeElement === document.querySelector('[id=\"settings/nanika.chat/field/chat.proxy\"] button.inline-property-action')"
     );
     await browser("press", "Enter");
     await browser("wait", "--fn", "!document.querySelector('.setting-tooltip')");
     await browser(
         "wait",
-        "[id='settings/com.nanika.chat/field/chat.proxy'] button.inline-property-action[data-status='success']"
+        "[id='settings/nanika.chat/field/chat.proxy'] button.inline-property-action[data-status='success']"
     );
     await browser("mouse", "move", "0", "0");
-    await browser("click", "[id='settings/com.nanika.chat/field/chat.proxy'] button.setting-hint-trigger");
+    await browser("click", "[id='settings/nanika.chat/field/chat.proxy'] button.setting-hint-trigger");
     await browser("wait", ".setting-tooltip:not(.is-error)");
     await browser(
         "eval",

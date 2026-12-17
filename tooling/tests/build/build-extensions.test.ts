@@ -34,14 +34,14 @@ test("concurrent builds stage independent copies and repeated builds preserve un
             const icons = resources.filter(([, path]) => path.startsWith("extensions/") && path.endsWith(".png"));
             expect(icons.filter(([, path]) => path.endsWith("/assets/icon.png")))
                 .toHaveLength(configuration.bundle.externalBin.length);
-            const providerRoot = "extensions/com.nanika.chat/assets/providers/";
+            const providerRoot = "extensions/nanika.chat/assets/providers/";
             const providerIcons = icons.filter(([, path]) => path.startsWith(providerRoot));
             const providerNames = providerIcons.map(([, path]) => path.slice(path.lastIndexOf("/") + 1));
             providerNames.sort((left, right) => left.localeCompare(right));
             expect(providerNames).toEqual(["antigravity.png", "claude.png", "codex.png"]);
             for (const [source, destination] of icons)
             {
-                expect(destination).toMatch(/^extensions\/com\.nanika\.[a-z]+\/assets\/[a-z/]+\.png$/);
+                expect(destination).toMatch(/^extensions\/nanika\.[a-z]+\/assets\/[a-z/]+\.png$/);
                 expect(new Uint8Array(await Bun.file(source).arrayBuffer()).slice(0, 8)).toEqual(
                     new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
                 );
@@ -53,7 +53,7 @@ test("concurrent builds stage independent copies and repeated builds preserve un
             expect(translations).toHaveLength((configuration.bundle.externalBin.length) * 2);
             for (const [source, destination] of translations)
             {
-                expect(destination).toMatch(/^extensions\/com\.nanika\.[a-z]+\/locales\/(en|zh-Hans)\.ftl$/);
+                expect(destination).toMatch(/^extensions\/nanika\.[a-z]+\/locales\/(en|zh-Hans)\.ftl$/);
                 expect(await Bun.file(source).text()).toContain("extension-name = ");
             }
             for (const binary of configuration.bundle.externalBin)

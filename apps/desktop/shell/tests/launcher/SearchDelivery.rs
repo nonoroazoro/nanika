@@ -121,7 +121,7 @@ fn preparation_completion_and_navigation_wakes_do_not_reschedule_preparation() {
     let binary = std::env::current_exe().unwrap();
     let manifest = serde_json::json!({
         "format": "nanika-extension", "manifestVersion": 1,
-        "id": "com.nanika.application", "name": "Test", "icon": "assets/icon.png",
+        "id": "nanika.application", "name": "Test", "icon": "assets/icon.png",
         "version": "0.1.0", "hostApi": "^0.1", "activation": "onDemand",
         "targets": { target: {
             "entrypoint": format!("bin/{target}/{}", binary.file_name().unwrap().to_str().unwrap())

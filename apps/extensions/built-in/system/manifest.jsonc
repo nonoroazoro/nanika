@@ -1,7 +1,7 @@
 {
   "format": "nanika-extension",
   "manifestVersion": 1,
-  "id": "com.nanika.system",
+  "id": "nanika.system",
   "name": {
     "message": "extension-name"
   },

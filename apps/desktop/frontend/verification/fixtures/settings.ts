@@ -135,7 +135,7 @@ const values = Object.fromEntries(
 );
 
 export const currentConfiguration: RuntimeExtensionConfiguration = {
-    extensionId: "com.nanika.clipboard",
+    extensionId: "nanika.clipboard",
     revision: 1,
     values,
     saved: structuredClone(values),
@@ -144,7 +144,7 @@ export const currentConfiguration: RuntimeExtensionConfiguration = {
 };
 
 export const clipboard: ExtensionSettings = {
-    id: "com.nanika.clipboard",
+    id: "nanika.clipboard",
     name: { message: "extension-name" },
     resourceScope: clipboardScope,
     icon: "assets/icon.png",
@@ -186,7 +186,7 @@ export const settings: SettingsSnapshot = {
     sessionId: 1,
     platform: new URLSearchParams(location.search).get("platform") === "windows" ? "windows" : "macos",
     localization: { preference: "system", locale: "en", revision: 1 },
-    navigation: { revision: 1, extensionId: "com.nanika.clipboard" },
+    navigation: { revision: 1, extensionId: "nanika.clipboard" },
     lifecycleRevision: 1,
     maximized: false,
     version: "0.1.0",

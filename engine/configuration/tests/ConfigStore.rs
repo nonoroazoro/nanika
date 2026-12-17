@@ -230,11 +230,7 @@ fn extension_configuration_file_rejects_invalid_extension_ids() {
             Err(ConfigError::Invalid(_))
         ));
     }
-    assert!(
-        store
-            .extension_configuration_file("com.nanika.chat")
-            .is_ok()
-    );
+    assert!(store.extension_configuration_file("nanika.chat").is_ok());
     std::fs::remove_dir_all(root).unwrap();
 }
 

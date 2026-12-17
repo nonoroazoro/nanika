@@ -73,21 +73,21 @@ export function createCatalogState(search: string): {
     const results: SearchResult[] = ([
         {
             title: "Clipboard History",
-            extensionId: "com.nanika.clipboard",
+            extensionId: "nanika.clipboard",
             subtitle: { kind: "label", text: "Clipboard" },
             icon: { kind: "image", url: clipboard.iconUrl },
             entryType: "view"
         },
         {
             title: { message: "action-trash-empty-title" },
-            extensionId: "com.nanika.system",
+            extensionId: "nanika.system",
             subtitle: { kind: "label", text: { message: "extension-name" } },
             icon: { kind: "symbol", name: "trash" },
             entryType: "action"
         },
         {
             title: { message: "action-trash-open-title" },
-            extensionId: "com.nanika.system",
+            extensionId: "nanika.system",
             subtitle: { kind: "label", text: { message: "extension-name" } },
             icon: { kind: "symbol", name: "folder-open" },
             entryType: "action"
@@ -96,7 +96,7 @@ export function createCatalogState(search: string): {
             title: variant === "isolated-title"
                 ? "shortcut\u206842\u2069"
                 : "A long application name for overflow and truncation verification",
-            extensionId: "com.nanika.application",
+            extensionId: "nanika.application",
             subtitle: { kind: "label", text: "Application" },
             icon: { kind: "image", url: applicationIcon },
             entryType: "action"

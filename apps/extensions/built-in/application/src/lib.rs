@@ -54,7 +54,6 @@ pub use icon_cache::*;
 pub(crate) use nanika_platform::normalize_icon_rgba;
 pub use scan_report::*;
 
-pub const EXTENSION_ID: &str = "com.nanika.application";
 pub const RUN_ACTION_ID: &str = "application.run";
 
 #[cfg(test)]

@@ -62,7 +62,7 @@ test("host-admitted locale variants preserve the full result batch and warm lang
     });
     const cache = new ResourceCache(read);
     const results = ["en-posix", "jaw"].map((tag, index): SearchResult => ({
-        ..._result("com.nanika.application"),
+        ..._result("nanika.application"),
         resourceScope: null,
         entryId: `app.${index}`,
         actions: [{
@@ -86,7 +86,7 @@ test("host-admitted locale variants preserve the full result batch and warm lang
         new Map(),
         cache
     );
-    const presentation = prepared.get("com.nanika.application")?.presentation;
+    const presentation = prepared.get("nanika.application")?.presentation;
     for (let index = 0; index < 100; index++)
     {
         for (const result of results)

@@ -68,7 +68,7 @@ fn _push_text_route(
         session
             .navigation
             .apply(
-                &_extension("com.nanika.readtext"),
+                &_extension("nanika.readtext"),
                 instance_id,
                 1,
                 nanika_protocol::NavigationEffect::Push {
@@ -148,7 +148,7 @@ fn read_text_wakes_immediately_on_revocation_route_change_close_shutdown_and_tim
 
         match trigger {
             "revocation" => {
-                _revoke_text(&coordinator, "com.nanika.readtext", 1);
+                _revoke_text(&coordinator, "nanika.readtext", 1);
                 let err = done_rx
                     .recv_timeout(Duration::from_millis(300))
                     .unwrap()
@@ -225,7 +225,7 @@ fn read_text_wakes_immediately_on_revocation_route_change_close_shutdown_and_tim
     };
     let (tx, rx) = mpsc::channel();
     tx.send(Ok(_sample_chunk("doc"))).unwrap();
-    _revoke_text(&coordinator, "com.nanika.readtext", 1);
+    _revoke_text(&coordinator, "nanika.readtext", 1);
     let revoked = coordinator
         ._wait_text_read(&req, &route, rx, coordinator._text_signal.version())
         .unwrap_err();
@@ -278,7 +278,7 @@ fn apply_navigation_returns_extension_unavailable_when_instance_is_stale() {
         ._apply_navigation(
             session_id,
             &runtime,
-            ("com.nanika.missing", 99, 1),
+            ("nanika.missing", 99, 1),
             nanika_protocol::NavigationEffect::Pop,
             None,
             false

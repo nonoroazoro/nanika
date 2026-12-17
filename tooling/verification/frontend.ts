@@ -56,7 +56,7 @@ export async function buildVerificationFrontend(root: string, output: string, di
         }
     }
     await cp(join(root, "apps/desktop/frontend/verification/markdown/image.svg"), join(output, "image.svg"));
-    const providerAssets = join(output, "com.nanika.chat/package/assets/providers");
+    const providerAssets = join(output, "nanika.chat/package/assets/providers");
     await mkdir(providerAssets, { recursive: true });
     await cp(join(root, "apps/extensions/built-in/chat/assets/providers"), providerAssets, { recursive: true });
 }

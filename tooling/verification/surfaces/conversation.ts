@@ -642,7 +642,7 @@ async function _verifyOnboarding(browser: BrowserCommand, output: string): Promi
     );
     await browser("screenshot", join(output, "chat-providers-empty.png"));
     await browser("find", "role", "button", "click", "--name", "Open Chat settings", "--exact");
-    await browser("wait", "--fn", "new URLSearchParams(location.search).get('extension') === 'com.nanika.chat'");
+    await browser("wait", "--fn", "new URLSearchParams(location.search).get('extension') === 'nanika.chat'");
     await openVerifiedSurface(
         browser,
         "?surface=launcher&state=conversation-setup-loading",

@@ -427,7 +427,7 @@ export async function runCodexReconnectScenario(session: E2eSession, driver: E2e
         await session.wait(
             async () =>
             {
-                const file = Bun.file(join(session.stateDir, "config/extensions/com.nanika.chat.jsonc"));
+                const file = Bun.file(join(session.stateDir, "config/extensions/nanika.chat.jsonc"));
                 if (!await file.exists())
                 {
                     return false;

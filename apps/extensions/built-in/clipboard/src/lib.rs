@@ -68,7 +68,6 @@ pub(crate) use file_icon_resolution::*;
 pub use file_icon_worker::*;
 pub use view::*;
 
-pub const EXTENSION_ID: &str = "com.nanika.clipboard";
 pub const COPY_ACTION_ID: &str = "clipboard.copy";
 pub const CLEAR_ACTION_ID: &str = "clipboard.clear";
 pub const VIEW_ID: &str = "clipboard.history";

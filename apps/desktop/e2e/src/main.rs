@@ -87,7 +87,7 @@ fn _launch(
     port: u16,
     restart: bool
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if !identity.starts_with("app.nanika.e2e.") || port == 0 {
+    if !identity.starts_with("nanika.e2e.") || port == 0 {
         return Err("Expected a test instance identity and a nonzero driver port".into());
     }
     if restart {
@@ -133,7 +133,7 @@ fn _launch(
         }
 
         store.save(
-            store.extension_configuration_file("com.nanika.chat")?,
+            store.extension_configuration_file("nanika.chat")?,
             &nanika_config::ExtensionConfigurationFile::new(
                 [
                     (

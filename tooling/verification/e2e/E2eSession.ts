@@ -76,8 +76,8 @@ export async function createE2eSession(scenario: E2eScenario, root: string): Pro
     }
     const identity = resumeDirectory
         ? (await Bun.file(join(stateDir, "e2e-owner")).text()).trim()
-        : `app.nanika.e2e.${process.pid}.${Date.now()}`;
-    if (!/^app\.nanika\.e2e\.\d+\.\d+$/.test(identity))
+        : `nanika.e2e.${process.pid}.${Date.now()}`;
+    if (!/^nanika\.e2e\.\d+\.\d+$/.test(identity))
     {
         throw new Error("Invalid native test owner identity");
     }

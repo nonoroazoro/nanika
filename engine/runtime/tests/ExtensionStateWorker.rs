@@ -18,7 +18,7 @@ fn instance_state_round_trips_and_conflicts_without_view_authority() {
         let instance = Arc::new(ExtensionInstance::new());
         let (input, output) = mpsc::sync_channel(16);
         let (worker, dispatcher) = ExtensionStateWorker::spawn(
-            "com.nanika.chat".into(),
+            "nanika.chat".into(),
             instance.clone(),
             Some(access),
             input
@@ -78,14 +78,11 @@ fn instance_state_round_trips_and_conflicts_without_view_authority() {
         );
         drop(dispatcher);
         worker.join().unwrap();
-        let saved = nanika_storage::ExtensionStateStore::open(
-            &root.join("state.db"),
-            "com.nanika.chat",
-            512
-        )
-        .unwrap()
-        .read()
-        .unwrap();
+        let saved =
+            nanika_storage::ExtensionStateStore::open(&root.join("state.db"), "nanika.chat", 512)
+                .unwrap()
+                .read()
+                .unwrap();
         assert_eq!(saved.revision, 1);
     });
 }
@@ -96,7 +93,7 @@ fn undeclared_and_read_only_instances_cannot_write() {
         for access in [None, Some(_access(root, false))] {
             let (input, output) = mpsc::sync_channel(16);
             let (worker, dispatcher) = ExtensionStateWorker::spawn(
-                "com.nanika.chat".into(),
+                "nanika.chat".into(),
                 Arc::new(ExtensionInstance::new()),
                 access,
                 input
@@ -129,7 +126,7 @@ fn schema_and_safe_revision_validation_precede_storage_admission() {
     _with_root(|root| {
         let (input, output) = mpsc::sync_channel(16);
         let (worker, dispatcher) = ExtensionStateWorker::spawn(
-            "com.nanika.chat".into(),
+            "nanika.chat".into(),
             Arc::new(ExtensionInstance::new()),
             Some(_access(root, true)),
             input
@@ -207,7 +204,7 @@ fn full_queue_returns_busy_and_retired_queued_work_cannot_open_storage() {
         let operation = queued.recv().unwrap();
         instance.retire();
         let response = ExtensionStateWorker::_execute(
-            "com.nanika.chat",
+            "nanika.chat",
             &instance,
             &dispatcher.connected,
             Some(&access),
@@ -230,7 +227,7 @@ fn connection_loss_rejects_state_work_without_retiring_lifecycle_authority() {
         let instance = Arc::new(ExtensionInstance::new());
         let (input, output) = mpsc::sync_channel(16);
         let (worker, dispatcher) = ExtensionStateWorker::spawn(
-            "com.nanika.chat".into(),
+            "nanika.chat".into(),
             instance.clone(),
             Some(_access(root, true)),
             input
@@ -261,7 +258,7 @@ fn declared_historical_state_can_be_migrated_but_not_written_back() {
         let mut access = _access(root, true);
         let legacy = access.declaration.schema.clone();
         let mut store =
-            nanika_storage::ExtensionStateStore::open(&access.database, "com.nanika.chat", 512)
+            nanika_storage::ExtensionStateStore::open(&access.database, "nanika.chat", 512)
                 .unwrap();
         store.replace(0, 1, &json!({"id":"original"})).unwrap();
         access.declaration.schema_version = 2;
@@ -275,7 +272,7 @@ fn declared_historical_state_can_be_migrated_but_not_written_back() {
         .unwrap();
         let (input, output) = mpsc::sync_channel(16);
         let (worker, dispatcher) = ExtensionStateWorker::spawn(
-            "com.nanika.chat".into(),
+            "nanika.chat".into(),
             Arc::new(ExtensionInstance::new()),
             Some(access),
             input

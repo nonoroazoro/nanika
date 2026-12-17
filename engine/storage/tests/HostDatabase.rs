@@ -95,7 +95,7 @@ fn _open_temp_database(label: &str) -> (std::path::PathBuf, HostDatabase) {
 #[test]
 fn external_package_metadata_round_trips_without_affecting_builtins() {
     let (database, host) = _open_temp_database("extension-state");
-    host.register_builtin_extension("com.nanika.script")
+    host.register_builtin_extension("nanika.script")
         .expect("built-in should register");
     host.install_external_extension(
         "com.example.extension",
@@ -138,7 +138,7 @@ fn external_package_metadata_round_trips_without_affecting_builtins() {
             .expect("external extension should remove")
     );
     assert!(
-        host.extension("com.nanika.script")
+        host.extension("nanika.script")
             .expect("built-in should load")
             .is_some()
     );
@@ -205,13 +205,11 @@ fn repeated_builtin_registration_does_not_write_inventory() {
     ));
     cleanup(&database);
     let host = HostDatabase::open(&database).unwrap();
-    host.register_builtin_extension("com.nanika.script")
-        .unwrap();
+    host.register_builtin_extension("nanika.script").unwrap();
     let observer = rusqlite::Connection::open(&database).unwrap();
     observer.execute_batch("CREATE TRIGGER reject_rewrite BEFORE UPDATE ON extensions BEGIN SELECT RAISE(ABORT, 'unchanged inventory must not be rewritten'); END;").unwrap();
-    host.register_builtin_extension("com.nanika.script")
-        .unwrap();
-    assert!(host.extension("com.nanika.script").unwrap().is_some());
+    host.register_builtin_extension("nanika.script").unwrap();
+    assert!(host.extension("nanika.script").unwrap().is_some());
     drop(observer);
     drop(host);
     cleanup(&database);
@@ -224,7 +222,7 @@ fn frozen_v1_database_retains_history_and_usage() {
     let db = rusqlite::Connection::open(&path).unwrap();
     db.execute_batch(include_str!("fixtures/host-v1.sql"))
         .unwrap();
-    db.execute_batch("INSERT INTO extensions (extension_id,kind) VALUES ('com.nanika.chat','built-in'); INSERT INTO input_history VALUES (1,'hello','Hello',123); INSERT INTO usage_stats VALUES ('com.nanika.chat','chat','open','hello',7,123);").unwrap();
+    db.execute_batch("INSERT INTO extensions (extension_id,kind) VALUES ('nanika.chat','built-in'); INSERT INTO input_history VALUES (1,'hello','Hello',123); INSERT INTO usage_stats VALUES ('nanika.chat','chat','open','hello',7,123);").unwrap();
     drop(db);
     let host = HostDatabase::open(&path).unwrap();
     assert_eq!(host.load_input_history().unwrap(), vec!["Hello"]);
@@ -238,19 +236,19 @@ fn frozen_v1_database_retains_history_and_usage() {
 #[test]
 fn installing_external_extension_over_builtin_id_fails() {
     let (database, host) = _open_temp_database("builtin-conflict");
-    host.register_builtin_extension("com.nanika.script")
+    host.register_builtin_extension("nanika.script")
         .expect("built-in should register");
     let error = host
         .install_external_extension(
-            "com.nanika.script",
+            "nanika.script",
             "1.0.0",
-            std::path::Path::new("com.nanika.script/1.0.0"),
+            std::path::Path::new("nanika.script/1.0.0"),
             "digest"
         )
         .expect_err("built-in extension id must not be overwritten as external");
     assert!(error.to_string().contains("conflicts with a built-in"));
     assert_eq!(
-        host.extension("com.nanika.script").unwrap().unwrap().kind,
+        host.extension("nanika.script").unwrap().unwrap().kind,
         ExtensionKind::BuiltIn
     );
     drop(host);

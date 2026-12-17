@@ -303,8 +303,8 @@ fn localization_reads_bind_package_contents_and_live_instance_authority() {
 }
 
 const WAIT: Duration = Duration::from_secs(5);
-const HEALTHY: &str = "com.nanika.application";
-const DELAYED: &str = "com.nanika.script";
+const HEALTHY: &str = "nanika.application";
+const DELAYED: &str = "nanika.script";
 
 struct Fixture {
     paths: NanikaPaths,

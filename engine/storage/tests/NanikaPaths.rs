@@ -58,11 +58,7 @@ fn default_paths_follow_platform_layout() {
 #[test]
 fn extension_roots_are_distinct_and_reject_path_injection() {
     let paths = NanikaPaths::from_home("home");
-    for id in [
-        "com.nanika.chat",
-        "com.nanika.clipboard",
-        "com.example.external"
-    ] {
+    for id in ["nanika.chat", "nanika.clipboard", "com.example.external"] {
         assert_eq!(
             paths.extension_state_database(id).unwrap(),
             paths.extension_data_root(id).unwrap().join("state.db")
@@ -77,8 +73,8 @@ fn extension_roots_are_distinct_and_reject_path_injection() {
         );
     }
     assert_ne!(
-        paths.extension_data_root("com.nanika.chat").unwrap(),
-        paths.extension_data_root("com.nanika.clipboard").unwrap()
+        paths.extension_data_root("nanika.chat").unwrap(),
+        paths.extension_data_root("nanika.clipboard").unwrap()
     );
     for id in [
         "../escape",

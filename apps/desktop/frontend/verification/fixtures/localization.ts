@@ -11,22 +11,22 @@ import type { ExtensionResourceScope } from "../../src/generated/ExtensionResour
 import type { PreparedResources } from "../../src/generated/PreparedResources";
 
 export const clipboardScope: ExtensionResourceScope = {
-    extensionId: "com.nanika.clipboard",
+    extensionId: "nanika.clipboard",
     identity: "a".repeat(64)
 };
 
 export const systemScope: ExtensionResourceScope = {
-    extensionId: "com.nanika.system",
+    extensionId: "nanika.system",
     identity: "b".repeat(64)
 };
 
 export const applicationScope: ExtensionResourceScope = {
-    extensionId: "com.nanika.application",
+    extensionId: "nanika.application",
     identity: "c".repeat(64)
 };
 
 export const applicationResources = _resources(applicationScope, applicationEn, applicationZh);
-export const chatScope: ExtensionResourceScope = { extensionId: "com.nanika.chat", identity: "d".repeat(64) };
+export const chatScope: ExtensionResourceScope = { extensionId: "nanika.chat", identity: "d".repeat(64) };
 export const chatResources = _resources(chatScope, chatEn, chatZh);
 export const clipboardResources = _resources(clipboardScope, en, zh);
 export const systemResources = _resources(systemScope, systemEn, systemZh);

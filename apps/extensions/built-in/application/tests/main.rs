@@ -453,9 +453,9 @@ fn create_application_fixture(root: &Path) {
     use std::os::unix::fs::PermissionsExt;
 
     for (name, identifier) in [
-        ("Nanika Sample", "com.nanika.test.sample"),
-        ("音乐", "com.nanika.test.music"),
-        ("同步", "com.nanika.test.sync")
+        ("Nanika Sample", "nanika.test.sample"),
+        ("音乐", "nanika.test.music"),
+        ("同步", "nanika.test.sync")
     ] {
         let bundle = root.join(format!("{name}.app/Contents"));
         let executable = bundle.join("MacOS/nanika-sample");

@@ -3,7 +3,7 @@ mod instance {
 
     #[test]
     fn second_launch_signals_the_primary() {
-        let identity = format!("com.nanika.test.{}", std::process::id());
+        let identity = format!("nanika.test.{}", std::process::id());
         let root = std::env::temp_dir().join(&identity);
         let primary = acquire_instance(&identity, &root).expect("primary should acquire");
         let mut instance = match primary {
@@ -53,7 +53,7 @@ mod instance {
 
     #[test]
     fn activation_waits_for_startup_and_absent_instances_fail() {
-        let identity = format!("com.nanika.readiness.{}", std::process::id());
+        let identity = format!("nanika.readiness.{}", std::process::id());
         let root = std::env::temp_dir().join(&identity);
         let worker_identity = identity.clone();
         let worker_root = root.clone();
@@ -92,8 +92,8 @@ mod instance {
         let runtime_link = base.join("runtime-link");
         std::fs::create_dir_all(&outside).unwrap();
         std::os::unix::fs::symlink(&outside, &runtime_link).unwrap();
-        assert!(acquire_instance("com.nanika.symlink", &runtime_link).is_err());
-        assert!(signal_activate("com.nanika.symlink", &runtime_link, None).is_err());
+        assert!(acquire_instance("nanika.symlink", &runtime_link).is_err());
+        assert!(signal_activate("nanika.symlink", &runtime_link, None).is_err());
 
         let runtime_dir = base.join("runtime-dir");
         std::fs::create_dir_all(&runtime_dir).unwrap();
@@ -101,13 +101,13 @@ mod instance {
         std::fs::write(&outside_lock, [0_u8; 4]).unwrap();
         std::os::unix::fs::symlink(&outside_lock, runtime_dir.join("nanika.instance.lock"))
             .unwrap();
-        assert!(acquire_instance("com.nanika.symlink", &runtime_dir).is_err());
+        assert!(acquire_instance("nanika.symlink", &runtime_dir).is_err());
 
         let outside_sock = base.join("outside.sock");
         std::fs::write(&outside_sock, b"").unwrap();
         std::os::unix::fs::symlink(&outside_sock, runtime_dir.join("nanika.instance.sock"))
             .unwrap();
-        assert!(signal_activate("com.nanika.symlink", &runtime_dir, None).is_err());
+        assert!(signal_activate("nanika.symlink", &runtime_dir, None).is_err());
 
         let _ = std::fs::remove_dir_all(base);
     }
@@ -188,7 +188,7 @@ mod instance {
 
     #[test]
     fn distinct_runtime_roots_with_same_identity_are_isolated() {
-        let identity = format!("com.nanika.isolated.{}", std::process::id());
+        let identity = format!("nanika.isolated.{}", std::process::id());
         let base = std::env::temp_dir().join(&identity);
         let _ = std::fs::remove_dir_all(&base);
         let root_a = base.join("a");

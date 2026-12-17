@@ -71,7 +71,7 @@ fn read_settings_and_directory_property_and_consolidated_save_work_end_to_end() 
     let binary = std::env::current_exe().unwrap();
     let manifest = serde_json::json!({
         "format": "nanika-extension", "manifestVersion": 1,
-        "id": "com.nanika.settingsfixture", "name": "Fixture", "icon": "assets/icon.png",
+        "id": "nanika.settingsfixture", "name": "Fixture", "icon": "assets/icon.png",
         "version": "0.1.0", "hostApi": "^0.1", "activation": "onDemand",
         "targets": { target: {
             "entrypoint": format!("bin/{target}/{}", binary.file_name().unwrap().to_str().unwrap())
@@ -136,12 +136,12 @@ fn read_settings_and_directory_property_and_consolidated_save_work_end_to_end() 
     );
     assert!(
         coordinator
-            .validate_directory_property("com.nanika.settingsfixture", "folders", false)
+            .validate_directory_property("nanika.settingsfixture", "folders", false)
             .is_ok()
     );
     assert_eq!(
         coordinator
-            .validate_directory_property("com.nanika.settingsfixture", "label", false)
+            .validate_directory_property("nanika.settingsfixture", "label", false)
             .unwrap_err(),
         nanika_host::OperationError::new(
             nanika_host::OperationErrorCode::DirectorySettingUnavailable
@@ -149,7 +149,7 @@ fn read_settings_and_directory_property_and_consolidated_save_work_end_to_end() 
     );
     assert_eq!(
         coordinator
-            .validate_directory_property("com.nanika.settingsfixture", "folders", true)
+            .validate_directory_property("nanika.settingsfixture", "folders", true)
             .unwrap_err(),
         nanika_host::OperationError::new(
             nanika_host::OperationErrorCode::DirectorySettingUnavailable
@@ -179,7 +179,7 @@ fn read_settings_and_directory_property_and_consolidated_save_work_end_to_end() 
     };
     let navigation = SettingsNavigation {
         revision: 7,
-        extension_id: Some("com.nanika.settingsfixture".into())
+        extension_id: Some("nanika.settingsfixture".into())
     };
     let snapshot = coordinator
         .read_settings(host, navigation.clone(), true)
@@ -188,14 +188,14 @@ fn read_settings_and_directory_property_and_consolidated_save_work_end_to_end() 
     assert_eq!(snapshot.navigation.revision, 7);
     assert_eq!(
         snapshot.navigation.extension_id.as_deref(),
-        Some("com.nanika.settingsfixture")
+        Some("nanika.settingsfixture")
     );
     assert!(snapshot.maximized);
 
     let (update, receipt, operation) = coordinator
         .save_settings(
             super::super::SaveSettingsRequest {
-                extension_id: "com.nanika.settingsfixture".into(),
+                extension_id: "nanika.settingsfixture".into(),
                 key: "label".into(),
                 value: serde_json::json!("updated")
             },

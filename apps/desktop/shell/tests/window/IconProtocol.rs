@@ -14,7 +14,7 @@ fn image_resources_are_bounded_and_content_addressed() {
     ));
     let cache_root = root.join("cache");
     let payload_root = root.join("payloads");
-    let extension_root = payload_root.join("com.nanika.clipboard/payloads");
+    let extension_root = payload_root.join("nanika.clipboard/payloads");
     std::fs::create_dir_all(&extension_root).expect("resource root");
     write_png(&extension_root.join(RESOURCE_NAME));
 
@@ -23,7 +23,7 @@ fn image_resources_are_bounded_and_content_addressed() {
         &payload_root,
         &Default::default(),
         "launcher",
-        &request(&format!("/com.nanika.clipboard/payload/{RESOURCE_NAME}"))
+        &request(&format!("/nanika.clipboard/payload/{RESOURCE_NAME}"))
     );
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
@@ -36,7 +36,7 @@ fn image_resources_are_bounded_and_content_addressed() {
         &payload_root,
         &Default::default(),
         "launcher",
-        &request("/com.nanika.clipboard/payload/preview.png")
+        &request("/nanika.clipboard/payload/preview.png")
     );
     assert_eq!(mutable_name.status(), StatusCode::BAD_REQUEST);
 
@@ -52,7 +52,7 @@ fn image_resources_are_bounded_and_content_addressed() {
         &Default::default(),
         "launcher",
         &request(&format!(
-            "/com.nanika.clipboard/payload/{}",
+            "/nanika.clipboard/payload/{}",
             oversized_path.file_name().unwrap().to_string_lossy()
         ))
     );
@@ -85,7 +85,7 @@ fn write_png(path: &Path) {
 fn cached_file_icons_support_large_previews_and_reject_arbitrary_sizes() {
     let root =
         std::env::temp_dir().join(format!("nanika-file-icon-protocol-{}", std::process::id()));
-    let directory = root.join("extensions/com.nanika.clipboard/icons/file-icon");
+    let directory = root.join("extensions/nanika.clipboard/icons/file-icon");
     std::fs::create_dir_all(&directory).expect("icon directory");
     write_png(&directory.join("512.png"));
     let response = resolve_request(
@@ -93,7 +93,7 @@ fn cached_file_icons_support_large_previews_and_reject_arbitrary_sizes() {
         &root.join("payloads"),
         &Default::default(),
         "launcher",
-        &request("/com.nanika.clipboard/cache/file-icon/512.png")
+        &request("/nanika.clipboard/cache/file-icon/512.png")
     );
     assert_eq!(response.status(), StatusCode::OK);
     let response = resolve_request(
@@ -101,7 +101,7 @@ fn cached_file_icons_support_large_previews_and_reject_arbitrary_sizes() {
         &root.join("payloads"),
         &Default::default(),
         "launcher",
-        &request("/com.nanika.clipboard/cache/file-icon/1024.png")
+        &request("/nanika.clipboard/cache/file-icon/1024.png")
     );
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     std::fs::remove_dir_all(root).expect("cleanup");

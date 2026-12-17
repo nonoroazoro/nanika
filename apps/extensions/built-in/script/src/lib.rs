@@ -12,7 +12,6 @@ pub use script_catalog::*;
 pub use script_config::*;
 pub use script_entry::*;
 
-pub const EXTENSION_ID: &str = "com.nanika.script";
 pub const RUN_ACTION_ID: &str = "script.run";
 
 #[path = "ScriptEntryData.rs"]

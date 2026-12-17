@@ -16,11 +16,11 @@ test("reset removes all owned data, skips missing paths, and remains safe to rep
         const webview = join(root, "WebKit");
         const missing = join(root, "missing");
         await Bun.write(join(data, "host.db"), "history");
-        await Bun.write(join(data, "extensions/com.nanika.chat/state.db"), "selection");
+        await Bun.write(join(data, "extensions/nanika.chat/state.db"), "selection");
         await Bun.write(join(config, "nanika.jsonc"), "settings");
         await Bun.write(join(config, "extensions.jsonc"), "registry");
-        await Bun.write(join(config, "extensions/com.nanika.chat.jsonc"), "provider");
-        await Bun.write(join(config, "extensions/com.nanika.chat.tmp-interrupted"), "partial");
+        await Bun.write(join(config, "extensions/nanika.chat.jsonc"), "provider");
+        await Bun.write(join(config, "extensions/nanika.chat.tmp-interrupted"), "partial");
         await Bun.write(join(root, "keep.txt"), "unrelated");
         await Bun.write(join(webview, "cookies"), "browser data");
         const logs: string[] = [];
@@ -42,8 +42,8 @@ test("reset removes all owned data, skips missing paths, and remains safe to rep
         await expect(access(config)).rejects.toThrow();
         await expect(access(webview)).rejects.toThrow();
         expect(await Bun.file(join(config, "nanika.jsonc")).exists()).toBe(false);
-        expect(await Bun.file(join(config, "extensions/com.nanika.chat.jsonc")).exists()).toBe(false);
-        expect(await Bun.file(join(config, "extensions/com.nanika.chat.tmp-interrupted")).exists()).toBe(false);
+        expect(await Bun.file(join(config, "extensions/nanika.chat.jsonc")).exists()).toBe(false);
+        expect(await Bun.file(join(config, "extensions/nanika.chat.tmp-interrupted")).exists()).toBe(false);
         expect(await Bun.file(join(webview, "cookies")).exists()).toBe(false);
         expect(await Bun.file(join(root, "keep.txt")).text()).toBe("unrelated");
         await resetData([config, webview, missing, data]);

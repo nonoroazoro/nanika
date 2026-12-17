@@ -1,7 +1,7 @@
 {
   "format": "nanika-extension",
   "manifestVersion": 1,
-  "id": "com.nanika.chat",
+  "id": "nanika.chat",
   "name": {
     "message": "extension-name"
   },

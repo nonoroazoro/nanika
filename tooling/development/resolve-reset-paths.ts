@@ -26,7 +26,7 @@ export function resolveResetPaths(
         return [
             // Debug executables and bundled apps use different AppKit/WebKit identities.
             // Remove identity caches/preferences first so the primary ~/.nanika root goes last.
-            ...["app.nanika", "nanika-desktop"].flatMap(identity => [
+            ...["nanika.desktop", "nanika-desktop"].flatMap(identity => [
                 pathApi.join(home, "Library", "WebKit", identity),
                 pathApi.join(home, "Library", "Caches", identity),
                 pathApi.join(home, "Library", "HTTPStorages", identity),

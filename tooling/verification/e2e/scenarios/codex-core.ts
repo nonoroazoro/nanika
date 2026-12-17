@@ -721,7 +721,7 @@ export async function runCodexScenario(session: E2eSession, driver: E2eDriver): 
     const beforeSettings = await restarted.execute<SettingsSnapshot, []>(
         "return window.__TAURI_INTERNALS__.invoke('read_settings', {updates:null})"
     );
-    const beforeChat = beforeSettings.extensions.find(extension => extension.id === "com.nanika.chat");
+    const beforeChat = beforeSettings.extensions.find(extension => extension.id === "nanika.chat");
     if (!beforeChat?.enabled || !beforeChat.configuration || !(await session.state()).acceptedWork)
     {
         throw new Error("Lifecycle rejection requires an enabled Chat with accepted work");
@@ -738,7 +738,7 @@ export async function runCodexScenario(session: E2eSession, driver: E2eDriver): 
     const guardedSettings = await restarted.execute<SettingsSnapshot, []>(
         "return window.__TAURI_INTERNALS__.invoke('read_settings', {updates:null})"
     );
-    const guardedChat = guardedSettings.extensions.find(extension => extension.id === "com.nanika.chat");
+    const guardedChat = guardedSettings.extensions.find(extension => extension.id === "nanika.chat");
     await Bun.write(
         join(session.output, "codex-active-lifecycle-state.json"),
         JSON.stringify(

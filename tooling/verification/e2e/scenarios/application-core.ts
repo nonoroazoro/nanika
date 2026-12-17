@@ -246,7 +246,7 @@ export async function runApplicationScenario(session: E2eSession, driver: E2eDri
         throw new Error("Applications settings has no Folders group");
     }
     const previousPaths = await directories.getText();
-    const configFile = Bun.file(join(session.stateDir, "config/extensions/com.nanika.application.jsonc"));
+    const configFile = Bun.file(join(session.stateDir, "config/extensions/nanika.application.jsonc"));
     const previousConfig = await configFile.exists() ? await configFile.text() : null;
     await (await directories.$(".directory-toolbar > button")).click();
     await session.wait(async () => session.pickerOpen(), "native folder picker");

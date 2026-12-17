@@ -37,13 +37,13 @@ test("reset removes Nanika data without touching build outputs or requiring buil
         const home = join(fixture, "home");
         const dataFiles = [
             join(home, ".nanika/config/nanika.jsonc"),
-            join(home, ".nanika/config/extensions/com.nanika.chat.jsonc"),
+            join(home, ".nanika/config/extensions/nanika.chat.jsonc"),
             join(home, ".nanika/data/host.db"),
             join(home, ".nanika/cache/backups/config/nanika.jsonc"),
             join(home, ".nanika/logs/nanika.log"),
             join(home, ".nanika/run/nanika.instance.sock"),
             ...(process.platform === "darwin"
-                ? [join(home, "Library/Preferences/app.nanika.plist")]
+                ? [join(home, "Library/Preferences/nanika.desktop.plist")]
                 : [join(home, ".nanika/cache/webview/cookies")])
         ];
         for (const file of dataFiles)
@@ -101,7 +101,7 @@ test("reset removes Nanika data without touching build outputs or requiring buil
             expect(result.stdout).toContain(`Remove ${join(home, ".nanika")}`);
             if (process.platform === "darwin")
             {
-                expect(result.stdout).toContain(`Remove ${join(home, "Library/Preferences/app.nanika.plist")}`);
+                expect(result.stdout).toContain(`Remove ${join(home, "Library/Preferences/nanika.desktop.plist")}`);
                 expect(result.stdout).not.toContain("nanika-desktop.binarycookies");
             }
         });
@@ -129,7 +129,7 @@ test("resolveResetPaths resolves ~/.nanika on supported platforms and validates 
     expect(darwin).not.toContain("/Users/alice/Library/Application Support/Nanika");
     expect(darwin).not.toContain("/Users/alice/Library/Caches/Nanika");
     expect(darwin).not.toContain("/Users/alice/Library/Logs/Nanika");
-    expect(darwin).toContain("/Users/alice/Library/WebKit/app.nanika");
+    expect(darwin).toContain("/Users/alice/Library/WebKit/nanika.desktop");
     expect(darwin).toContain("/Users/alice/Library/Preferences/nanika-desktop.plist");
 
     expect(resolveResetPaths({ USERPROFILE: "  C:\\Users\\alice  " }, "win32")).toEqual([

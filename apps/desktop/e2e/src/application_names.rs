@@ -10,7 +10,7 @@ pub fn seed(
     let applications = directory.join("applications");
     _seed(&applications)?;
     store.save(
-        store.extension_configuration_file("com.nanika.application")?,
+        store.extension_configuration_file("nanika.application")?,
         &nanika_config::ExtensionConfigurationFile::new(
             [(
                 "application.roots".into(),
@@ -84,7 +84,7 @@ fn _bundle(
         format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>app.nanika.e2e.{id}</string>
+<key>CFBundleIdentifier</key><string>nanika.e2e.{id}</string>
 <key>CFBundleExecutable</key><string>Music</string>
 <key>CFBundleName</key><string>{fallback}</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
