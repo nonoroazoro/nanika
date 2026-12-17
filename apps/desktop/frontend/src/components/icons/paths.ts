@@ -2,6 +2,12 @@ import type { IconNode } from "morphicons";
 
 // Lucide outline geometry, rendered through Morphicons. See THIRD_PARTY_NOTICES.md.
 export const arrowDown: IconNode = [["path", { "d": "M12 5v14m-6-6 6 6 6-6" }]];
+export const arrowLeftRight: IconNode = [
+    ["path", { "d": "M8 3 4 7l4 4" }],
+    ["path", { "d": "M4 7h16" }],
+    ["path", { "d": "m16 21 4-4-4-4" }],
+    ["path", { "d": "M20 17H4" }]
+];
 export const arrowRight: IconNode = [["path", { "d": "M4 12h16m-6-6 6 6-6 6" }]];
 export const arrowUp: IconNode = [["path", { "d": "M12 19V5m-6 6 6-6 6 6" }]];
 export const check: IconNode = [["path", { "d": "M20 6 9 17l-5-5" }]];

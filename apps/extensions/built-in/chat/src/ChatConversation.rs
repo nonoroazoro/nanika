@@ -300,7 +300,8 @@ impl ChatConversation {
         let mut new = Action::primary("new", message("conversation-new", []));
         new.icon = Some(nanika_protocol::ActionIcon::Plus);
         new.enabled = true;
-        let providers = Action::primary("providers", message("action-switch-provider", []));
+        let mut providers = Action::primary("providers", message("action-switch-provider", []));
+        providers.icon = Some(nanika_protocol::ActionIcon::ArrowLeftRight);
 
         let mut actions = vec![send, stop];
         if self._capabilities.rename {

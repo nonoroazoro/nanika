@@ -12,6 +12,7 @@ export type ActionIcon =
     | "power"
     | "rotate-cw"
     | "arrow-up"
+    | "arrow-left-right"
     | "square"
     | "plus"
     | "history"

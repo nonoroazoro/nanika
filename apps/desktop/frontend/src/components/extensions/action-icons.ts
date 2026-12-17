@@ -1,6 +1,7 @@
 import type { IconNode } from "morphicons";
 
 import {
+    arrowLeftRight,
     arrowUp,
     folderOpen,
     history,
@@ -22,6 +23,7 @@ import type { ActionIcon } from "../../generated/ActionIcon";
 // Protocol values select trusted host geometry, never extension-supplied SVG.
 const actionSymbols: Record<ActionIcon, IconNode> = {
     "arrow-up": arrowUp,
+    "arrow-left-right": arrowLeftRight,
     square,
     plus,
     pencil,

@@ -62,6 +62,7 @@ export const conversation: ConversationView = {
         {
             id: "providers",
             title: { message: "action-switch-provider" },
+            icon: "arrow-left-right",
             style: "secondary" as const,
             enabled: true,
             allow_default_execution: false,

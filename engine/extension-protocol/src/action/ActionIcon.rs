@@ -13,6 +13,7 @@ pub enum ActionIcon {
     Power,
     RotateCw,
     ArrowUp,
+    ArrowLeftRight,
     Square,
     Plus,
     History,
