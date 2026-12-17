@@ -238,12 +238,17 @@ export async function runApplicationScenario(session: E2eSession, driver: E2eDri
         throw new Error("Settings has no Applications section");
     }
     await applications.click();
-    const directories = await driver.$("[role=group][aria-label=Folders]");
-    await directories.waitForExist({ timeout: 10000 });
+    await (await driver.$(".directories[role=group][aria-labelledby]")).waitForExist({ timeout: 10000 });
+    const groups = await driver.$$(".directories[role=group][aria-labelledby]");
+    const directories = await groups.find(async group => (await (await group.$("h3")).getText()).trim() === "Folders");
+    if (!directories)
+    {
+        throw new Error("Applications settings has no Folders group");
+    }
     const previousPaths = await directories.getText();
     const configFile = Bun.file(join(session.stateDir, "config/extensions/com.nanika.application.jsonc"));
     const previousConfig = await configFile.exists() ? await configFile.text() : null;
-    await (await directories.$(".directory-toolbar button")).click();
+    await (await directories.$(".directory-toolbar > button")).click();
     await session.wait(async () => session.pickerOpen(), "native folder picker");
     await session.key("escape", async () =>
     {
