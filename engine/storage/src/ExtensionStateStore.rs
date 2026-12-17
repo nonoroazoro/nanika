@@ -22,6 +22,8 @@ CREATE TABLE extension_state (
 PRAGMA user_version=1;
 ";
 
+const APPLICATION_ID: u32 = nanika_database::application_id(*b"NANS");
+
 /// Host-owned, namespace-bound document storage. Use on a storage worker only.
 /// The caller authenticates the extension instance and validates its declared
 /// schema before invoking this store; neither identity nor paths come from wire input.
@@ -42,7 +44,7 @@ impl ExtensionStateStore {
         {
             return Err(ExtensionStateError::InvalidScope);
         }
-        let connection = Self::_open(path)?;
+        let connection = nanika_database::open(path, APPLICATION_ID, SCHEMA)?;
         // State selection acknowledgements require a synced WAL commit. The
         // shared database default is NORMAL, suitable for its other owners.
         // fullfsync requests Darwin's stronger flush and is inert elsewhere.
@@ -101,26 +103,6 @@ impl ExtensionStateStore {
             schema_version,
             value: value.clone()
         })
-    }
-
-    // Pre-1.0 documents have an implicit format v1. Preserve their revision and payload.
-    fn _open(path: &Path) -> Result<Connection, ExtensionStateError> {
-        let connection = nanika_database::open_with_upgrade(path, SCHEMA, |transaction, _| {
-            let legacy = include_str!("extension-state-unversioned.sql");
-            if !nanika_database::matches_schema(transaction, legacy)? {
-                return Ok(false);
-            }
-            transaction
-                .execute_batch("ALTER TABLE extension_state RENAME TO legacy_extension_state;")?;
-            transaction.execute_batch(SCHEMA)?;
-            transaction.execute_batch(
-                "INSERT INTO extension_state (singleton,extension_id,revision,value,schema_version)
-                 SELECT singleton,extension_id,revision,value,1 FROM legacy_extension_state;
-                 DROP TABLE legacy_extension_state;"
-            )?;
-            Ok(true)
-        })?;
-        Ok(connection)
     }
 
     fn _read(

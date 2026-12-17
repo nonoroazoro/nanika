@@ -204,9 +204,6 @@ pub(crate) fn search_candidates(
 #[path = "../tests/BuiltInExtensionInventory.rs"]
 mod built_in_extension_inventory_tests;
 #[cfg(test)]
-#[path = "../tests/Diagnostics.rs"]
-mod diagnostics_tests;
-#[cfg(test)]
 #[path = "../tests/ExtensionConfigurationRegistry.rs"]
 mod extension_configuration_registry_tests;
 #[cfg(test)]

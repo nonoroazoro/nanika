@@ -1472,9 +1472,7 @@ fn spawn_runtime(
     let data = paths.extension_data_root(extension_id)?;
     let cache = paths.extension_cache_root(extension_id)?;
     let temporary = cache.join("tmp");
-    for directory in [&data, &cache, &temporary] {
-        std::fs::create_dir_all(directory)?;
-    }
+    std::fs::create_dir_all(&temporary)?;
     ProtocolSession::spawn_protocol(
         protocol,
         program,

@@ -37,8 +37,7 @@ export async function runDev(root: string, config: string, run: BuildCommand): P
                 "--config",
                 JSON.stringify({ ...override, build: { beforeDevCommand: "", devUrl } })
             ],
-            desktop,
-            { NANIKA_DEV_REQUIRE_PRIMARY: "1" }
+            desktop
         );
     }
     finally

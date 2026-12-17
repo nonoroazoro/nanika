@@ -18,7 +18,7 @@ pub struct ClipboardStore {
 }
 
 impl ClipboardStore {
-    pub fn open(path: impl AsRef<Path>, payload_root: &Path) -> Result<Self, String> {
+    pub fn open(path: impl AsRef<Path>, payload_root: impl AsRef<Path>) -> Result<Self, String> {
         Ok(Self {
             _syntax_highlighting: true,
             _database: ClipboardDatabase::open(path, payload_root)?,

@@ -23,6 +23,8 @@ CREATE TABLE app_sources (
 PRAGMA user_version=1;
 ";
 
+const APPLICATION_ID: u32 = nanika_database::application_id(*b"NANA");
+
 /// Durable source-owned records. Winner selection belongs to the extension.
 pub struct ApplicationDatabase {
     connection: Connection
@@ -31,7 +33,7 @@ pub struct ApplicationDatabase {
 impl ApplicationDatabase {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, ApplicationError> {
         Ok(Self {
-            connection: crate::migration::open(path.as_ref(), SCHEMA)?
+            connection: nanika_database::open_or_reset_cache(path, APPLICATION_ID, SCHEMA)?
         })
     }
 

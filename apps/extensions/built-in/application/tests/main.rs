@@ -86,6 +86,8 @@ fn process_refreshes_a_configured_root_and_contributes_candidates() {
             _ => None
         })
         .expect("application candidate should reference its icon");
+    assert!(cache_root.join("application.db").is_file());
+    assert!(!data_root.join("application.db").exists());
     assert!(
         cache_root
             .join("icons")

@@ -46,7 +46,6 @@ pub(crate) fn reject_incomplete_package_transaction(
     paths: &NanikaPaths
 ) -> Result<(), ExtensionPackageError> {
     let extensions_root = paths.packages_dir();
-    fs::create_dir_all(&extensions_root)?;
     let Some(transaction) = crate::PackageTransaction::load(&extensions_root)? else {
         return Ok(());
     };
@@ -78,11 +77,21 @@ fn resolve_installed_extension(
     installed: &StoredExtension,
     built_in_ids: &[String]
 ) -> Result<crate::InstalledExtension, ExtensionPackageError> {
-    let install_path = installed.install_path.as_deref().ok_or_else(|| {
+    let relative_install = installed.install_path.as_deref().ok_or_else(|| {
         ExtensionPackageError::Manifest("active install path is missing".to_owned())
     })?;
+    if relative_install.as_os_str().is_empty()
+        || !relative_install
+            .components()
+            .all(|component| matches!(component, std::path::Component::Normal(_)))
+    {
+        return Err(ExtensionPackageError::Manifest(
+            "extension path escaped its managed root".to_owned()
+        ));
+    }
     let extensions_root = paths.packages_dir();
-    validate_managed_path(&extensions_root, install_path)?;
+    let install_path = extensions_root.join(relative_install);
+    validate_managed_path(&extensions_root, &install_path)?;
     let canonical_root = fs::canonicalize(&extensions_root)?;
     let canonical_install = fs::canonicalize(install_path)?;
     validate_managed_path(&canonical_root, &canonical_install)?;

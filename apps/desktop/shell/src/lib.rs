@@ -60,10 +60,10 @@ pub fn close_owned_test(app: &tauri::AppHandle, exit_code: i32) {
     app.exit(exit_code);
 }
 
-pub fn run() -> Result<(), String> {
+pub fn run(background: bool) -> Result<(), String> {
     let paths = nanika_storage::NanikaPaths::discover()
         .ok_or_else(|| "Nanika could not resolve its data directories".to_owned())?;
-    run_with(paths, tauri::Builder::default(), context())
+    _run_with(paths, tauri::Builder::default(), context(), background)
 }
 
 /// Embedded product assets, permissions and window configuration.
@@ -75,7 +75,16 @@ pub fn context() -> tauri::Context<tauri::Wry> {
 pub fn run_with(
     paths: nanika_storage::NanikaPaths,
     builder: tauri::Builder<tauri::Wry>,
-    mut context: tauri::Context<tauri::Wry>
+    context: tauri::Context<tauri::Wry>
+) -> Result<(), String> {
+    _run_with(paths, builder, context, false)
+}
+
+fn _run_with(
+    paths: nanika_storage::NanikaPaths,
+    builder: tauri::Builder<tauri::Wry>,
+    mut context: tauri::Context<tauri::Wry>,
+    background: bool
 ) -> Result<(), String> {
     let identity = context.config().identifier.as_str();
     let instance = match nanika_platform::acquire_instance(identity, paths.runtime_root())
@@ -84,16 +93,16 @@ pub fn run_with(
         nanika_platform::InstanceRole::Primary(instance) => instance,
         nanika_platform::InstanceRole::Secondary => {
             // Development and debug QA must never activate another build.
-            if cfg!(debug_assertions)
-                || std::env::var("NANIKA_DEV_REQUIRE_PRIMARY").as_deref() == Ok("1")
-            {
+            if cfg!(debug_assertions) {
                 return Err(
                     "Another Nanika instance is running; stop it before starting the development build."
                         .to_owned(),
                 );
             }
-            nanika_platform::signal_activate(identity, paths.runtime_root(), None)
-                .map_err(|error| error.to_string())?;
+            if !background {
+                nanika_platform::signal_activate(identity, paths.runtime_root(), None)
+                    .map_err(|error| error.to_string())?;
+            }
             return Ok(());
         }
     };

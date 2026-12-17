@@ -14,8 +14,8 @@ fn incremental_queries_match_fresh_database_scans_after_committed_mutations() {
         max_entries: None,
         max_age_days: None
     };
-    let mut store = ClipboardStore::open(&path, &root.join("payloads")).unwrap();
-    let database = ClipboardDatabase::open(&path, &root.join("payloads")).unwrap();
+    let mut store = ClipboardStore::open(&path, root.join("payloads")).unwrap();
+    let database = ClipboardDatabase::open(&path, root.join("payloads")).unwrap();
     for filter in ["all", "text", "files", "images"] {
         for query in ["", "needle", "ä"] {
             let mut state = ClipboardViewState::new();

@@ -40,13 +40,15 @@ CREATE TABLE usage_stats (
 PRAGMA user_version=1;
 ";
 
+const APPLICATION_ID: u32 = nanika_database::application_id(*b"NANH");
+
 pub struct HostDatabase {
     connection: Connection
 }
 
 impl HostDatabase {
     pub fn open(path: impl AsRef<Path>) -> SqlResult<Self> {
-        let connection = nanika_database::open(path, SCHEMA)?;
+        let connection = nanika_database::open(path, APPLICATION_ID, SCHEMA)?;
         Ok(Self { connection })
     }
 
@@ -145,6 +147,7 @@ impl HostDatabase {
                 "invalid extension id".to_owned()
             ));
         }
+        let normalized_install_path = _normalize_relative_install_path(install_path)?;
         let updated = self.connection.execute(
             "INSERT INTO extensions (
                 extension_id, kind, version, install_path, package_digest
@@ -157,7 +160,7 @@ impl HostDatabase {
             params![
                 extension_id,
                 version,
-                install_path.to_string_lossy(),
+                normalized_install_path,
                 package_digest,
             ]
         )?;
@@ -357,13 +360,53 @@ fn validate_stored_extension_metadata(extension: &StoredExtension) -> Result<(),
         || extension
             .install_path
             .as_deref()
-            .is_some_and(|value| value.as_os_str().is_empty())
+            .is_some_and(|value| !_is_clean_relative_path(value))
         || extension
             .package_digest
             .as_deref()
             .is_some_and(|value| value.is_empty())
     {
-        return Err("external extension package metadata is empty");
+        return Err("external extension package metadata is invalid or empty");
     }
     Ok(())
+}
+
+fn _normalize_relative_install_path(path: &Path) -> SqlResult<String> {
+    let mut parts = Vec::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::Normal(part) => {
+                let segment = part.to_str().ok_or_else(|| {
+                    rusqlite::Error::InvalidParameterName(
+                        "external install_path must be valid UTF-8".to_owned()
+                    )
+                })?;
+                if segment.is_empty() {
+                    return Err(rusqlite::Error::InvalidParameterName(
+                        "external install_path must not be empty".to_owned()
+                    ));
+                }
+                parts.push(segment);
+            }
+            _ => {
+                return Err(rusqlite::Error::InvalidParameterName(
+                    "external install_path must be a clean relative path".to_owned()
+                ));
+            }
+        }
+    }
+    if parts.is_empty() {
+        return Err(rusqlite::Error::InvalidParameterName(
+            "external install_path must not be empty".to_owned()
+        ));
+    }
+    Ok(parts.join("/"))
+}
+
+fn _is_clean_relative_path(path: &Path) -> bool {
+    let mut components = path.components();
+    components.next().is_some()
+        && path
+            .components()
+            .all(|component| matches!(component, std::path::Component::Normal(_)))
 }

@@ -44,16 +44,6 @@ fn failed_root_upsert_rolls_back_its_deletions() {
 }
 
 #[test]
-fn corrupt_generated_database_fails_explicitly() {
-    let root = test_root("corrupt");
-    let path = root.join("application.db");
-    std::fs::write(&path, b"not a sqlite database").expect("corrupt database should exist");
-
-    assert!(ApplicationDatabase::open(&path).is_err());
-    std::fs::remove_dir_all(root).expect("test root should be removable");
-}
-
-#[test]
 fn corrupt_application_table_fails_explicitly() {
     let root = test_root("corrupt-table");
     let path = root.join("application.db");
@@ -148,5 +138,27 @@ fn native_icon_identity_round_trips_and_rejects_unknown_variants() {
     assert!(database.load_entries().is_err());
     drop(connection);
     drop(database);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn corrupt_or_mismatched_cache_database_resets_cleanly() {
+    let root = test_root("cache-reset");
+    let path = root.join("application.db");
+    std::fs::write(&path, b"corrupt sqlite cache").unwrap();
+
+    let database = ApplicationDatabase::open(&path).unwrap();
+    assert!(database.load_entries().unwrap().is_empty());
+    drop(database);
+
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    connection
+        .execute_batch("PRAGMA user_version = 99;")
+        .unwrap();
+    drop(connection);
+
+    let reopened = ApplicationDatabase::open(&path).unwrap();
+    assert!(reopened.load_entries().unwrap().is_empty());
+    drop(reopened);
     std::fs::remove_dir_all(root).unwrap();
 }

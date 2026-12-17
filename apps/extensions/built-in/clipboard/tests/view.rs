@@ -503,12 +503,12 @@ fn _with_store(
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let path = root.join("clipboard.db");
-    let db = ClipboardDatabase::open(&path, &root.join("payloads")).unwrap();
+    let db = ClipboardDatabase::open(&path, root.join("payloads")).unwrap();
     for entry in entries {
         db.upsert(entry).unwrap();
     }
     drop(db);
-    let mut store = ClipboardStore::open(path, &root.join("payloads")).unwrap();
+    let mut store = ClipboardStore::open(path, root.join("payloads")).unwrap();
     test(&mut store, &root);
     drop(store);
     std::fs::remove_dir_all(root).unwrap();

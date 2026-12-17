@@ -161,6 +161,7 @@ impl ExtensionHandler for FixtureState {
     ) -> Result<(), ExtensionError> {
         self.initialized_id = request_id.strip_prefix("initialize-").map(str::to_owned);
         if let Some(root) = self.config.data_root() {
+            std::fs::create_dir_all(&root)?;
             let cache = self.config.cache_root().unwrap_or_default();
             std::fs::write(
                 root.join("runtime-paths.txt"),

@@ -31,22 +31,29 @@ WHERE content_kind = 'image' AND image_path IS NOT NULL;
 PRAGMA user_version=1;
 ";
 
+const APPLICATION_ID: u32 = nanika_database::application_id(*b"NANC");
+
 pub struct ClipboardDatabase {
-    connection: Connection
+    connection: Connection,
+    payload_root: PathBuf
 }
 
 impl ClipboardDatabase {
-    pub fn open(path: impl AsRef<Path>, payload_root: &Path) -> Result<Self, String> {
-        let connection = crate::migration::open(path.as_ref(), payload_root, SCHEMA)?;
-        Ok(Self { connection })
+    pub fn open(path: impl AsRef<Path>, payload_root: impl AsRef<Path>) -> Result<Self, String> {
+        let connection = nanika_database::open(path, APPLICATION_ID, SCHEMA)
+            .map_err(|error| error.to_string())?;
+        Ok(Self {
+            connection,
+            payload_root: payload_root.as_ref().to_path_buf()
+        })
     }
 
     pub(crate) fn retained_images(&self) -> Result<HashSet<PathBuf>, String> {
-        image_paths(&self.connection)
+        image_paths(&self.connection, &self.payload_root)
     }
 
     pub fn upsert(&self, entry: &ClipboardEntry) -> Result<(), String> {
-        write_entry(&self.connection, entry)
+        write_entry(&self.connection, &self.payload_root, entry)
     }
 
     pub fn upsert_with_retention(
@@ -70,14 +77,14 @@ impl ClipboardDatabase {
             .map_err(|e| e.to_string())?
             .flatten();
         if let Some(path) = previous {
-            affected.insert(PathBuf::from(path));
+            affected.insert(path);
         }
         if let ClipboardContent::PngFile { path } = &entry.content {
-            affected.insert(PathBuf::from(path));
+            affected.insert(_encode_image_path(&self.payload_root, path));
         }
-        write_entry(&transaction, entry)?;
+        write_entry(&transaction, &self.payload_root, entry)?;
         let removed = prune(&transaction, now, config, &mut affected)?;
-        let image_ownership = _image_ownership(&transaction, affected)?;
+        let image_ownership = _image_ownership(&transaction, &self.payload_root, affected)?;
         transaction.commit().map_err(|error| error.to_string())?;
         Ok(ClipboardChange {
             removed,
@@ -96,7 +103,7 @@ impl ClipboardDatabase {
             .map_err(|error| error.to_string())?;
         let mut affected = HashSet::new();
         let removed = prune(&transaction, now, config, &mut affected)?;
-        let image_ownership = _image_ownership(&transaction, affected)?;
+        let image_ownership = _image_ownership(&transaction, &self.payload_root, affected)?;
         transaction.commit().map_err(|error| error.to_string())?;
         Ok(ClipboardChange {
             removed,
@@ -137,6 +144,7 @@ impl ClipboardDatabase {
         let mut ids = Vec::new();
         while let Some(row) = rows.next().map_err(|e| e.to_string())? {
             let content = decode_content(
+                &self.payload_root,
                 row.get_ref(4)
                     .and_then(|value| Ok(value.as_str()?))
                     .map_err(|e| e.to_string())?,
@@ -199,7 +207,7 @@ impl ClipboardDatabase {
         Ok(ClipboardEntry {
             entry_id,
             image_dimensions: dimensions,
-            content: decode_content(&kind, text, files, image)?,
+            content: decode_content(&self.payload_root, &kind, text, files, image)?,
             byte_size: u64::try_from(size).map_err(|e| e.to_string())?,
             captured_at: u64::try_from(captured).map_err(|e| e.to_string())?
         })
@@ -234,12 +242,12 @@ impl ClipboardDatabase {
                     let (id, image) = row.map_err(|error| error.to_string())?;
                     removed.insert(id);
                     if let Some(path) = image {
-                        affected.insert(PathBuf::from(path));
+                        affected.insert(path);
                     }
                 }
             }
         }
-        let image_ownership = _image_ownership(&transaction, affected)?;
+        let image_ownership = _image_ownership(&transaction, &self.payload_root, affected)?;
         transaction.commit().map_err(|error| error.to_string())?;
         Ok(ClipboardChange {
             removed,
@@ -248,9 +256,13 @@ impl ClipboardDatabase {
     }
 }
 
-fn write_entry(connection: &Connection, entry: &ClipboardEntry) -> Result<(), String> {
+fn write_entry(
+    connection: &Connection,
+    payload_root: &Path,
+    entry: &ClipboardEntry
+) -> Result<(), String> {
     entry.summary()?;
-    let encoded = encode_content(&entry.content)?;
+    let encoded = encode_content(payload_root, &entry.content)?;
     connection
         .execute(
             "INSERT INTO clipboard_entries (
@@ -288,7 +300,7 @@ fn prune(
     connection: &Connection,
     now: u64,
     config: &ClipboardConfig,
-    affected: &mut HashSet<PathBuf>
+    affected: &mut HashSet<String>
 ) -> Result<HashSet<String>, String> {
     let mut removed = HashSet::new();
     if let Some(cutoff) = config.cutoff_millis(now) {
@@ -304,7 +316,7 @@ fn prune(
             let (id, image) = row.map_err(|error| error.to_string())?;
             removed.insert(id);
             if let Some(path) = image {
-                affected.insert(PathBuf::from(path));
+                affected.insert(path);
             }
         }
     }
@@ -323,14 +335,14 @@ fn prune(
             let (id, image) = row.map_err(|error| error.to_string())?;
             removed.insert(id);
             if let Some(path) = image {
-                affected.insert(PathBuf::from(path));
+                affected.insert(path);
             }
         }
     }
     Ok(removed)
 }
 
-fn image_paths(connection: &Connection) -> Result<HashSet<PathBuf>, String> {
+fn image_paths(connection: &Connection, payload_root: &Path) -> Result<HashSet<PathBuf>, String> {
     let mut statement = connection
         .prepare(
             "SELECT image_path FROM clipboard_entries
@@ -340,11 +352,17 @@ fn image_paths(connection: &Connection) -> Result<HashSet<PathBuf>, String> {
     statement
         .query_map([], |row| row.get::<_, String>(0))
         .map_err(|error| error.to_string())?
-        .map(|path| path.map(PathBuf::from).map_err(|error| error.to_string()))
+        .map(|path| {
+            path.map(|stored| _resolve_image_path(payload_root, &stored))
+                .map_err(|error| error.to_string())
+        })
         .collect()
 }
 
-fn encode_content(content: &ClipboardContent) -> Result<EncodedClipboardContent, String> {
+fn encode_content(
+    payload_root: &Path,
+    content: &ClipboardContent
+) -> Result<EncodedClipboardContent, String> {
     match content {
         ClipboardContent::Text { value } => Ok(EncodedClipboardContent {
             kind: "text",
@@ -362,12 +380,13 @@ fn encode_content(content: &ClipboardContent) -> Result<EncodedClipboardContent,
             kind: "image",
             text: None,
             files: None,
-            image: Some(path.clone())
+            image: Some(_encode_image_path(payload_root, path))
         })
     }
 }
 
 fn decode_content(
+    payload_root: &Path,
     kind: &str,
     text: Option<String>,
     files: Option<String>,
@@ -386,7 +405,12 @@ fn decode_content(
             .map_err(|error| error.to_string())?
         }),
         "image" => Ok(ClipboardContent::PngFile {
-            path: image.ok_or_else(|| "clipboard image payload is missing".to_owned())?
+            path: _resolve_image_path(
+                payload_root,
+                &image.ok_or_else(|| "clipboard image payload is missing".to_owned())?
+            )
+            .to_string_lossy()
+            .into_owned()
         }),
         _ => Err(format!("unknown clipboard content kind: {kind}"))
     }
@@ -396,22 +420,50 @@ fn integer(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
+fn _encode_image_path(payload_root: &Path, raw: &str) -> String {
+    if let Ok(stripped) = Path::new(raw).strip_prefix(payload_root) {
+        let mut components = stripped.components();
+        if let (Some(std::path::Component::Normal(name)), None) =
+            (components.next(), components.next())
+            && let Some(file_name) = name.to_str()
+        {
+            return file_name.to_owned();
+        }
+    }
+    raw.to_owned()
+}
+
+fn _resolve_image_path(payload_root: &Path, stored: &str) -> PathBuf {
+    let path = Path::new(stored);
+    let mut components = path.components();
+    if matches!(
+        (components.next(), components.next()),
+        (Some(std::path::Component::Normal(_)), None)
+    ) {
+        payload_root.join(path)
+    } else {
+        path.to_path_buf()
+    }
+}
+
 fn _image_ownership(
     connection: &Connection,
-    affected: HashSet<PathBuf>
+    payload_root: &Path,
+    affected: HashSet<String>
 ) -> Result<std::collections::HashMap<PathBuf, bool>, String> {
     let mut ownership = std::collections::HashMap::with_capacity(affected.len());
     if affected.is_empty() {
         return Ok(ownership);
     }
     let mut statement = connection.prepare("SELECT EXISTS(SELECT 1 FROM clipboard_entries WHERE content_kind = 'image' AND image_path IS NOT NULL AND image_path = ?1)").map_err(|e| e.to_string())?;
-    for path in affected {
+    for stored in affected {
         let retained = statement
-            .query_row([path.to_string_lossy().as_ref()], |row| {
-                row.get::<_, bool>(0)
-            })
+            .query_row([stored.as_str()], |row| row.get::<_, bool>(0))
             .map_err(|e| e.to_string())?;
-        ownership.insert(path, retained);
+        ownership
+            .entry(_resolve_image_path(payload_root, &stored))
+            .and_modify(|existing| *existing |= retained)
+            .or_insert(retained);
     }
     Ok(ownership)
 }

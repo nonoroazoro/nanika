@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::io;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use nanika_extension_chat::{
@@ -20,8 +21,8 @@ pub(super) const CLI_UNAVAILABLE_MESSAGE: &str =
     "The selected CLI is unavailable. Switch agent or check Chat settings.";
 
 /// Pure state machine for the Chat extension. Emits explicit [`ChatEffect`]s instead of host/worker I/O.
-#[derive(Default)]
 pub(crate) struct ChatProcess {
+    _workspace_root: PathBuf,
     _sessions: SessionPool,
     _catalog: ProviderCatalog,
     _configuration: Option<ChatConfig>,
@@ -39,6 +40,30 @@ pub(crate) struct ChatProcess {
 }
 
 impl ChatProcess {
+    pub(crate) fn new(workspace_root: PathBuf) -> Self {
+        Self {
+            _workspace_root: workspace_root,
+            _sessions: SessionPool::default(),
+            _catalog: ProviderCatalog::default(),
+            _configuration: None,
+            _state: SessionState::default(),
+            _ignore_saved_selection: false,
+            _state_deadline: None,
+            _pending_invoke: None,
+            _entry_connecting: false,
+            _entry_failure: false,
+            _remember_provider: None,
+            _recent_cache: HashMap::new(),
+            _close_history_requested: false,
+            _notice: false,
+            _effects: Vec::new()
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn workspace_root(&self) -> &std::path::Path {
+        &self._workspace_root
+    }
     pub(crate) fn initialize(&mut self, configuration: ChatConfig) {
         self._configuration = Some(configuration);
         self._flush(None);
@@ -499,6 +524,16 @@ fn _error(request_id: Option<String>, code: &str, reference: &str) -> Message {
     Message::Error {
         request_id,
         error: ProtocolError::new(code, nanika_protocol::message(reference, []))
+    }
+}
+
+#[cfg(test)]
+impl Default for ChatProcess {
+    fn default() -> Self {
+        Self::new(std::env::temp_dir().join(format!(
+            "nanika-chat-test-workspaces-{}",
+            std::process::id()
+        )))
     }
 }
 

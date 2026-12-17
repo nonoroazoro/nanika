@@ -131,13 +131,13 @@ impl<D: StateDocument> StateClient<D> {
                 value,
                 schema_version
             } if reading => {
-                if schema_version != 1 {
+                if !D::supports_schema_version(schema_version) {
                     return Some(Err(StateError::UnsupportedSchemaVersion));
                 }
                 if revision > MAX_STATE_REVISION {
                     return Some(Err(StateError::InvalidRevision));
                 }
-                let remote = match D::decode(value) {
+                let remote = match D::decode(schema_version, value) {
                     Ok(decoded) => decoded,
                     Err(error) => return Some(Err(StateError::Decode(error)))
                 };

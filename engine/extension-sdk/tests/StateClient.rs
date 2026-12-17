@@ -18,7 +18,7 @@ struct _Patch {
 impl StateDocument for _Doc {
     type Patch = _Patch;
 
-    fn decode(value: serde_json::Value) -> Result<Self, String> {
+    fn decode(_schema_version: u32, value: serde_json::Value) -> Result<Self, String> {
         let obj = value.as_object().ok_or("invalid state object")?;
         Ok(Self {
             provider: obj
@@ -368,5 +368,73 @@ fn rejects_double_conflict_reconcile_error_invalid_schema_unsafe_revision_and_su
             }
         ),
         Some(Err(StateError::ConcurrentConflict))
+    );
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct _MigratingDoc {
+    decoded_version: u32
+}
+
+impl StateDocument for _MigratingDoc {
+    type Patch = ();
+
+    fn supports_schema_version(schema_version: u32) -> bool {
+        matches!(schema_version, 1 | 2)
+    }
+
+    fn decode(schema_version: u32, _value: serde_json::Value) -> Result<Self, String> {
+        Ok(Self {
+            decoded_version: schema_version
+        })
+    }
+
+    fn encode(&self, _pending: Option<&Self::Patch>) -> serde_json::Value {
+        serde_json::json!({ "v": self.decoded_version })
+    }
+
+    fn apply_patch(&mut self, _patch: Self::Patch) {}
+
+    fn merge_patches(_existing: &mut Self::Patch, _incoming: Self::Patch) {}
+
+    fn reconcile(&self, _remote: &Self, _pending: &Self::Patch) -> Result<StateReconcile, String> {
+        Ok(StateReconcile::RetryWrite)
+    }
+}
+
+#[test]
+fn state_client_passes_supported_schema_version_to_decode() {
+    let mut client = StateClient::<_MigratingDoc>::new("migrating");
+    client.read().unwrap();
+    let Some(Message::StateRequest { request_id: r1, .. }) = client.take_request() else {
+        panic!()
+    };
+    assert_eq!(
+        client.receive(
+            &r1,
+            Response::Read {
+                revision: 1,
+                value: serde_json::json!({}),
+                schema_version: 2
+            }
+        ),
+        Some(Ok(StateChange::Loaded))
+    );
+    assert_eq!(client.document().map(|doc| doc.decoded_version), Some(2));
+
+    client.read().unwrap();
+    let Some(Message::StateRequest { request_id: r2, .. }) = client.take_request() else {
+        panic!()
+    };
+    assert_eq!(
+        client.receive(
+            &r2,
+            Response::Read {
+                revision: 2,
+                value: serde_json::json!({}),
+                schema_version: 3
+            }
+        ),
+        Some(Err(StateError::UnsupportedSchemaVersion))
     );
 }

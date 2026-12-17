@@ -32,19 +32,29 @@ impl RuntimePaths {
         })
     }
 
-    /// Returns a database file path inside [`Self::data_root`].
-    pub fn database_path(&self, file_name: &str) -> PathBuf {
+    /// Returns a durable file path inside [`Self::data_root`].
+    pub fn data_file(&self, file_name: &str) -> PathBuf {
         self.data_root.join(file_name)
+    }
+
+    /// Returns a durable subdirectory path inside [`Self::data_root`].
+    pub fn data_subdir(&self, name: &str) -> PathBuf {
+        self.data_root.join(name)
+    }
+
+    /// Returns a rebuildable cache file path inside [`Self::cache_root`].
+    pub fn cache_file(&self, file_name: &str) -> PathBuf {
+        self.cache_root.join(file_name)
+    }
+
+    /// Returns a rebuildable cache subdirectory path inside [`Self::cache_root`].
+    pub fn cache_subdir(&self, name: &str) -> PathBuf {
+        self.cache_root.join(name)
     }
 
     /// Returns the shared icon cache directory inside [`Self::cache_root`].
     pub fn icon_root(&self) -> PathBuf {
-        self.cache_root.join("icons")
-    }
-
-    /// Returns a subdirectory path inside [`Self::data_root`].
-    pub fn data_subdir(&self, name: &str) -> PathBuf {
-        self.data_root.join(name)
+        self.cache_subdir("icons")
     }
 }
 

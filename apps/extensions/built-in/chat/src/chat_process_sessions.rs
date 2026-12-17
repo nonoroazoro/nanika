@@ -417,8 +417,10 @@ impl ChatProcess {
                                                 .and_then(|config| config.directory.clone())
                                                 .filter(|dir| dir.is_absolute())
                                         });
-                                    let recovered_dir =
-                                        Self::_resolve_working_directory(resolved_dir);
+                                    let recovered_dir = Self::_resolve_working_directory(
+                                        &self._workspace_root,
+                                        resolved_dir
+                                    );
                                     match recovered_dir {
                                         Ok(dir) => {
                                             session.conversation.context_mut().directory =
@@ -443,9 +445,7 @@ impl ChatProcess {
                             if let Some(error) = recovery_error {
                                 session.conversation.command_failed(
                                     command,
-                                    &format!(
-                                        "A temporary working directory could not be created: {error}"
-                                    )
+                                    &format!("A workspace directory could not be created: {error}")
                                 );
                                 self._notice |= session.conversation.open;
                                 Route::Unavailable
@@ -515,6 +515,7 @@ impl ChatProcess {
     fn _handle_new_command(&mut self, previous_owner: u64) {
         let new_owner = self._sessions.allocate_owner();
         let resolved_directory = Self::_resolve_working_directory(
+            &self._workspace_root,
             self._configuration
                 .as_ref()
                 .and_then(|config| config.directory.clone())
@@ -561,7 +562,7 @@ impl ChatProcess {
         }
         if let Some(error) = creation_error {
             draft.disconnected(&format!(
-                "A temporary working directory could not be created: {error}"
+                "A workspace directory could not be created: {error}"
             ));
         }
         if let Some(saved) = &mut selected {
@@ -1045,6 +1046,7 @@ impl ChatProcess {
                 let new_owner = self._sessions.allocate_owner();
                 let previous_open = self._sessions.get(active_owner).unwrap().conversation.open;
                 let (draft_dir, creation_error) = match Self::_resolve_working_directory(
+                    &self._workspace_root,
                     (!directory.as_os_str().is_empty()).then_some(directory)
                 ) {
                     Ok(dir) => (dir, None),
@@ -1061,7 +1063,7 @@ impl ChatProcess {
                 draft.connection_changed = false;
                 let worker_state = if let Some(error) = creation_error {
                     draft.disconnected(&format!(
-                        "A temporary working directory could not be created: {error}"
+                        "A workspace directory could not be created: {error}"
                     ));
                     SessionWorkerState::Idle
                 } else {
@@ -1271,11 +1273,12 @@ impl ChatProcess {
     }
 
     pub(super) fn _resolve_working_directory(
+        workspace_root: &std::path::Path,
         preferred: Option<PathBuf>
     ) -> std::io::Result<PathBuf> {
         match preferred.filter(|dir| dir.is_absolute()) {
             Some(dir) => Ok(dir),
-            None => crate::default_directory::allocate(&std::env::temp_dir())
+            None => crate::workspace_directory::allocate(workspace_root)
         }
     }
 

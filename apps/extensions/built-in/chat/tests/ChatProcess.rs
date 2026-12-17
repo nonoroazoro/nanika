@@ -570,13 +570,11 @@ fn explicit_new_after_failed_startup_creates_without_replaying_the_saved_locator
         .clone()
         .expect("new conversation should receive a fresh temporary directory");
     assert_ne!(new_dir, saved.session.directory);
-    assert_eq!(new_dir.parent(), Some(std::env::temp_dir().as_path()));
-    assert!(
-        new_dir
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(crate::default_directory::is_ephemeral_name)
-    );
+    assert_eq!(new_dir.parent(), Some(process.workspace_root()));
+    assert!(crate::workspace_directory::is_owned(
+        process.workspace_root(),
+        &new_dir
+    ));
     assert!(!new_dir.exists());
     assert!(_send_enabled(&process));
 }
@@ -1532,12 +1530,10 @@ fn default_directory_starts_only_after_explicit_choice_and_rejects_duplicate_sub
     ));
     let (_, directory, locator) = _take_session_start(&mut process).unwrap();
     assert!(directory.is_absolute() && !directory.exists());
-    assert!(
-        directory
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(crate::default_directory::is_ephemeral_name)
-    );
+    assert!(crate::workspace_directory::is_owned(
+        process.workspace_root(),
+        &directory
+    ));
     assert!(locator.is_none());
     assert_eq!(
         process
@@ -5172,13 +5168,10 @@ fn new_conversation_uses_fresh_temp_dir_after_history_session_across_all_provide
             .clone()
             .expect("new conversation should assign a temporary working directory");
         assert_ne!(new_dir, user_workspace);
-        assert_eq!(new_dir.parent(), Some(temp_root.as_path()));
+        assert_eq!(new_dir.parent(), Some(process.workspace_root()));
         assert!(
-            new_dir
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(crate::default_directory::is_ephemeral_name),
-            "expected nanika temp dir for {provider:?}, got {}",
+            crate::workspace_directory::is_owned(process.workspace_root(), &new_dir),
+            "expected nanika workspace dir for {provider:?}, got {}",
             new_dir.display()
         );
         assert!(!new_dir.exists());
@@ -5518,7 +5511,7 @@ fn setup_view_prefetches_recent_history_silently_and_loads_selected_conversation
     process.flush_for_test();
     assert!(_take_history_request(&mut process).is_none());
 
-    let temp_dir = std::env::temp_dir().join("nanika-chat-1-2-3");
+    let temp_dir = process.workspace_root().join("legacy-session-1");
     let workspace_dir = std::env::temp_dir().join("nanika-project");
     let non_ephemeral_chat_dir = std::env::temp_dir().join("nanika-chat-ui");
     process.on_session_event(

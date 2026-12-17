@@ -9,7 +9,7 @@ fn persistence(criterion: &mut Criterion) {
         std::env::temp_dir().join(format!("nanika-clipboard-benchmark-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("benchmark root");
-    let database = ClipboardDatabase::open(root.join("clipboard.db"), &root.join("payloads"))
+    let database = ClipboardDatabase::open(root.join("clipboard.db"), root.join("payloads"))
         .expect("database");
     for index in 0..500 {
         database
@@ -35,7 +35,7 @@ fn persistence(criterion: &mut Criterion) {
     for count in [500, 5000] {
         let history = ClipboardDatabase::open(
             root.join(format!("capture-{count}.db")),
-            &root.join("payloads")
+            root.join("payloads")
         )
         .unwrap();
         for index in 0..count {
@@ -49,7 +49,7 @@ fn persistence(criterion: &mut Criterion) {
         drop(history);
         let mut store = ClipboardStore::open(
             root.join(format!("capture-{count}.db")),
-            &root.join("payloads")
+            root.join("payloads")
         )
         .unwrap();
         let mut query = ClipboardViewState::new();

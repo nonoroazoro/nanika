@@ -17,7 +17,7 @@ struct _ChatStatePatch {
 impl StateDocument for _ChatStateDocument {
     type Patch = _ChatStatePatch;
 
-    fn decode(value: serde_json::Value) -> Result<Self, String> {
+    fn decode(_schema_version: u32, value: serde_json::Value) -> Result<Self, String> {
         let object = value.as_object().ok_or("Invalid saved session state.")?;
         if object
             .keys()

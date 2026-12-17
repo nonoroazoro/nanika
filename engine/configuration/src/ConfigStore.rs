@@ -9,8 +9,9 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::{
-    _ensure_supported_format, _ensure_supported_value, ConfigError, ConfigOptions, backup_path,
-    load_jsonc, relative_config_path, save_atomic, save_jsonc
+    _ensure_private_dir, _ensure_supported_format, _ensure_supported_value, CONFIG_FORMAT_VERSION,
+    ConfigError, ConfigOptions, ConfigStatus, backup_path, load_jsonc, relative_config_path,
+    save_atomic, save_jsonc
 };
 
 /// Configuration stored under the resolved user configuration root with backups in cache.
@@ -41,7 +42,7 @@ impl ConfigStore {
                 "configuration and backup roots must not overlap".to_owned()
             ));
         }
-        fs::create_dir_all(config_root)?;
+        _ensure_private_dir(config_root)?;
         Ok(Self {
             config_root: config_root.to_path_buf(),
             backup_root: backup_root.to_path_buf()
@@ -70,6 +71,42 @@ impl ConfigStore {
             .config_root
             .join("extensions")
             .join(format!("{extension_id}.jsonc")))
+    }
+
+    /// Inspect a JSONC configuration file read-only without modifying or creating files.
+    pub fn inspect(&self, path: impl AsRef<Path>) -> Result<ConfigStatus, ConfigError> {
+        let path = path.as_ref();
+        relative_config_path(&self.config_root, path)?;
+        match load_jsonc::<Value>(path) {
+            Ok(Value::Object(map)) => {
+                let Some(version) = map
+                    .get("formatVersion")
+                    .and_then(Value::as_u64)
+                    .and_then(|value| u32::try_from(value).ok())
+                    .filter(|version| *version >= 1)
+                else {
+                    return Ok(ConfigStatus::Invalid);
+                };
+                if version == CONFIG_FORMAT_VERSION {
+                    Ok(ConfigStatus::Current { version })
+                } else if version < CONFIG_FORMAT_VERSION {
+                    Ok(ConfigStatus::UpgradeRequired {
+                        current_version: version,
+                        target_version: CONFIG_FORMAT_VERSION
+                    })
+                } else {
+                    Ok(ConfigStatus::UnsupportedNewer {
+                        current_version: version,
+                        target_version: CONFIG_FORMAT_VERSION
+                    })
+                }
+            }
+            Ok(_) | Err(ConfigError::Parse(_)) => Ok(ConfigStatus::Invalid),
+            Err(ConfigError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+                Ok(ConfigStatus::Absent)
+            }
+            Err(error) => Err(error)
+        }
     }
 
     /// Parse a JSONC file into a typed Rust boundary.

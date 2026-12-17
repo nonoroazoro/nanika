@@ -3,13 +3,11 @@ use std::io::ErrorKind;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ConfigStore;
-
-const FORMAT_VERSION: u32 = 1;
+use crate::{CONFIG_FORMAT_VERSION, ConfigStore};
 
 /// Synchronized enablement preferences for built-in and external extensions.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ExtensionRegistryConfig {
     pub format_version: u32,
     #[serde(default)]
@@ -118,7 +116,7 @@ impl ExtensionRegistryConfig {
     }
 
     fn validate(&self) -> Result<(), String> {
-        if self.format_version != FORMAT_VERSION {
+        if self.format_version != CONFIG_FORMAT_VERSION {
             return Err(format!(
                 "unsupported extension registry format {}",
                 self.format_version
@@ -138,7 +136,7 @@ impl ExtensionRegistryConfig {
 impl Default for ExtensionRegistryConfig {
     fn default() -> Self {
         Self {
-            format_version: FORMAT_VERSION,
+            format_version: CONFIG_FORMAT_VERSION,
             extensions: BTreeMap::new()
         }
     }

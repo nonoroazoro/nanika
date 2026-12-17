@@ -101,7 +101,7 @@ impl ExtensionHandler for ClipboardExtension {
         #[cfg(test)]
         let (worker, monitor) = if !self.native_clipboard {
             let worker = ClipboardWorker::spawn_without_native_clipboard(
-                self.paths.database_path("clipboard.db"),
+                self.paths.data_file("clipboard.db"),
                 self.paths.data_subdir("payloads"),
                 config,
                 Arc::clone(&view_invalidated)
@@ -111,7 +111,7 @@ impl ExtensionHandler for ClipboardExtension {
             (worker, monitor)
         } else {
             let worker = ClipboardWorker::spawn(
-                self.paths.database_path("clipboard.db"),
+                self.paths.data_file("clipboard.db"),
                 self.paths.data_subdir("payloads"),
                 config,
                 Arc::clone(&view_invalidated)
@@ -124,7 +124,7 @@ impl ExtensionHandler for ClipboardExtension {
         #[cfg(not(test))]
         let (worker, monitor) = {
             let worker = ClipboardWorker::spawn(
-                self.paths.database_path("clipboard.db"),
+                self.paths.data_file("clipboard.db"),
                 self.paths.data_subdir("payloads"),
                 config,
                 Arc::clone(&view_invalidated)

@@ -278,9 +278,13 @@ fn _apply_package(
         }
         return Err(ExtensionPackageError::Config(error));
     }
-    if let Err(error) =
-        database.install_external_extension(&manifest.id, &manifest.version, &version_root, &digest)
-    {
+    let relative_install_path = std::path::PathBuf::from(&manifest.id).join(&manifest.version);
+    if let Err(error) = database.install_external_extension(
+        &manifest.id,
+        &manifest.version,
+        &relative_install_path,
+        &digest
+    ) {
         let mut errors = vec![format!("extension storage failed: {error}")];
         if let Err(rollback) = registry.rollback() {
             errors.push(format!("configuration rollback failed: {rollback}"));
@@ -337,10 +341,11 @@ fn _repair_replacement(
     }
 
     let digest_path = version_root.join(".package.sha256");
+    let expected_relative = std::path::PathBuf::from(&transaction.extension_id).join(version);
     let committed = installed.is_some_and(|record| {
         record.kind == ExtensionKind::External
             && record.version.as_deref() == Some(version)
-            && record.install_path.as_deref() == Some(version_root.as_path())
+            && record.install_path.as_deref() == Some(expected_relative.as_path())
             && version_exists
             && _is_regular_file_no_follow(&digest_path)
             && fs::read_to_string(&digest_path)

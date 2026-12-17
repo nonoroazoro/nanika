@@ -3,8 +3,22 @@ mod configuration;
 
 #[test]
 fn ordinary_extension_process_initializes_applies_configuration_and_shuts_down() {
-    let mut process =
-        nanika_host::ProtocolSession::spawn(env!("CARGO_BIN_EXE_nanika-extension-chat")).unwrap();
+    let root = std::env::temp_dir().join(format!("nanika-chat-main-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let data_root = root.join("data");
+    let cache_root = root.join("cache");
+    std::fs::create_dir_all(&data_root).unwrap();
+    std::fs::create_dir_all(&cache_root).unwrap();
+
+    let mut process = nanika_host::ProtocolSession::spawn_with(
+        env!("CARGO_BIN_EXE_nanika-extension-chat"),
+        [
+            format!("--data-root={}", data_root.display()).into(),
+            format!("--cache-root={}", cache_root.display()).into()
+        ],
+        nanika_host::ExtensionLimits::default()
+    )
+    .unwrap();
     process
         .initialize_with_configuration("initialize", configuration::configuration())
         .unwrap();
@@ -13,4 +27,6 @@ fn ordinary_extension_process_initializes_applies_configuration_and_shuts_down()
         .unwrap();
     process.refresh("refresh", 1).unwrap();
     process.shutdown().unwrap();
+
+    let _ = std::fs::remove_dir_all(&root);
 }

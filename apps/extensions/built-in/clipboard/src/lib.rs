@@ -96,7 +96,6 @@ pub(crate) use clipboard_window::ClipboardWindow;
 
 #[path = "ClipboardSummary.rs"]
 mod clipboard_summary;
-mod migration;
 pub(crate) use clipboard_summary::ClipboardSummary;
 #[path = "ClipboardImageDimensions.rs"]
 mod clipboard_image_dimensions;

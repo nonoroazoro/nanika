@@ -100,7 +100,7 @@ fn external_package_metadata_round_trips_without_affecting_builtins() {
     host.install_external_extension(
         "com.example.extension",
         "1.2.3",
-        std::path::Path::new("C:/nanika/extensions/com.example.extension/1.2.3"),
+        std::path::Path::new("com.example.extension/1.2.3"),
         "digest"
     )
     .expect("external extension should install");
@@ -111,6 +111,28 @@ fn external_package_metadata_round_trips_without_affecting_builtins() {
         .expect("extension should exist");
     assert_eq!(installed.kind, ExtensionKind::External);
     assert_eq!(installed.version.as_deref(), Some("1.2.3"));
+    assert_eq!(
+        installed.install_path.as_deref(),
+        Some(std::path::Path::new("com.example.extension/1.2.3"))
+    );
+    assert!(
+        host.install_external_extension(
+            "com.example.bad",
+            "1.0.0",
+            std::path::Path::new("/tmp/nanika/extensions/com.example.bad/1.0.0"),
+            "digest"
+        )
+        .is_err()
+    );
+    assert!(
+        host.install_external_extension(
+            "com.example.bad",
+            "1.0.0",
+            std::path::Path::new("../com.example.bad/1.0.0"),
+            "digest"
+        )
+        .is_err()
+    );
     assert!(
         host.remove_external_extension("com.example.extension")
             .expect("external extension should remove")
@@ -134,7 +156,7 @@ fn obsolete_schema_is_rejected_without_rewriting_user_records() {
     let error = HostDatabase::open(&database)
         .err()
         .expect("obsolete schema must fail explicitly");
-    assert!(error.to_string().contains("unsupported database schema"));
+    assert!(error.to_string().contains("application_id mismatch"));
     let saved: String = connection
         .query_row(
             "SELECT state FROM extensions WHERE extension_id = 'com.example.saved'",
@@ -222,7 +244,7 @@ fn installing_external_extension_over_builtin_id_fails() {
         .install_external_extension(
             "com.nanika.script",
             "1.0.0",
-            std::path::Path::new("/tmp/script"),
+            std::path::Path::new("com.nanika.script/1.0.0"),
             "digest"
         )
         .expect_err("built-in extension id must not be overwritten as external");

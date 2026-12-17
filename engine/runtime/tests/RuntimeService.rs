@@ -1251,9 +1251,10 @@ fn installed_extensions_share_disablement_configuration_and_reenable_contracts()
                 std::fs::create_dir_all(program.parent().unwrap()).unwrap();
                 std::fs::copy(&fixture.binary, &program).unwrap();
                 std::fs::write(installed.join("manifest.jsonc"), manifest.to_string()).unwrap();
+                let relative_install = std::path::PathBuf::from(id).join("0.1.0");
                 nanika_storage::HostDatabase::open(fixture.paths.host_database())
                     .unwrap()
-                    .install_external_extension(id, "0.1.0", &installed, "fixture-digest")
+                    .install_external_extension(id, "0.1.0", &relative_install, "fixture-digest")
                     .unwrap();
                 fixture.manifests.clear();
             }

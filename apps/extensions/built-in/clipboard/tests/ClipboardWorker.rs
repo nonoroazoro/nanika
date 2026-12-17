@@ -119,7 +119,7 @@ fn failed_capture_does_not_block_later_capture_or_poison_shutdown() {
         .expect("shutdown drains captures without promoting a capture error");
     assert_eq!(invalidations.load(Ordering::SeqCst), 1);
     assert_eq!(
-        ClipboardDatabase::open(root.join("clipboard.db"), &root.join("payloads"))
+        ClipboardDatabase::open(root.join("clipboard.db"), root.join("payloads"))
             .unwrap()
             .load()
             .unwrap()
@@ -190,7 +190,7 @@ fn capture_publishes_committed_state_when_payload_cleanup_fails() {
     worker.shutdown().unwrap();
     assert_eq!(changes.load(Ordering::SeqCst), 1);
     assert_eq!(
-        ClipboardDatabase::open(root.join("clipboard.db"), &root.join("payloads"))
+        ClipboardDatabase::open(root.join("clipboard.db"), root.join("payloads"))
             .unwrap()
             .load()
             .unwrap()[0]
@@ -213,7 +213,7 @@ fn retention_and_clear_notify_after_commit_even_when_payload_cleanup_fails() {
     ));
     std::fs::create_dir_all(&root).unwrap();
     let path = root.join("clipboard.db");
-    let database = ClipboardDatabase::open(&path, &root.join("payloads")).unwrap();
+    let database = ClipboardDatabase::open(&path, root.join("payloads")).unwrap();
     for index in 0..3 {
         database
             .upsert(&ClipboardEntry {
@@ -250,7 +250,7 @@ fn retention_and_clear_notify_after_commit_even_when_payload_cleanup_fails() {
         Arc::new(move |_| {
             let observer = ClipboardDatabase::open(
                 &observer_path,
-                &observer_path.parent().unwrap().join("payloads")
+                observer_path.parent().unwrap().join("payloads")
             )
             .unwrap();
             let count = observer.matching_ids("", "all").unwrap().len();
@@ -446,7 +446,7 @@ fn stored_image_paths_cannot_expand_payload_deletion_authority() {
     entry.content = ClipboardContent::PngFile {
         path: external.to_string_lossy().into_owned()
     };
-    ClipboardDatabase::open(root.join("clipboard.db"), &root.join("payloads"))
+    ClipboardDatabase::open(root.join("clipboard.db"), root.join("payloads"))
         .unwrap()
         .upsert(&entry)
         .unwrap();
@@ -501,7 +501,7 @@ fn seed_copy_image(label: &str) -> (std::path::PathBuf, std::path::PathBuf, Clip
         byte_size: bytes.len() as u64,
         captured_at: 1
     };
-    ClipboardDatabase::open(root.join("clipboard.db"), &root.join("payloads"))
+    ClipboardDatabase::open(root.join("clipboard.db"), root.join("payloads"))
         .unwrap()
         .upsert(&entry)
         .unwrap();
@@ -533,7 +533,7 @@ fn presentation_configuration_does_not_trigger_retention() {
     .unwrap();
     // Model a row that has aged out while the owner was idle, after startup retention ran.
     let database =
-        ClipboardDatabase::open(root.join("clipboard.db"), &root.join("payloads")).unwrap();
+        ClipboardDatabase::open(root.join("clipboard.db"), root.join("payloads")).unwrap();
     database
         .upsert(&ClipboardEntry {
             entry_id: "text".into(),
@@ -583,7 +583,7 @@ fn settings_clear_removes_all_history_even_while_the_view_is_filtered() {
     use std::sync::Arc;
     let (root, image, _) = seed_copy_image("settings-clear");
     let database =
-        ClipboardDatabase::open(root.join("clipboard.db"), &root.join("payloads")).unwrap();
+        ClipboardDatabase::open(root.join("clipboard.db"), root.join("payloads")).unwrap();
     database
         .upsert(&ClipboardEntry {
             entry_id: "text".into(),

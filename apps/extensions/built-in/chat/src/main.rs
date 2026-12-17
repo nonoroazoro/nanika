@@ -23,7 +23,6 @@ mod chat_process;
 mod chat_tool;
 #[path = "ConversationAction.rs"]
 mod conversation_action;
-mod default_directory;
 #[path = "DiscoveryWorker.rs"]
 mod discovery_worker;
 #[path = "HistoryRequests.rs"]
@@ -44,8 +43,10 @@ mod session_worker;
 mod submission_tracker;
 #[path = "TranscriptStore.rs"]
 mod transcript_store;
+mod workspace_directory;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::PathBuf;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicUsize, Ordering}
@@ -58,13 +59,16 @@ use chat_process::ChatProcess;
 use discovery_worker::DiscoveryWorker;
 use history_runtime::HistoryRuntime;
 use nanika_extension_chat::ChatConfig;
-use nanika_extension_sdk::{ExtensionContext, ExtensionError, ExtensionHandler, ExtensionRuntime};
+use nanika_extension_sdk::{
+    ExtensionContext, ExtensionError, ExtensionHandler, ExtensionRuntime, RuntimePaths
+};
 use nanika_platform::ExecutableResolver;
 use nanika_protocol::{ExtensionConfiguration, ExtensionStateResponse, SourceRead, ViewEvent};
 use session_worker::{SendCommandError, SessionWorker};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    ExtensionRuntime::run(ChatExtension::default())
+    let paths = RuntimePaths::from_env()?;
+    ExtensionRuntime::run(ChatExtension::new(paths))
 }
 
 const MAX_PROXY_PROBES: usize = 4;
@@ -80,8 +84,8 @@ impl Drop for ProxyProbePermit {
 }
 
 /// Thin runtime adapter connecting [`ChatProcess`] effects to SDK framing and provider workers.
-#[derive(Default)]
 pub(crate) struct ChatExtension {
+    workspace_root: PathBuf,
     process: ChatProcess,
     discovery: Option<DiscoveryWorker>,
     sessions: BTreeMap<u64, SessionWorker>,
@@ -92,6 +96,19 @@ pub(crate) struct ChatExtension {
 }
 
 impl ChatExtension {
+    pub(crate) fn new(paths: RuntimePaths) -> Self {
+        let workspace_root = paths.data_subdir("workspaces");
+        Self {
+            process: ChatProcess::new(workspace_root.clone()),
+            workspace_root,
+            discovery: None,
+            sessions: BTreeMap::new(),
+            history: HistoryRuntime::default(),
+            resolver: None,
+            proxy_probes_active: Arc::new(AtomicUsize::new(0)),
+            diagnosing_proxies: HashSet::new()
+        }
+    }
     fn _try_acquire_proxy_probe(&self) -> Option<ProxyProbePermit> {
         let mut current = self.proxy_probes_active.load(Ordering::Acquire);
         loop {
@@ -158,6 +175,7 @@ impl ChatExtension {
                             provider,
                             executable,
                             proxy,
+                            self.workspace_root.clone(),
                             directory,
                             initial,
                             ctx.event_sender()
@@ -495,6 +513,18 @@ impl ExtensionHandler for ChatExtension {
         self.history = HistoryRuntime::default();
         self.discovery = None;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+impl Default for ChatExtension {
+    fn default() -> Self {
+        let base =
+            std::env::temp_dir().join(format!("nanika-chat-test-ext-{}", std::process::id()));
+        Self::new(RuntimePaths {
+            data_root: base.join("data"),
+            cache_root: base.join("cache")
+        })
     }
 }
 

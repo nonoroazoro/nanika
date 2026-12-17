@@ -16,6 +16,8 @@ use serde::{Serialize, de::DeserializeOwned};
 mod config_error;
 #[path = "ConfigOptions.rs"]
 mod config_options;
+#[path = "ConfigStatus.rs"]
+mod config_status;
 #[path = "ConfigStore.rs"]
 mod config_store;
 #[path = "ExtensionConfigurationFile.rs"]
@@ -25,6 +27,7 @@ mod extension_registry_config;
 
 pub use config_error::*;
 pub use config_options::*;
+pub use config_status::*;
 pub use config_store::*;
 pub use extension_configuration_file::*;
 pub use extension_registry_config::*;
@@ -57,7 +60,7 @@ pub(crate) fn save_atomic(
 ) -> Result<(), ConfigError> {
     let path = path.as_ref();
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+        _ensure_private_dir(parent)?;
     }
     let temporary = path.with_extension(format!(
         "tmp-{}-{}-{}",
@@ -69,19 +72,14 @@ pub(crate) fn save_atomic(
         TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
     ));
     let result = (|| {
-        let mut file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&temporary)?;
+        let mut file = _open_private_temp(&temporary)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
+        _restrict_file_permissions(&temporary)?;
         if let Some(backup) = backup
             && path.is_file()
         {
-            if let Some(parent) = backup.parent() {
-                fs::create_dir_all(parent)?;
-            }
             copy_atomic(path, backup)?;
         }
         atomic_replace(&temporary, path)?;
@@ -120,7 +118,7 @@ fn relative_config_path<'a>(root: &Path, path: &'a Path) -> Result<&'a Path, Con
 
 fn copy_atomic(source: &Path, target: &Path) -> Result<(), ConfigError> {
     if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent)?;
+        _ensure_private_dir(parent)?;
     }
     let temporary = target.with_extension(format!(
         "backup-tmp-{}-{}-{}",
@@ -133,13 +131,11 @@ fn copy_atomic(source: &Path, target: &Path) -> Result<(), ConfigError> {
     ));
     let result = (|| {
         let mut input = File::open(source)?;
-        let mut output = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&temporary)?;
+        let mut output = _open_private_temp(&temporary)?;
         io::copy(&mut input, &mut output)?;
         output.sync_all()?;
         drop(output);
+        _restrict_file_permissions(&temporary)?;
         atomic_replace(&temporary, target)?;
         Ok(())
     })();
@@ -195,4 +191,40 @@ pub(crate) fn _ensure_supported_format(path: &Path) -> Result<(), ConfigError> {
         Err(ConfigError::Io(error)) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error)
     }
+}
+
+pub(crate) fn _ensure_private_dir(path: &Path) -> Result<(), ConfigError> {
+    fs::create_dir_all(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+fn _open_private_temp(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+#[cfg(unix)]
+fn _restrict_file_permissions(path: &Path) -> Result<(), ConfigError> {
+    use std::os::unix::fs::PermissionsExt;
+
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn _restrict_file_permissions(_path: &Path) -> Result<(), ConfigError> {
+    Ok(())
 }

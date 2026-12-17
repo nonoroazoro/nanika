@@ -8,11 +8,13 @@ use uuid::Uuid;
 use crate::ExtensionPackageError;
 
 const TRANSACTION_FILE: &str = ".package-transaction.json";
+const FORMAT_VERSION: u32 = 1;
 
 /// Durable evidence that one destructive package artifact mutation was interrupted.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PackageTransaction {
+    pub(crate) format_version: u32,
     pub(crate) operation: String,
     pub(crate) extension_id: String,
     pub(crate) version: Option<String>,
@@ -24,6 +26,7 @@ pub(crate) struct PackageTransaction {
 impl PackageTransaction {
     pub(crate) fn replacement(extension_id: &str, version: &str, backup_name: &str) -> Self {
         Self {
+            format_version: FORMAT_VERSION,
             operation: "replace".to_owned(),
             extension_id: extension_id.to_owned(),
             version: Some(version.to_owned()),
@@ -34,6 +37,7 @@ impl PackageTransaction {
 
     pub(crate) fn removal(extension_id: &str, backup_name: &str, previous_enabled: bool) -> Self {
         Self {
+            format_version: FORMAT_VERSION,
             operation: "remove".to_owned(),
             extension_id: extension_id.to_owned(),
             version: None,
@@ -56,7 +60,20 @@ impl PackageTransaction {
                 "package transaction journal exceeds size limit".to_owned()
             ));
         }
-        serde_json::from_slice(&bytes).map(Some).map_err(|error| {
+        let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|error| {
+            ExtensionPackageError::Manifest(format!(
+                "package transaction journal is invalid: {error}"
+            ))
+        })?;
+        if let Some(version) = value.as_object().and_then(|obj| obj.get("formatVersion"))
+            && let Some(version) = version.as_u64()
+            && version != u64::from(FORMAT_VERSION)
+        {
+            return Err(ExtensionPackageError::Manifest(format!(
+                "unsupported package transaction format version {version}"
+            )));
+        }
+        serde_json::from_value(value).map(Some).map_err(|error| {
             ExtensionPackageError::Manifest(format!(
                 "package transaction journal is invalid: {error}"
             ))
@@ -106,6 +123,12 @@ impl PackageTransaction {
     }
 
     pub(crate) fn validate(&self) -> Result<(), ExtensionPackageError> {
+        if self.format_version != FORMAT_VERSION {
+            return Err(ExtensionPackageError::Manifest(format!(
+                "unsupported package transaction format version {}",
+                self.format_version
+            )));
+        }
         if !nanika_storage::is_valid_extension_id(&self.extension_id) {
             return Err(ExtensionPackageError::Manifest(
                 "package transaction journal has an invalid extension id".to_owned()

@@ -27,4 +27,5 @@ CREATE TABLE usage_stats (
     PRIMARY KEY (extension_id, entry_id, action_id, query_context),
     FOREIGN KEY (extension_id) REFERENCES extensions(extension_id) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
+PRAGMA application_id=1312902728;
 PRAGMA user_version=1;

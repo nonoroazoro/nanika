@@ -12,9 +12,11 @@ fn parses_absolute_data_and_cache_roots() {
     .unwrap();
     assert_eq!(paths.data_root, data);
     assert_eq!(paths.cache_root, cache);
-    assert_eq!(paths.database_path("items.db"), data.join("items.db"));
-    assert_eq!(paths.icon_root(), cache.join("icons"));
+    assert_eq!(paths.data_file("items.db"), data.join("items.db"));
     assert_eq!(paths.data_subdir("payloads"), data.join("payloads"));
+    assert_eq!(paths.cache_file("index.db"), cache.join("index.db"));
+    assert_eq!(paths.cache_subdir("thumbnails"), cache.join("thumbnails"));
+    assert_eq!(paths.icon_root(), cache.join("icons"));
 }
 
 #[test]

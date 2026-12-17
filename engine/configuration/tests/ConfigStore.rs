@@ -377,3 +377,109 @@ fn open_rejects_filesystem_roots_and_overlapping_backup_dirs() {
         drop(result);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn unix_config_directories_and_files_use_private_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = std::env::temp_dir().join(format!("nanika-config-perms-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let config_root = root.join("config");
+    let backup_root = root.join("backups");
+    let store = ConfigStore::open(&config_root, &backup_root).expect("store should open");
+
+    let dir_mode = std::fs::metadata(&config_root)
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(dir_mode, 0o700);
+
+    let ext_file = store
+        .extension_configuration_file("com.example.perms")
+        .expect("extension config path");
+    store
+        .save(
+            &ext_file,
+            &serde_json::json!({ "formatVersion": 1, "values": {} })
+        )
+        .expect("initial save");
+    store
+        .save(
+            &ext_file,
+            &serde_json::json!({ "formatVersion": 1, "values": { "k": 1 } })
+        )
+        .expect("overwrite save creates backup");
+
+    let ext_dir_mode = std::fs::metadata(ext_file.parent().unwrap())
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    let file_mode = std::fs::metadata(&ext_file).unwrap().permissions().mode() & 0o777;
+    let backup_file = backup_root.join("extensions/com.example.perms.jsonc");
+    let backup_mode = std::fs::metadata(&backup_file)
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+
+    assert_eq!(ext_dir_mode, 0o700);
+    assert_eq!(file_mode, 0o600);
+    assert_eq!(backup_mode, 0o600);
+
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn inspect_reports_config_states_without_creating_files_and_enforces_root() {
+    use nanika_config::ConfigStatus;
+
+    let root = std::env::temp_dir().join(format!("nanika-config-inspect-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let config_root = root.join("config");
+    let backup_root = root.join("backups");
+    let store = ConfigStore::open(&config_root, &backup_root).expect("store should open");
+
+    let missing = store.config_file();
+    assert_eq!(store.inspect(&missing).unwrap(), ConfigStatus::Absent);
+    assert!(!missing.exists());
+
+    std::fs::write(
+        &missing,
+        "// comment\n{\"formatVersion\": 1, \"theme\": \"dark\"}\n"
+    )
+    .unwrap();
+    assert_eq!(
+        store.inspect(&missing).unwrap(),
+        ConfigStatus::Current { version: 1 }
+    );
+
+    std::fs::write(&missing, "{\"formatVersion\": 2}\n").unwrap();
+    assert_eq!(
+        store.inspect(&missing).unwrap(),
+        ConfigStatus::UnsupportedNewer {
+            current_version: 2,
+            target_version: 1
+        }
+    );
+
+    for invalid in [
+        "{ malformed",
+        "[]",
+        "{}",
+        "{\"formatVersion\": 0}",
+        "{\"formatVersion\": \"1\"}"
+    ] {
+        std::fs::write(&missing, invalid).unwrap();
+        assert_eq!(store.inspect(&missing).unwrap(), ConfigStatus::Invalid);
+    }
+
+    assert!(matches!(
+        store.inspect(root.join("outside.jsonc")),
+        Err(ConfigError::Invalid(_))
+    ));
+
+    let _ = std::fs::remove_dir_all(root);
+}

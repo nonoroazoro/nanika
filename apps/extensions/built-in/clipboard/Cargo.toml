@@ -21,7 +21,6 @@ sha2.workspace = true
 workspace = true
 
 [dev-dependencies]
-rusqlite = { workspace = true, features = ["hooks"] }
 nanika-localization = { path = "../../../../engine/localization" }
 criterion.workspace = true
 

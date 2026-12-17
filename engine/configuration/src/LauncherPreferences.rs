@@ -30,7 +30,7 @@ impl LauncherPreferences {
             .options(store.config_file())
             .map_err(|error| error.to_string())?;
         Ok(Self {
-            format_version: 1,
+            format_version: crate::CONFIG_FORMAT_VERSION,
             launcher_shortcut: options.get_validated(
                 "launcherShortcut",
                 default_shortcut.to_owned(),
@@ -50,7 +50,7 @@ impl LauncherPreferences {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        if self.format_version != 1
+        if self.format_version != crate::CONFIG_FORMAT_VERSION
             || self.launcher_shortcut.is_empty()
             || self.launcher_shortcut.len() > 128
             || self.launcher_shortcut.chars().any(char::is_control)
@@ -70,24 +70,13 @@ impl LauncherPreferences {
                 .save(store.config_file(), self)
                 .map_err(|error| error.to_string());
         }
+        let serde_json::Value::Object(fields) =
+            serde_json::to_value(self).map_err(|error| error.to_string())?
+        else {
+            return Err("Launcher preferences must serialize to a JSON object.".to_owned());
+        };
         store
-            .update::<Self>(
-                store.config_file(),
-                [
-                    ("formatVersion".to_owned(), serde_json::json!(1)),
-                    (
-                        "launcherShortcut".to_owned(),
-                        serde_json::json!(self.launcher_shortcut)
-                    ),
-                    ("theme".to_owned(), serde_json::json!(self.theme)),
-                    ("language".to_owned(), serde_json::json!(self.language)),
-                    (
-                        "hideOnBlur".to_owned(),
-                        serde_json::json!(self.hide_on_blur)
-                    )
-                ],
-                Self::validate
-            )
+            .update::<Self>(store.config_file(), fields, Self::validate)
             .map(|_| ())
             .map_err(|error| error.to_string())
     }

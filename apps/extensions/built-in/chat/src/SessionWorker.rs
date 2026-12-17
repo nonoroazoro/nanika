@@ -13,6 +13,7 @@ pub(crate) enum SendCommandError {
 
 /// Process ownership outlives every presentation route. Only explicit shutdown drops this owner.
 pub(crate) struct SessionWorker {
+    _workspace_root: PathBuf,
     _directory: PathBuf,
     _commands: futures_channel::mpsc::Sender<SessionCommand>,
     _close: Option<futures_channel::oneshot::Sender<()>>,
@@ -20,11 +21,16 @@ pub(crate) struct SessionWorker {
 }
 
 impl SessionWorker {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Explicitly passes workspace root and runtime context to the session worker thread"
+    )]
     pub(crate) fn start(
         owner: u64,
         provider: Provider,
         executable: nanika_platform::ResolvedExecutable,
         proxy: Option<String>,
+        workspace_root: PathBuf,
         directory: PathBuf,
         initial_session: Option<SessionLocator>,
         output: EventSender<ChatEvent>
@@ -32,11 +38,12 @@ impl SessionWorker {
         let (commands, input) = futures_channel::mpsc::channel(32);
         let (close, shutdown) = futures_channel::oneshot::channel();
         let working_directory = directory.clone();
+        let worker_workspace_root = workspace_root.clone();
         let thread = std::thread::Builder::new()
             .name(format!("chat-{}", provider.id()))
             .spawn(move || {
                 let error = _worker_error(|| -> Result<(), Box<dyn std::error::Error>> {
-                    crate::default_directory::restore(&std::env::temp_dir(), &directory)?;
+                    crate::workspace_directory::restore(&worker_workspace_root, &directory)?;
                     let updates = output.clone();
                     let adapter = provider.adapter();
                     let ctx = SessionLaunchContext {
@@ -66,6 +73,7 @@ impl SessionWorker {
                 let _ = output.send(ChatEvent::SessionClosed { owner, error });
             })?;
         Ok(Self {
+            _workspace_root: workspace_root,
             _directory: working_directory,
             _commands: commands,
             _close: Some(close),
@@ -111,6 +119,7 @@ impl SessionWorker {
                 let _ = output.send(ChatEvent::HistoryClosed { error });
             })?;
         Ok(Self {
+            _workspace_root: std::env::temp_dir(),
             _directory: std::env::temp_dir(),
             _commands: commands,
             _close: Some(close),
@@ -123,7 +132,7 @@ impl SessionWorker {
             command,
             SessionCommand::Prompt { .. } | SessionCommand::Rename { .. }
         ) && let Err(error) =
-            crate::default_directory::restore(&std::env::temp_dir(), &self._directory)
+            crate::workspace_directory::restore(&self._workspace_root, &self._directory)
         {
             return Err(SendCommandError::Disconnected(command, error.to_string()));
         }

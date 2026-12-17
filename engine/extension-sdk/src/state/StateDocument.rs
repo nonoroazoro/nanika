@@ -4,8 +4,13 @@ use crate::StateReconcile;
 pub trait StateDocument: Sized {
     type Patch;
 
-    /// Decodes a JSON document returned by the host.
-    fn decode(value: serde_json::Value) -> Result<Self, String>;
+    /// Returns whether this document reader supports decoding `schema_version`.
+    fn supports_schema_version(schema_version: u32) -> bool {
+        schema_version == 1
+    }
+
+    /// Decodes a JSON document of `schema_version` returned by the host.
+    fn decode(schema_version: u32, value: serde_json::Value) -> Result<Self, String>;
 
     /// Encodes the document with an optional pending patch merged on top.
     fn encode(&self, pending: Option<&Self::Patch>) -> serde_json::Value;

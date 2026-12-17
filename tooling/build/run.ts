@@ -36,6 +36,6 @@ await withBuildTarget(root, mode, async (target, run) =>
     // Clear only staging bundles to prevent publishing stale output; retain the cache and published bundle.
     await rm(join(cargoTarget, profile, "bundle"), { recursive: true, force: true });
     command.push("--config", config);
-    await run(command, desktop, { NANIKA_DEV_REQUIRE_PRIMARY: "1" });
+    await run(command, desktop);
     await publishBundle(join(cargoTarget, profile, "bundle"), join(root, "target", profile));
 });

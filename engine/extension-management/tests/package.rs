@@ -130,7 +130,7 @@ fn resolution_error_preserves_safe_extension_context() {
         extension_id: "com.example.missing".to_owned(),
         kind: ExtensionKind::External,
         version: Some("1.0.0".to_owned()),
-        install_path: Some(paths.packages_dir().join("com.example.missing/1.0.0")),
+        install_path: Some(std::path::PathBuf::from("com.example.missing/1.0.0")),
         package_digest: None
     };
 
@@ -540,13 +540,17 @@ fn interrupted_same_version_replacement_fails_without_mutation() {
         .extension("com.example.extension")
         .expect("extension lookup")
         .expect("extension row");
-    let version_root = installed.install_path.as_ref().expect("install path");
+    let version_root = paths
+        .packages_dir()
+        .join(installed.install_path.as_ref().expect("install path"));
     let extension_root = version_root.parent().expect("extension root");
     let backup_name = ".replaced-1.2.3-interrupted";
-    std::fs::rename(version_root, extension_root.join(backup_name)).expect("interrupt replacement");
+    std::fs::rename(&version_root, extension_root.join(backup_name))
+        .expect("interrupt replacement");
     std::fs::write(
         paths.packages_dir().join(".package-transaction.json"),
         serde_json::to_vec(&serde_json::json!({
+            "formatVersion": 1,
             "operation": "replace",
             "extensionId": "com.example.extension",
             "version": "1.2.3",
@@ -588,7 +592,9 @@ fn interrupted_removal_fails_without_mutation() {
         .extension("com.example.extension")
         .expect("extension lookup")
         .expect("extension row");
-    let version_root = installed.install_path.as_ref().expect("install path");
+    let version_root = paths
+        .packages_dir()
+        .join(installed.install_path.as_ref().expect("install path"));
     let extension_root = version_root.parent().expect("extension root");
     let extensions_root = extension_root.parent().expect("extensions root");
     let backup_name = ".removed-com.example.extension-interrupted";
@@ -596,6 +602,7 @@ fn interrupted_removal_fails_without_mutation() {
     std::fs::write(
         extensions_root.join(".package-transaction.json"),
         serde_json::to_vec(&serde_json::json!({
+            "formatVersion": 1,
             "operation": "remove",
             "extensionId": "com.example.extension",
             "version": null,
@@ -978,7 +985,9 @@ fn repair_package_transaction_recovers_pre_and_post_commit_journals() {
         .extension("com.example.extension")
         .unwrap()
         .unwrap();
-    let version_root = installed.install_path.clone().unwrap();
+    let version_root = paths
+        .packages_dir()
+        .join(installed.install_path.as_ref().expect("install path"));
     let extension_root = version_root.parent().unwrap().to_path_buf();
     let extensions_root = extension_root.parent().unwrap().to_path_buf();
     let journal_path = extensions_root.join(".package-transaction.json");
@@ -989,6 +998,7 @@ fn repair_package_transaction_recovers_pre_and_post_commit_journals() {
     std::fs::write(
         &journal_path,
         serde_json::to_vec(&serde_json::json!({
+            "formatVersion": 1,
             "operation": "replace",
             "extensionId": "com.example.extension",
             "version": "1.2.3",
@@ -1014,6 +1024,7 @@ fn repair_package_transaction_recovers_pre_and_post_commit_journals() {
     std::fs::write(
         &journal_path,
         serde_json::to_vec(&serde_json::json!({
+            "formatVersion": 1,
             "operation": "replace",
             "extensionId": "com.example.extension",
             "version": "1.2.3",
@@ -1035,6 +1046,7 @@ fn repair_package_transaction_recovers_pre_and_post_commit_journals() {
     std::fs::write(
         &journal_path,
         serde_json::to_vec(&serde_json::json!({
+            "formatVersion": 1,
             "operation": "remove",
             "extensionId": "com.example.extension",
             "version": null,
@@ -1061,6 +1073,7 @@ fn repair_package_transaction_recovers_pre_and_post_commit_journals() {
     std::fs::write(
         &journal_path,
         serde_json::to_vec(&serde_json::json!({
+            "formatVersion": 1,
             "operation": "remove",
             "extensionId": "com.example.extension",
             "version": null,
@@ -1123,6 +1136,7 @@ fn forged_package_transaction_backup_names_and_symlinks_are_rejected() {
     std::fs::write(
         &journal_path,
         serde_json::to_vec(&serde_json::json!({
+            "formatVersion": 1,
             "operation": "remove",
             "extensionId": "com.example.extension",
             "version": null,
@@ -1139,6 +1153,7 @@ fn forged_package_transaction_backup_names_and_symlinks_are_rejected() {
     std::fs::write(
         &journal_path,
         serde_json::to_vec(&serde_json::json!({
+            "formatVersion": 1,
             "operation": "replace",
             "extensionId": "com.example.extension",
             "version": "1.2.3",
@@ -1161,6 +1176,7 @@ fn forged_package_transaction_backup_names_and_symlinks_are_rejected() {
         std::fs::write(
             &journal_path,
             serde_json::to_vec(&serde_json::json!({
+                "formatVersion": 1,
                 "operation": "remove",
                 "extensionId": "com.example.extension",
                 "version": null,
@@ -1177,6 +1193,7 @@ fn forged_package_transaction_backup_names_and_symlinks_are_rejected() {
         std::fs::write(
             &outside_journal,
             serde_json::to_vec(&serde_json::json!({
+                "formatVersion": 1,
                 "operation": "remove",
                 "extensionId": "com.example.extension",
                 "version": null,
@@ -1225,6 +1242,7 @@ fn repair_removal_restores_disabled_state_and_rejects_inconsistent_directories()
     std::fs::write(
         &journal_path,
         serde_json::to_vec(&serde_json::json!({
+            "formatVersion": 1,
             "operation": "remove",
             "extensionId": "com.example.extension",
             "version": null,
@@ -1248,5 +1266,73 @@ fn repair_removal_restores_disabled_state_and_rejects_inconsistent_directories()
     assert!(!journal_path.exists());
     let loaded = nanika_config::ExtensionRegistryConfig::load(&store).unwrap();
     assert!(!loaded.is_enabled("com.example.extension"));
+    cleanup(&root);
+}
+
+#[test]
+fn installed_packages_survive_home_directory_relocation() {
+    let base = temporary_root("relocate-home");
+    cleanup(&base);
+    let home_a = base.join("a");
+    let paths_a = NanikaPaths::from_home(&home_a);
+    let store_a = ConfigStore::open(paths_a.config_root(), paths_a.config_backups_dir()).unwrap();
+    let package = base.join("example.nanika");
+    create_package(&package, false);
+
+    let installed_a = install_package(&package, &paths_a, &store_a, &[]).unwrap();
+    assert_eq!(
+        installed_a.resource_root,
+        paths_a.packages_dir().join("com.example.extension/1.2.3")
+    );
+
+    let home_b = base.join("b");
+    std::fs::rename(&home_a, &home_b).unwrap();
+    let paths_b = NanikaPaths::from_home(&home_b);
+    let db_b = HostDatabase::open(paths_b.host_database()).unwrap();
+    let records = db_b.load_extensions().unwrap();
+    assert_eq!(
+        records[0].install_path.as_deref(),
+        Some(std::path::Path::new("com.example.extension/1.2.3"))
+    );
+    let (active, errors) = resolve_installed_extensions(&paths_b, &records, &[]);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(active.len(), 1);
+    let expected_b =
+        std::fs::canonicalize(paths_b.packages_dir().join("com.example.extension/1.2.3")).unwrap();
+    assert_eq!(active[0].resource_root, expected_b);
+    assert!(active[0].program.is_file());
+    drop(db_b);
+    cleanup(&base);
+}
+
+#[test]
+fn unsupported_package_transaction_format_version_is_rejected() {
+    use nanika_extension_package::repair_package_transaction;
+
+    let root = temporary_root("tx-format-version");
+    cleanup(&root);
+    let paths = NanikaPaths::from_home(&root);
+    let store = ConfigStore::open(paths.config_root(), paths.config_backups_dir()).unwrap();
+    std::fs::create_dir_all(paths.packages_dir()).unwrap();
+    std::fs::write(
+        paths.packages_dir().join(".package-transaction.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "formatVersion": 2,
+            "futureField": true,
+            "operation": "remove",
+            "extensionId": "com.example.extension",
+            "version": null,
+            "backupName": ".removed-com.example.extension-future"
+        }))
+        .unwrap()
+    )
+    .unwrap();
+
+    let err = repair_package_transaction(&paths, &store).unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("unsupported package transaction format version 2"),
+        "{err}"
+    );
     cleanup(&root);
 }

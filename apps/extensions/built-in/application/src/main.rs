@@ -76,7 +76,7 @@ impl ExtensionHandler for ApplicationExtension {
             })?;
         let config = Arc::new(RwLock::new(initial_config));
         let worker = DiscoveryWorker::spawn(
-            self.paths.database_path("application.db"),
+            self.paths.cache_file("application.db"),
             self.paths.icon_root(),
             Arc::clone(&config),
             Arc::clone(&self.entries),

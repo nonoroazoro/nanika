@@ -16,7 +16,7 @@ test("each development launch serves current frontend source and closes its owne
             await runDev(
                 fixture,
                 JSON.stringify({ bundle: { externalBin: ["current-sidecar"] } }),
-                async (command, cwd, environment) =>
+                async (command, cwd) =>
                 {
                     const config = JSON.parse(command.at(-1) ?? "") as {
                         build: { beforeDevCommand: string; devUrl: string; };
@@ -26,7 +26,6 @@ test("each development launch serves current frontend source and closes its owne
                     expect(config.build.beforeDevCommand).toBe("");
                     expect(config.bundle.externalBin).toEqual(["current-sidecar"]);
                     expect(cwd).toBe(join(fixture, "apps/desktop"));
-                    expect(environment?.NANIKA_DEV_REQUIRE_PRIMARY).toBe("1");
                     expect(await (await fetch(url)).text()).toContain(`<body>${version}</body>`);
                 }
             );

@@ -277,53 +277,43 @@ fn interrupted_writer_child() {
 }
 
 #[test]
-fn unversioned_state_upgrades_without_changing_content_or_revision() {
+fn rejects_mismatched_application_id_and_newer_user_version() {
     _with_database(|path| {
-        let db =
-            nanika_database::open(path, include_str!("../src/extension-state-unversioned.sql"))
-                .unwrap();
-        db.execute(
-            "INSERT INTO extension_state VALUES (1, 'com.nanika.chat', 7, ?1)",
-            [r#"{"id":"original"}"#]
-        )
-        .unwrap();
-        drop(db);
-        let mut store = _open(path, "com.nanika.chat");
-        let original = store.read().unwrap();
-        assert_eq!(original.schema_version, 1);
-        assert_eq!(original.revision, 7);
-        assert_eq!(original.value, json!({"id":"original"}));
-        let migrated = store.replace(7, 2, &json!({"renamed":"original"})).unwrap();
-        assert_eq!(migrated.schema_version, 2);
-        assert!(store.replace(8, 1, &json!({"id":"downgrade"})).is_err());
-        assert_eq!(store.read().unwrap(), migrated);
-        drop(store);
-        assert_eq!(_open(path, "com.nanika.chat").read().unwrap(), migrated);
+        drop(_open(path, "com.nanika.chat"));
+        let control = Connection::open(path).unwrap();
+        control.execute_batch("PRAGMA user_version=2;").unwrap();
+        drop(control);
+        assert!(matches!(
+            ExtensionStateStore::open(path, "com.nanika.chat", 1024),
+            Err(ExtensionStateError::Storage(_))
+        ));
+
+        let control = Connection::open(path).unwrap();
+        control
+            .execute_batch("PRAGMA user_version=1; PRAGMA application_id=1;")
+            .unwrap();
+        drop(control);
+        assert!(matches!(
+            ExtensionStateStore::open(path, "com.nanika.chat", 1024),
+            Err(ExtensionStateError::Storage(_))
+        ));
     });
 }
 
 #[test]
-fn failed_legacy_upgrade_rolls_back_and_can_retry_after_repair() {
+fn schema_version_upgrade_and_downgrade_protection_persist_across_reopen() {
     _with_database(|path| {
-        let db =
-            nanika_database::open(path, include_str!("../src/extension-state-unversioned.sql"))
-                .unwrap();
-        db.execute_batch("PRAGMA ignore_check_constraints=ON; INSERT INTO extension_state VALUES (1,'com.nanika.chat',0,'{}');").unwrap();
-        assert!(ExtensionStateStore::open(path, "com.nanika.chat", 1024).is_err());
-        let columns: i64 = db.query_row("SELECT count(*) FROM pragma_table_info('extension_state') WHERE name='schema_version'", [], |row| row.get(0)).unwrap();
-        assert_eq!(columns, 0);
-        assert_eq!(
-            db.query_row("SELECT revision FROM extension_state", [], |row| row
-                .get::<_, i64>(0))
-                .unwrap(),
-            0
-        );
-        db.execute_batch("UPDATE extension_state SET revision=1;")
-            .unwrap();
-        drop(db);
-        let state = _open(path, "com.nanika.chat").read().unwrap();
-        assert_eq!(state.revision, 1);
-        assert_eq!(state.schema_version, 1);
+        let mut store = _open(path, "com.nanika.chat");
+        let saved = store.replace(0, 1, &json!({"id":"original"})).unwrap();
+        assert_eq!(saved.schema_version, 1);
+
+        let migrated = store.replace(1, 2, &json!({"renamed":"original"})).unwrap();
+        assert_eq!(migrated.schema_version, 2);
+        assert!(store.replace(2, 1, &json!({"id":"downgrade"})).is_err());
+        assert_eq!(store.read().unwrap(), migrated);
+        drop(store);
+
+        assert_eq!(_open(path, "com.nanika.chat").read().unwrap(), migrated);
     });
 }
 

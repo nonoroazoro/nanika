@@ -480,7 +480,7 @@ impl ChatProcess {
                 };
             }
             ConversationAction::UseDefaultDirectory => {
-                let started = match crate::default_directory::allocate(&std::env::temp_dir()) {
+                let started = match crate::workspace_directory::allocate(&self._workspace_root) {
                     Ok(directory) => {
                         self._start_directory(directory);
                         true
@@ -491,7 +491,7 @@ impl ChatProcess {
                             .unwrap()
                             .conversation
                             .disconnected(&format!(
-                                "A temporary working directory could not be created: {error}"
+                                "A workspace directory could not be created: {error}"
                             ));
                         false
                     }
@@ -595,7 +595,7 @@ impl ChatProcess {
                         });
                     let mut creation_error = None;
                     let directory = if locator.is_none() || preferred.is_some() {
-                        match Self::_resolve_working_directory(preferred) {
+                        match Self::_resolve_working_directory(&self._workspace_root, preferred) {
                             Ok(dir) => Some(dir),
                             Err(error) => {
                                 creation_error = Some(error);
@@ -610,7 +610,7 @@ impl ChatProcess {
                         let session = self._sessions.get_mut(owner).unwrap();
                         if let Some(error) = creation_error {
                             session.conversation.disconnected(&format!(
-                                "A temporary working directory could not be created: {error}"
+                                "A workspace directory could not be created: {error}"
                             ));
                         } else {
                             session.conversation.choose_directory();
