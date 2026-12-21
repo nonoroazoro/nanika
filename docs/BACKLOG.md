@@ -85,11 +85,14 @@ do not establish completion. A pending check is not a confirmed defect.
 
 Packaging, distribution and installation work to assess when a release is requested.
 
-- [ ] Automate releases and inspect final artifacts: CLI, declared sidecars/resources,
-      built-in identities/checksums and exclusion of development tooling/test fixtures.
+- [x] Automate manual release workflow, bundle verification and checksums
+      (`.github/workflows/release.yml`, `tooling/release/*`) excluding dev tooling
+      and test fixtures. Remaining: optional standalone CLI release artifacts.
 - [ ] Complete Windows signing and macOS signing, notarization and stapling.
 - [ ] Run clean-profile install, first run, Settings/actions, diagnostics, startup and
       removal on each platform; verify package rollback where supported.
+- [ ] Add signed in-app auto-updater (`tauri-plugin-updater` + `latest.json`) once
+      signing keys are configured, supporting macOS `.app.tar.gz` and Windows portable updates.
 
 ## Optional design work
 

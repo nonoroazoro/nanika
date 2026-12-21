@@ -150,6 +150,9 @@ async function _fixture(): Promise<string>
         await Bun.write(new URL('./observed', import.meta.url), version);
         if (args[0] === 'build') {
             const profile = args.includes('--debug') ? 'debug' : 'release';
+            if (process.platform === 'win32') {
+                await Bun.write(join(process.env.CARGO_TARGET_DIR, profile, 'nanika-desktop.exe'), version);
+            }
             await Bun.write(join(process.env.CARGO_TARGET_DIR, profile, 'bundle/app'), version);
         }
     `
