@@ -43,3 +43,11 @@ build:
 # Delete build output and caches. Use `just clean dev` to rebuild and start.
 clean:
     bun tooling/build/clean.ts
+
+# Bump the release version across Cargo, package.json, Tauri, built-in extensions, and Cargo.lock.
+bump target:
+    bun tooling/release/bump-version.ts {{target}}
+
+# Verify release state and dispatch the GitHub Actions release workflow (`--prerelease`, `--dry-run`).
+release *args:
+    bun tooling/release/dispatch.ts {{args}}
