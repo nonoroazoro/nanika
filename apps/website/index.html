@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nanika ナニカ</title>
+    <meta
+      name="description"
+      content="Nanika (ナニカ) native desktop launcher for app search, clipboard history, and multi-model AI chat."
+    />
+    <link rel="icon" type="image/svg+xml" href="./assets/icons/favicon.svg" />
+    <script>
+      (() => {
+        let savedLang = null;
+        try {
+          savedLang = localStorage.getItem("nanika-site-lang");
+        } catch {
+          savedLang = null;
+        }
+        const navLang = (navigator.language || "zh").toLowerCase();
+        document.documentElement.lang = savedLang || (navLang.startsWith("zh") ? "zh-Hans" : "en");
+      })();
+    </script>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three/three.module.min.js",
+          "three/addons/": "./vendor/three/addons/",
+          "@pixiv/three-vrm": "./vendor/three-vrm/three-vrm.module.min.js",
+          "@pixiv/three-vrm-animation": "./vendor/three-vrm/three-vrm-animation.module.min.js"
+        }
+      }
+    </script>
+    <link rel="stylesheet" href="./styles/main.css" />
+    <script type="module" src="./src/main.js"></script>
+  </head>
+  <body>
+    <canvas id="stage" aria-busy="true" aria-label="Nanika 3D Interactive Universe"></canvas>
+  </body>
+</html>
