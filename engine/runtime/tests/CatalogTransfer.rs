@@ -29,11 +29,14 @@ fn partial_catalogs_cannot_commit_or_cross_transaction_boundaries() {
     source.register_static_catalog(Vec::new()).unwrap();
     let mut transfer = CatalogTransfer::default();
     assert!(!transfer.accept(batch(1, 0, false, "a")).unwrap());
-    assert!(transfer.commit(&source, &[], None).is_err());
+    assert!(transfer.commit(&source, &Default::default(), None).is_err());
     assert!(transfer.accept(batch(2, 1, true, "wrong")).is_err());
     assert!(transfer.accept(batch(1, 2, true, "gap")).is_err());
     assert!(transfer.accept(batch(1, 1, true, "b")).unwrap());
-    assert_eq!(transfer.commit(&source, &[], None).unwrap(), Some(1));
+    assert_eq!(
+        transfer.commit(&source, &Default::default(), None).unwrap(),
+        Some(1)
+    );
     let generation = handle.begin_query("").unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     loop {
@@ -60,7 +63,7 @@ fn staging_budgets_reject_duplicates_and_empty_batches_without_replacing_publish
         source.register_static_catalog(Vec::new()).unwrap();
         let mut transfer = CatalogTransfer::default();
         transfer.accept(batch(1, 0, true, "published")).unwrap();
-        transfer.commit(&source, &[], None).unwrap();
+        transfer.commit(&source, &Default::default(), None).unwrap();
 
         let mut first = batch(2, 0, false, "duplicate");
         first.removed = vec!["published".into()];
@@ -85,7 +88,7 @@ fn staging_budgets_reject_duplicates_and_empty_batches_without_replacing_publish
         }));
         assert_eq!(transfer._entries.capacity(), 0);
         assert_eq!(transfer._removed.capacity(), 0);
-        assert!(transfer.commit(&source, &[], None).is_err());
+        assert!(transfer.commit(&source, &Default::default(), None).is_err());
         first.complete = true;
         assert!(transfer.accept(first).is_err());
 
@@ -116,7 +119,7 @@ fn invalid_localization_keeps_the_published_catalog_and_cannot_be_retried_as_emp
         source.register_static_catalog(Vec::new()).unwrap();
         let mut transfer = CatalogTransfer::default();
         transfer.accept(batch(1, 0, true, "published")).unwrap();
-        transfer.commit(&source, &[], None).unwrap();
+        transfer.commit(&source, &Default::default(), None).unwrap();
         let mut invalid = batch(2, 0, true, "invalid");
         invalid.replace = replace;
         invalid.removed.push("published".into());
@@ -124,12 +127,12 @@ fn invalid_localization_keeps_the_published_catalog_and_cannot_be_retried_as_emp
         transfer.accept(invalid).unwrap();
         assert!(
             transfer
-                .commit(&source, &[], None)
+                .commit(&source, &Default::default(), None)
                 .unwrap_err()
                 .to_string()
                 .contains("localization resources")
         );
-        assert!(transfer.commit(&source, &[], None).is_err());
+        assert!(transfer.commit(&source, &Default::default(), None).is_err());
         let generation = handle.begin_query("").unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         loop {
@@ -161,11 +164,52 @@ fn large_catalogs_fit_the_default_transaction_budget_and_release_it_after_commit
     let mut transfer = CatalogTransfer::default();
     while !transfer.accept(publisher.read().unwrap()).unwrap() {}
     assert_eq!(transfer._entries.len(), 50_000);
-    let transaction = transfer.commit(&source, &[], None).unwrap().unwrap();
+    let transaction = transfer
+        .commit(&source, &Default::default(), None)
+        .unwrap()
+        .unwrap();
     publisher.acknowledge(transaction).unwrap();
     assert!(transfer._entries.is_empty());
     publisher.update(batch(1, 0, true, "new").entries, []);
     assert!(transfer.accept(publisher.read().unwrap()).unwrap());
-    assert!(transfer.commit(&source, &[], None).unwrap().is_some());
+    assert!(
+        transfer
+            .commit(&source, &Default::default(), None)
+            .unwrap()
+            .is_some()
+    );
+    owner.shutdown();
+}
+
+#[test]
+fn reserved_commands_stay_hidden_across_catalog_replacement_and_delta() {
+    let owner = nanika_search::SearchOwner::spawn(Default::default()).unwrap();
+    let handle = owner.handle();
+    let source = handle.register_extension("test", 1).unwrap();
+    source.register_static_catalog(Vec::new()).unwrap();
+    let reserved = std::collections::HashSet::from(["hidden".to_owned()]);
+    let mut transfer = CatalogTransfer::default();
+    let mut initial = batch(1, 0, true, "hidden");
+    initial.entries.extend(batch(1, 0, true, "visible").entries);
+    transfer.accept(initial).unwrap();
+    transfer.commit(&source, &reserved, None).unwrap();
+    let mut patch = batch(2, 0, true, "hidden");
+    patch.replace = false;
+    transfer.accept(patch).unwrap();
+    transfer.commit(&source, &reserved, None).unwrap();
+    let generation = handle.begin_query("").unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        if let Some(snapshot) = handle
+            .latest_snapshot()
+            .filter(|s| s.generation == generation)
+        {
+            assert_eq!(snapshot.results.len(), 1);
+            assert_eq!(snapshot.results[0].candidate.entry_id(), "visible");
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
     owner.shutdown();
 }

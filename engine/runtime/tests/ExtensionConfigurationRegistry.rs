@@ -465,3 +465,37 @@ fn configuration_recovery_preserves_valid_options_and_rejects_malformed_overwrit
     assert_eq!(std::fs::read_to_string(&path).unwrap(), malformed);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn one_bad_directory_does_not_discard_other_roots_or_rewrite_the_file() {
+    let (registry, store, root) = fixture("directory-recovery", "beforeApply");
+    let contribution: ConfigurationContribution = serde_json::from_value(serde_json::json!({
+        "title":"Folders", "properties": {
+            "roots":{"type":"array","title":"Roots","default":[],"maxItems":8,
+                "items":{"type":"string","format":"directory","maxLength":4096},"persistence":"afterApply"}
+        }
+    })).unwrap();
+    let path = store.extension_configuration_file("test.folders").unwrap();
+    let invalid = serde_json::json!([null, "relative", root, "x".repeat(4097)]);
+    store
+        .save(
+            &path,
+            &ExtensionConfigurationFile::new(std::collections::BTreeMap::from([(
+                "roots".into(),
+                invalid.clone()
+            )]))
+        )
+        .unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let loaded = registry
+        .register("test.folders", Some(&contribution))
+        .unwrap();
+    assert_eq!(loaded.values()["roots"], serde_json::json!([root]));
+    assert_eq!(before, std::fs::read(&path).unwrap());
+    assert!(
+        registry
+            .prepare("test.folders", "roots".into(), invalid)
+            .is_err()
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

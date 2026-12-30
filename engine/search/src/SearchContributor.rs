@@ -75,7 +75,16 @@ impl SearchContributor {
         })
     }
 
-    /// Register immutable contributions once, outside the interactive query path.
+    /// Replace manifest entries independently of a dynamic contributor's pending query or catalog.
+    pub fn replace_manifest(&self, candidates: Vec<Candidate>) -> Result<(), SearchQueueError> {
+        self._send(SearchCommand::ReplaceManifest {
+            extension_id: self._extension_id.clone(),
+            instance_id: self._instance_id,
+            candidates
+        })
+    }
+
+    /// Register a contributor that needs no per-query response.
     pub fn register_static_catalog(
         &self,
         candidates: Vec<Candidate>

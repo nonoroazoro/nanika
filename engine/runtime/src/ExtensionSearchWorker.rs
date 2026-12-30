@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -21,6 +22,8 @@ pub(crate) struct ExtensionSearchWorker {
     pub(crate) instance: Arc<crate::ExtensionInstance>,
     search: nanika_search::SearchContributor,
     static_catalog: bool,
+    contributions: ExtensionContributions,
+    resources: Option<Arc<nanika_localization::ResourceSet>>,
     state: Arc<(Mutex<ExtensionSearchState>, Condvar)>,
     last_error: Arc<Mutex<Option<HostDiagnostic>>>,
     root_search: bool,
@@ -50,20 +53,22 @@ impl ExtensionSearchWorker {
         let instance = Arc::new(crate::ExtensionInstance::new());
         let factory_instance = Arc::clone(&instance);
         let worker_extension_id = extension_id.clone();
-        let contributions = Arc::new(contributions);
-        let worker_contributions = Arc::clone(&contributions);
+        // Reserve every declared ID, including commands hidden by user preferences.
+        let manifest_ids = contributions
+            .commands
+            .iter()
+            .map(|command| command.command.clone())
+            .chain(contributions.views.iter().map(|view| view.id.clone()))
+            .collect::<HashSet<_>>();
         let resources = source.localization.clone();
         let process_resources = resources.clone();
         let state_access = source.state_access.clone();
-        let static_candidates = Arc::new(
-            crate::search_candidates(
-                &extension_id,
-                contribution_candidates(&contributions),
-                resources.as_deref()
-            )
-            .map_err(io::Error::other)?
-        );
-        let worker_static_candidates = Arc::clone(&static_candidates);
+        let static_candidates = crate::search_candidates(
+            &extension_id,
+            contribution_candidates(&contributions, &context.command_preferences),
+            resources.as_deref()
+        )
+        .map_err(io::Error::other)?;
         let search = search
             .register_extension(&extension_id, instance.id)
             .map_err(io::Error::other)?;
@@ -73,11 +78,23 @@ impl ExtensionSearchWorker {
             .root_search
             .is_some_and(|root| root.mode == nanika_extension_package::RootSearchMode::Catalog);
         let static_catalog = contributions.root_search.is_none() || catalog_mode;
-        if static_catalog {
-            retained_search
-                .register_static_catalog(static_candidates.as_ref().clone())
+        if contributions.root_search.is_none() {
+            search
+                .register_static_catalog(static_candidates)
                 .map_err(io::Error::other)?;
+        } else {
+            if catalog_mode {
+                search
+                    .register_static_catalog(Vec::new())
+                    .map_err(io::Error::other)?;
+            }
+            if !static_candidates.is_empty() {
+                search
+                    .replace_manifest(static_candidates)
+                    .map_err(io::Error::other)?;
+            }
         }
+        let stored_resources = resources.clone();
         let root_search = contributions.root_search.is_some();
         let notifier = Arc::clone(&context.notifier);
         let view_invalidations = Arc::clone(&context.view_invalidations);
@@ -284,7 +301,7 @@ impl ExtensionSearchWorker {
                                 Ok(true) => {
                                     // The search owner serializes publication with retirement. Peer I/O
                                     // must never hold an instance or query-admission barrier.
-                                    match catalog_transfer.commit(&search, &worker_static_candidates, resources.as_deref()) {
+                                    match catalog_transfer.commit(&search, &manifest_ids, resources.as_deref()) {
                                         Ok(Some(transaction)) => runtime.acknowledge_catalog(transaction).map(|()| true),
                                         Ok(None) => Ok(false),
                                         Err(error) => Err(error),
@@ -304,8 +321,7 @@ impl ExtensionSearchWorker {
                                 query,
                                 &search,
                                 &worker_state,
-                                &worker_contributions,
-                                &worker_static_candidates,
+                                &manifest_ids,
                                 resources.as_deref(),
                             );
                             match result {
@@ -318,7 +334,7 @@ impl ExtensionSearchWorker {
                                 Err(query_error) => {
                                     // Publish terminal query failure without leaving the contributor pending.
                                     match search.publish_extension_snapshot(
-                                        generation, worker_static_candidates.as_ref().clone(), true
+                                        generation, Vec::new(), true
                                     ) {
                                         Ok(()) => Err(query_error),
                                         Err(publish_error) => {
@@ -451,12 +467,35 @@ impl ExtensionSearchWorker {
             instance,
             search: retained_search,
             static_catalog,
+            contributions,
+            resources: stored_resources,
             state,
             last_error,
-            root_search: contributions.root_search.is_some(),
+            root_search,
             thread: Mutex::new(Some(thread))
         };
         Ok(worker)
+    }
+
+    /// Rebuild and publish manifest-declared candidates without waking dormant child processes.
+    pub(crate) fn update_command_preferences(
+        &self,
+        commands: &BTreeMap<String, nanika_config::CommandPreference>
+    ) -> Result<(), OperationError> {
+        let next = crate::search_candidates(
+            &self.extension_id,
+            contribution_candidates(&self.contributions, commands),
+            self.resources.as_deref()
+        )
+        .map_err(|detail| OperationError::with_detail(Code::InvalidConfiguration, detail))?;
+        let result = if self.root_search {
+            self.search.replace_manifest(next)
+        } else {
+            self.search.register_static_catalog(next)
+        };
+        result.map_err(|error| {
+            OperationError::with_detail(Code::SearchUnavailable, error.to_string())
+        })
     }
 
     pub(crate) fn lifecycle(&self) -> (crate::RuntimeExtensionState, Option<LifecycleFailure>) {
@@ -943,25 +982,14 @@ fn run_query(
     query: ExtensionSearchQuery,
     search: &nanika_search::SearchContributor,
     state: &Arc<(Mutex<ExtensionSearchState>, Condvar)>,
-    contributions: &ExtensionContributions,
-    static_candidates: &[nanika_search::Candidate],
+    manifest_ids: &HashSet<String>,
     resources: Option<&nanika_localization::ResourceSet>
 ) -> Result<bool, SupervisorError> {
     runtime.ensure_running()?;
-    if contributions.root_search.is_none() {
-        search
-            .publish_extension_snapshot(query.generation, static_candidates.to_vec(), true)
-            .map_err(|error| SupervisorError::UnexpectedMessage(error.to_string()))?;
-        return Ok(true);
-    }
     search
         .set_extension_query_pending(query.generation, true)
         .map_err(|error| SupervisorError::UnexpectedMessage(error.to_string()))?;
     let extension_id = search.extension_id();
-    let manifest_ids = static_candidates
-        .iter()
-        .map(|entry| entry.entry_id())
-        .collect::<std::collections::HashSet<_>>();
     runtime.query_incremental(
         format!("search-{extension_id}-{}", query.generation),
         query.generation,
@@ -973,11 +1001,9 @@ fn run_query(
             update
                 .entries
                 .retain(|entry| !manifest_ids.contains(entry.entry_id.as_str()));
-            let mut entries = crate::search_candidates(extension_id, update.entries, resources)
+            let entries = crate::search_candidates(extension_id, update.entries, resources)
                 .map_err(SupervisorError::UnexpectedMessage)?;
             if update.replace {
-                // Manifest search data was prepared once at instance admission, independently of queries.
-                entries.extend(static_candidates.iter().cloned());
                 search.publish_extension_snapshot(query.generation, entries, update.complete)
             } else {
                 search.publish_extension_delta(
@@ -1005,15 +1031,34 @@ fn run_query(
 }
 
 pub(crate) fn contribution_candidates(
-    contributions: &ExtensionContributions
+    contributions: &ExtensionContributions,
+    command_preferences: &BTreeMap<String, nanika_config::CommandPreference>
 ) -> Vec<nanika_protocol::Candidate> {
-    let commands = contributions.commands.iter().map(|command| {
+    let commands = contributions.commands.iter().filter_map(|command| {
+        let preference = command_preferences
+            .get(&command.command)
+            .copied()
+            .unwrap_or_default();
+        if !preference.enabled {
+            return None;
+        }
+        let mut action = command.action.clone();
+        if action.confirmation_title.is_some() {
+            if preference.effective_require_confirmation(true) {
+                action.confirmation_skippable = true;
+            } else {
+                action.confirmation_title = None;
+                action.confirmation_description = None;
+                action.allow_default_execution = true;
+                action.confirmation_skippable = false;
+            }
+        }
         let mut aliases = command.keywords.clone();
         aliases.push(command.description.clone());
         if let Some(category) = &command.category {
             aliases.push(category.clone());
         }
-        nanika_protocol::Candidate {
+        Some(nanika_protocol::Candidate {
             kind: nanika_protocol::CandidateKind::Action,
             entry_id: command.command.clone(),
             title: command.title.clone(),
@@ -1023,13 +1068,13 @@ pub(crate) fn contribution_candidates(
                 .or_else(|| Some("Command".into()))
                 .map(nanika_protocol::CandidateSubtitle::Label),
             action_id: nanika_protocol::COMMAND_EXECUTE_ACTION_ID.to_owned(),
-            actions: vec![command.action.clone()],
+            actions: vec![action],
             aliases,
             icon: command
                 .icon
                 .as_ref()
                 .map(|path| nanika_protocol::IconSource::Package { path: path.clone() })
-        }
+        })
     });
     let views = contributions.views.iter().map(|view| {
         let mut aliases = view.keywords.clone();

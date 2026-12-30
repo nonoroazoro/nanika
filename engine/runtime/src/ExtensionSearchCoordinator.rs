@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, RwLock};
@@ -55,6 +55,25 @@ impl ExtensionSearchCoordinator {
         contributions: ExtensionContributions,
         configuration: nanika_protocol::ExtensionConfiguration
     ) -> std::io::Result<()> {
+        self.register_source_with_commands(
+            extension_id,
+            source,
+            search,
+            contributions,
+            configuration,
+            BTreeMap::new()
+        )
+    }
+
+    pub(crate) fn register_source_with_commands(
+        &self,
+        extension_id: impl Into<String>,
+        source: crate::ExtensionRuntimeSource,
+        search: SearchHandle,
+        contributions: ExtensionContributions,
+        configuration: nanika_protocol::ExtensionConfiguration,
+        command_preferences: BTreeMap<String, nanika_config::CommandPreference>
+    ) -> std::io::Result<()> {
         if self.closing.load(Ordering::Acquire) {
             return Err(std::io::Error::other("Extension admission is closed."));
         }
@@ -92,7 +111,8 @@ impl ExtensionSearchCoordinator {
                     .lock()
                     .unwrap_or_else(|error| error.into_inner())
                     .clone(),
-                view_invalidations: Arc::clone(&self.view_invalidations)
+                view_invalidations: Arc::clone(&self.view_invalidations),
+                command_preferences
             }
         )?);
         let mut workers = self
@@ -395,6 +415,17 @@ impl ExtensionSearchCoordinator {
             Ok(()) => Ok(true),
             Err(error) => Err(error)
         }
+    }
+
+    pub(crate) fn update_command_preferences(
+        &self,
+        extension_id: &str,
+        commands: &BTreeMap<String, nanika_config::CommandPreference>
+    ) -> Result<(), OperationError> {
+        if let Some(worker) = self.worker(extension_id) {
+            worker.update_command_preferences(commands)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn set_notifier(&self, notifier: Arc<dyn Fn() + Send + Sync>) {

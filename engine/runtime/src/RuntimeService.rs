@@ -191,6 +191,11 @@ impl RuntimeService {
                 .map_err(|detail| {
                     OperationError::with_detail(Code::ExtensionConfigurationUnavailable, detail)
                 });
+            configurations.register_commands(
+                &extension.extension_id,
+                &extension.contributes.commands,
+                extension.localization.as_deref()
+            );
             // Fingerprint once on the startup worker, independently of extension activation.
             let icon_hash = match nanika_platform::read_png_resource(
                 &extension.resource_root.join(&extension.icon),
@@ -390,6 +395,28 @@ impl RuntimeService {
         std::sync::mpsc::Receiver<Result<ExtensionInvocationOutcome, OperationError>>,
         OperationError
     > {
+        self._invoke(
+            snapshot,
+            extension_id,
+            entry_id,
+            action_id,
+            invocation,
+            false
+        )
+    }
+
+    fn _invoke(
+        &self,
+        snapshot: &Arc<SearchSnapshot>,
+        extension_id: &str,
+        entry_id: &str,
+        action_id: &str,
+        invocation: nanika_protocol::ActionInvocation,
+        disable_confirmation: bool
+    ) -> Result<
+        std::sync::mpsc::Receiver<Result<ExtensionInvocationOutcome, OperationError>>,
+        OperationError
+    > {
         if !self.search.is_current(snapshot.authority()) {
             return Err(OperationError::new(Code::SearchChanged));
         }
@@ -403,10 +430,15 @@ impl RuntimeService {
                     && (invocation != nanika_protocol::ActionInvocation::Default
                         || candidate.action_id() == action_id)
                     && candidate.actions().iter().any(|action| {
-                        action.id == action_id && action.allows_invocation(invocation)
+                        action.id == action_id
+                            && action.allows_invocation(invocation)
+                            && (!disable_confirmation || action.confirmation_skippable)
                     })
             })
             .ok_or_else(|| OperationError::new(Code::ActionUnavailable))?;
+        if disable_confirmation && invocation != nanika_protocol::ActionInvocation::Confirmed {
+            return Err(OperationError::new(Code::ActionUnavailable));
+        }
         let instance_id = *snapshot
             .instances
             .get(extension_id)
@@ -416,6 +448,34 @@ impl RuntimeService {
         }
         if !self.search.is_current(snapshot.authority()) {
             return Err(OperationError::new(Code::SearchChanged));
+        }
+        // A busy settings writer can prevent an opt-out, not the confirmed action.
+        // Reserve before authorization so a hidden command cannot change its policy.
+        let reservation = if disable_confirmation {
+            match self.configurations.operations.reserve(extension_id) {
+                Ok(reservation) => Some(reservation),
+                Err(
+                    error @ OperationError::Host {
+                        code: Code::OperationPending,
+                        ..
+                    }
+                ) => {
+                    tracing::warn!(%extension_id, %entry_id, %error, "confirmation preference busy");
+                    None
+                }
+                Err(error) => return Err(error)
+            }
+        } else {
+            None
+        };
+        self.configurations
+            .authorize_command(extension_id, entry_id, invocation)?;
+        // Persist before dispatch because a session-ending command may terminate the host.
+        if reservation.is_some()
+            && let Err(error) =
+                self._persist_command_preference(extension_id, entry_id, None, Some(false))
+        {
+            tracing::warn!(%extension_id, %entry_id, %error, "could not save confirmation preference");
         }
         self.extensions.invoke(
             extension_id,
@@ -516,17 +576,42 @@ impl RuntimeService {
         query_context: &str,
         invocation: nanika_protocol::ActionInvocation
     ) -> Result<crate::RuntimeInvocationCompletion, OperationError> {
+        self.invoke_with_usage_and_options(
+            snapshot,
+            crate::RuntimeInvocation {
+                extension_id,
+                entry_id,
+                action_id,
+                query_context,
+                invocation,
+                disable_confirmation: false
+            }
+        )
+    }
+
+    pub fn invoke_with_usage_and_options(
+        &self,
+        snapshot: &Arc<SearchSnapshot>,
+        request: crate::RuntimeInvocation<'_>
+    ) -> Result<crate::RuntimeInvocationCompletion, OperationError> {
         let instance_id = self
-            .instance_id(extension_id)
+            .instance_id(request.extension_id)
             .ok_or_else(|| OperationError::new(Code::ExtensionUnavailable))?;
         let is_default = snapshot.results.iter().any(|result| {
             let candidate = &result.candidate;
-            candidate.extension_id() == extension_id
-                && candidate.entry_id() == entry_id
-                && candidate.action_id() == action_id
+            candidate.extension_id() == request.extension_id
+                && candidate.entry_id() == request.entry_id
+                && candidate.action_id() == request.action_id
         });
         let outcome = self
-            .invoke(snapshot, extension_id, entry_id, action_id, invocation)?
+            ._invoke(
+                snapshot,
+                request.extension_id,
+                request.entry_id,
+                request.action_id,
+                request.invocation,
+                request.disable_confirmation
+            )?
             .recv()
             .map_err(|_| {
                 OperationError::with_detail(
@@ -536,8 +621,12 @@ impl RuntimeService {
             })??;
         if is_default
             && matches!(outcome, ExtensionInvocationOutcome::Completed { .. })
-            && let Err(error) =
-                self.record_execution(extension_id, entry_id, action_id, query_context)
+            && let Err(error) = self.record_execution(
+                request.extension_id,
+                request.entry_id,
+                request.action_id,
+                request.query_context
+            )
         {
             tracing::error!(%error, "could not submit action usage");
         }
@@ -625,6 +714,42 @@ impl RuntimeService {
 
     pub fn extension_configurations(&self) -> Vec<crate::RuntimeExtensionConfiguration> {
         self.configurations.snapshots()
+    }
+
+    pub fn extension_commands(
+        &self
+    ) -> std::collections::HashMap<String, Vec<crate::RuntimeExtensionCommand>> {
+        self.configurations.extension_commands()
+    }
+
+    pub fn save_command_preference(
+        &self,
+        extension_id: &str,
+        command_id: &str,
+        enabled: Option<bool>,
+        require_confirmation: Option<bool>
+    ) -> Result<crate::RuntimeExtensionCommand, OperationError> {
+        let _reservation = self.configurations.operations.reserve(extension_id)?;
+        self._persist_command_preference(extension_id, command_id, enabled, require_confirmation)
+    }
+
+    fn _persist_command_preference(
+        &self,
+        extension_id: &str,
+        command_id: &str,
+        enabled: Option<bool>,
+        require_confirmation: Option<bool>
+    ) -> Result<crate::RuntimeExtensionCommand, OperationError> {
+        let (updated, prefs) = self.configurations.persist_command_preference(
+            extension_id,
+            command_id,
+            enabled,
+            require_confirmation
+        )?;
+        self.extensions
+            .update_command_preferences(extension_id, &prefs)?;
+        self.extensions.notify();
+        Ok(updated)
     }
 
     pub fn configuration_property_schema(
@@ -1415,13 +1540,15 @@ impl RuntimeService {
                 Ok(runtime)
             })
         };
+        let command_preferences = self.configurations.command_preferences(extension_id);
         self.extensions
-            .register_source(
+            .register_source_with_commands(
                 extension_id,
                 source,
                 self.search.clone(),
                 descriptor.contributes.clone(),
-                configuration
+                configuration,
+                command_preferences
             )
             .map_err(|error| LifecycleFailure::from(crate::SupervisorError::Io(error)))?;
         if let Some((generation, query)) = self

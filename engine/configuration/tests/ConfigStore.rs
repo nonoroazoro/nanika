@@ -479,3 +479,87 @@ fn inspect_reports_config_states_without_creating_files_and_enforces_root() {
 
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn extension_configuration_commands_round_trip_and_preserve_comments_and_values() {
+    use nanika_config::{CommandPreference, ExtensionConfigurationFile};
+
+    let root = std::env::temp_dir().join(format!("nanika-config-commands-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let store =
+        ConfigStore::open(root.join("config"), root.join("backups")).expect("store should open");
+    let file = store
+        .extension_configuration_file("com.example.commands")
+        .expect("extension config path");
+    std::fs::create_dir_all(file.parent().expect("parent")).expect("create parent");
+    std::fs::write(
+        &file,
+        "{\n  // keep comment\n  \"formatVersion\": 1,\n  \"values\": { \"enabled\": true }\n}\n"
+    )
+    .expect("seed jsonc");
+
+    let updated: ExtensionConfigurationFile = store
+        .update_object(
+            &file,
+            "commands",
+            [
+                (
+                    "trash.empty".to_owned(),
+                    Some(
+                        serde_json::to_value(CommandPreference {
+                            enabled: true,
+                            require_confirmation: Some(false)
+                        })
+                        .expect("serialize preference")
+                    )
+                ),
+                (
+                    "shutdown".to_owned(),
+                    Some(
+                        serde_json::to_value(CommandPreference {
+                            enabled: false,
+                            require_confirmation: None
+                        })
+                        .expect("serialize preference")
+                    )
+                )
+            ],
+            ExtensionConfigurationFile::validate_format
+        )
+        .expect("update commands");
+
+    assert_eq!(updated.values["enabled"], true);
+    assert_eq!(
+        updated.commands["trash.empty"],
+        CommandPreference {
+            enabled: true,
+            require_confirmation: Some(false)
+        }
+    );
+    assert_eq!(
+        updated.commands["shutdown"],
+        CommandPreference {
+            enabled: false,
+            require_confirmation: None
+        }
+    );
+    let raw = std::fs::read_to_string(&file).expect("read jsonc");
+    assert!(raw.contains("// keep comment"));
+
+    let reloaded: ExtensionConfigurationFile = store.load(&file).expect("reload config");
+    assert_eq!(reloaded, updated);
+
+    let cleared: ExtensionConfigurationFile = store
+        .update_object(
+            &file,
+            "commands",
+            [("trash.empty".to_owned(), None)],
+            ExtensionConfigurationFile::validate_format
+        )
+        .expect("remove command override");
+    assert!(!cleared.commands.contains_key("trash.empty"));
+    assert!(!cleared.commands["shutdown"].enabled);
+    assert_eq!(cleared.values["enabled"], true);
+
+    let _ = std::fs::remove_dir_all(root);
+}

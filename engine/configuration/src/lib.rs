@@ -12,6 +12,8 @@ static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 use jsonc_parser::{ParseOptions, errors::ParseError, parse_to_serde_value};
 use serde::{Serialize, de::DeserializeOwned};
 
+#[path = "CommandPreference.rs"]
+mod command_preference;
 #[path = "ConfigError.rs"]
 mod config_error;
 #[path = "ConfigOptions.rs"]
@@ -25,6 +27,7 @@ mod extension_configuration_file;
 #[path = "ExtensionRegistryConfig.rs"]
 mod extension_registry_config;
 
+pub use command_preference::*;
 pub use config_error::*;
 pub use config_options::*;
 pub use config_status::*;

@@ -4,15 +4,17 @@ use std::sync::{
     atomic::{AtomicU64, Ordering}
 };
 
-use nanika_config::{ConfigStore, ExtensionConfigurationFile};
-use nanika_extension_package::{ConfigurationContribution, ConfigurationPersistence};
+use nanika_config::{CommandPreference, ConfigStore, ExtensionConfigurationFile};
+use nanika_extension_package::{
+    CommandContribution, ConfigurationContribution, ConfigurationPersistence
+};
 use nanika_protocol::ExtensionConfiguration;
 use serde_json::Value;
 
 use crate::{
     ConfigurationApplication, ConfigurationSaveError, ConfigurationSaveOutcome,
     ExtensionOperationReservation, OperationError, OperationErrorCode as Code,
-    RuntimeExtensionConfiguration
+    RuntimeExtensionCommand, RuntimeExtensionConfiguration
 };
 
 /// Owns the reservation across persistence, application, and final reconciliation.
@@ -91,10 +93,45 @@ struct RegisteredConfiguration {
     effective: Option<BTreeMap<String, Value>>
 }
 
+#[derive(Debug, Clone)]
+struct RegisteredCommand {
+    definition: CommandContribution,
+    confirmable: bool,
+    search_values: Vec<String>,
+    preference: CommandPreference
+}
+
+#[derive(Debug, Clone)]
+struct RegisteredCommands {
+    commands: Vec<RegisteredCommand>
+}
+
+impl RegisteredCommands {
+    fn snapshot(&self) -> Vec<RuntimeExtensionCommand> {
+        self.commands.iter().map(_runtime_command).collect()
+    }
+
+    fn preferences(&self) -> BTreeMap<String, CommandPreference> {
+        self.commands
+            .iter()
+            .map(|entry| (entry.definition.command.clone(), entry.preference))
+            .collect()
+    }
+
+    fn persisted_overrides(&self) -> BTreeMap<String, CommandPreference> {
+        self.commands
+            .iter()
+            .filter(|entry| !entry.preference.is_default(entry.confirmable))
+            .map(|entry| (entry.definition.command.clone(), entry.preference))
+            .collect()
+    }
+}
+
 pub(crate) struct ExtensionConfigurationRegistry {
     _revision: AtomicU64,
     store: ConfigStore,
     registered: Mutex<HashMap<String, RegisteredConfiguration>>,
+    registered_commands: Mutex<HashMap<String, RegisteredCommands>>,
     pub(crate) operations: Arc<crate::ExtensionOperationGate>
 }
 
@@ -104,8 +141,258 @@ impl ExtensionConfigurationRegistry {
             _revision: AtomicU64::new(0),
             store,
             registered: Mutex::new(HashMap::new()),
+            registered_commands: Mutex::new(HashMap::new()),
             operations: Arc::new(crate::ExtensionOperationGate::default())
         }
+    }
+
+    pub(crate) fn register_commands(
+        &self,
+        extension_id: &str,
+        commands: &[CommandContribution],
+        resources: Option<&nanika_localization::ResourceSet>
+    ) {
+        if commands.is_empty() {
+            return;
+        }
+        let overrides = self._load_command_overrides(extension_id, commands);
+        let platform = nanika_platform::target_platform().as_str();
+        let entries = commands
+            .iter()
+            .map(|definition| {
+                let confirmable = definition.action.confirmation_title.is_some();
+                let mut preference = overrides
+                    .get(&definition.command)
+                    .copied()
+                    .unwrap_or_default();
+                if !confirmable {
+                    preference.require_confirmation = None;
+                }
+                let mut search_values = Vec::new();
+                for text in std::iter::once(&definition.title)
+                    .chain(definition.keywords.iter())
+                    .chain(definition.category.iter())
+                {
+                    if let Ok(values) = nanika_localization::text_search_values(
+                        text,
+                        resources,
+                        platform,
+                        128,
+                        |_| Ok(())
+                    ) {
+                        for value in values {
+                            if !search_values.contains(&value) {
+                                search_values.push(value);
+                            }
+                        }
+                    }
+                }
+                RegisteredCommand {
+                    definition: definition.clone(),
+                    confirmable,
+                    search_values,
+                    preference
+                }
+            })
+            .collect();
+        self.registered_commands
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert(
+                extension_id.to_owned(),
+                RegisteredCommands { commands: entries }
+            );
+        self._revision.fetch_add(1, Ordering::Release);
+    }
+
+    pub(crate) fn command_preferences(
+        &self,
+        extension_id: &str
+    ) -> BTreeMap<String, CommandPreference> {
+        self.registered_commands
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .get(extension_id)
+            .map(RegisteredCommands::preferences)
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn extension_commands(&self) -> HashMap<String, Vec<RuntimeExtensionCommand>> {
+        self.registered_commands
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .iter()
+            .map(|(extension_id, registered)| (extension_id.clone(), registered.snapshot()))
+            .collect()
+    }
+
+    /// A snapshot can outlive a policy change while the search owner processes its queue.
+    pub(crate) fn authorize_command(
+        &self,
+        extension_id: &str,
+        entry_id: &str,
+        invocation: nanika_protocol::ActionInvocation
+    ) -> Result<(), OperationError> {
+        let registered = self
+            .registered_commands
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(entry) = registered.get(extension_id).and_then(|group| {
+            group
+                .commands
+                .iter()
+                .find(|entry| entry.definition.command == entry_id)
+        }) && (!entry.preference.enabled
+            || (entry
+                .preference
+                .effective_require_confirmation(entry.confirmable)
+                && invocation != nanika_protocol::ActionInvocation::Confirmed))
+        {
+            return Err(OperationError::new(Code::ActionUnavailable));
+        }
+        Ok(())
+    }
+
+    /// Persist a single command visibility or confirmation override while preserving values and comments.
+    pub(crate) fn persist_command_preference(
+        &self,
+        extension_id: &str,
+        command_id: &str,
+        enabled: Option<bool>,
+        require_confirmation: Option<bool>
+    ) -> Result<(RuntimeExtensionCommand, BTreeMap<String, CommandPreference>), OperationError>
+    {
+        if enabled.is_none() && require_confirmation.is_none() {
+            return Err(OperationError::new(Code::InvalidConfiguration));
+        }
+        let (target_confirmable, next_preference, persisted_overrides) = {
+            let registered = self
+                .registered_commands
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let entry = registered
+                .get(extension_id)
+                .and_then(|group| {
+                    group
+                        .commands
+                        .iter()
+                        .find(|command| command.definition.command == command_id)
+                })
+                .ok_or_else(|| OperationError::new(Code::InvalidConfiguration))?;
+            if require_confirmation.is_some() && !entry.confirmable {
+                return Err(OperationError::new(Code::InvalidConfiguration));
+            }
+            let mut next = entry.preference;
+            if let Some(enabled) = enabled {
+                next.enabled = enabled;
+            }
+            if let Some(require_confirmation) = require_confirmation {
+                next.require_confirmation = Some(require_confirmation);
+            }
+            if !entry.confirmable {
+                next.require_confirmation = None;
+            }
+            let mut overrides = registered
+                .get(extension_id)
+                .map(RegisteredCommands::persisted_overrides)
+                .unwrap_or_default();
+            if next.is_default(entry.confirmable) {
+                overrides.remove(command_id);
+            } else {
+                overrides.insert(command_id.to_owned(), next);
+            }
+            (entry.confirmable, next, overrides)
+        };
+        let path = self
+            .store
+            .extension_configuration_file(extension_id)
+            .map_err(|error| {
+                OperationError::with_detail(Code::InvalidConfiguration, error.to_string())
+            })?;
+        let stored = self.store.load::<ExtensionConfigurationFile>(&path).ok();
+        let update_value = if next_preference.is_default(target_confirmable) {
+            None
+        } else {
+            let normalized = CommandPreference {
+                enabled: next_preference.enabled,
+                require_confirmation: if target_confirmable
+                    && next_preference.require_confirmation != Some(true)
+                {
+                    next_preference.require_confirmation
+                } else {
+                    None
+                }
+            };
+            Some(serde_json::to_value(normalized).map_err(|error| {
+                OperationError::with_detail(Code::PreferencesSaveFailed, error.to_string())
+            })?)
+        };
+        if stored
+            .as_ref()
+            .is_some_and(|stored| stored.validate_format().is_ok())
+        {
+            self.store
+                .update_object::<ExtensionConfigurationFile>(
+                    &path,
+                    "commands",
+                    [(command_id.to_owned(), update_value)],
+                    ExtensionConfigurationFile::validate_format
+                )
+                .map_err(|error| {
+                    OperationError::with_detail(Code::PreferencesSaveFailed, error.to_string())
+                })?;
+        } else {
+            let values = self
+                .registered
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .get(extension_id)
+                .map(|entry| entry.values.clone())
+                .unwrap_or_default();
+            let normalized_overrides = persisted_overrides
+                .into_iter()
+                .map(|(id, pref)| {
+                    let require_confirmation = if pref.require_confirmation == Some(false) {
+                        Some(false)
+                    } else {
+                        None
+                    };
+                    (
+                        id,
+                        CommandPreference {
+                            enabled: pref.enabled,
+                            require_confirmation
+                        }
+                    )
+                })
+                .collect();
+            let file = ExtensionConfigurationFile {
+                format_version: nanika_config::CONFIG_FORMAT_VERSION,
+                values,
+                commands: normalized_overrides
+            };
+            self.store.save(&path, &file).map_err(|error| {
+                OperationError::with_detail(Code::PreferencesSaveFailed, error.to_string())
+            })?;
+        }
+
+        let mut registered = self
+            .registered_commands
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let group = registered
+            .get_mut(extension_id)
+            .ok_or_else(|| OperationError::new(Code::ExtensionUnavailable))?;
+        let entry = group
+            .commands
+            .iter_mut()
+            .find(|command| command.definition.command == command_id)
+            .ok_or_else(|| OperationError::new(Code::InvalidConfiguration))?;
+        entry.preference = next_preference;
+        let updated = _runtime_command(entry);
+        let prefs = group.preferences();
+        self._revision.fetch_add(1, Ordering::Release);
+        Ok((updated, prefs))
     }
 
     pub(crate) fn register(
@@ -203,8 +490,22 @@ impl ExtensionConfigurationRegistry {
                 })
                 .map_err(|error| error.to_string())?;
         } else {
+            let commands = self
+                .registered_commands
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .get(extension_id)
+                .map(RegisteredCommands::persisted_overrides)
+                .unwrap_or_default();
             self.store
-                .save(&path, &ExtensionConfigurationFile::new(effective.clone()))
+                .save(
+                    &path,
+                    &ExtensionConfigurationFile {
+                        format_version: nanika_config::CONFIG_FORMAT_VERSION,
+                        values: effective.clone(),
+                        commands
+                    }
+                )
                 .map_err(|error| error.to_string())?;
         }
 
@@ -356,6 +657,57 @@ impl ExtensionConfigurationRegistry {
         snapshots.sort_by(|left, right| left.extension_id.cmp(&right.extension_id));
         snapshots
     }
+    fn _load_command_overrides(
+        &self,
+        extension_id: &str,
+        commands: &[CommandContribution]
+    ) -> BTreeMap<String, CommandPreference> {
+        let path = match self.store.extension_configuration_file(extension_id) {
+            Ok(path) => path,
+            Err(error) => {
+                tracing::warn!(%extension_id, %error, "command configuration path is invalid; using defaults");
+                return BTreeMap::new();
+            }
+        };
+        let options = match self.store.options(&path) {
+            Ok(options) => options,
+            Err(error) => {
+                tracing::warn!(%extension_id, %error, "command configuration could not be loaded; using defaults");
+                return BTreeMap::new();
+            }
+        };
+        let known: HashMap<&str, bool> = commands
+            .iter()
+            .map(|command| {
+                (
+                    command.command.as_str(),
+                    command.action.confirmation_title.is_some()
+                )
+            })
+            .collect();
+        let raw = options.get("commands", BTreeMap::<String, Value>::new());
+        let mut overrides = BTreeMap::new();
+        for (command_id, value) in raw {
+            let Some(&confirmable) = known.get(command_id.as_str()) else {
+                tracing::warn!(%extension_id, %command_id, "unknown command override ignored");
+                continue;
+            };
+            match serde_json::from_value::<CommandPreference>(value) {
+                Ok(mut preference) => {
+                    if !confirmable && preference.require_confirmation.is_some() {
+                        tracing::warn!(%extension_id, %command_id, "requireConfirmation ignored for non-confirmable command");
+                        preference.require_confirmation = None;
+                    }
+                    overrides.insert(command_id, preference);
+                }
+                Err(error) => {
+                    tracing::warn!(%extension_id, %command_id, %error, "invalid command override; using defaults");
+                }
+            }
+        }
+        overrides
+    }
+
     fn _load_values(
         &self,
         extension_id: &str,
@@ -377,17 +729,31 @@ impl ExtensionConfigurationRegistry {
             }
         };
         let stored = options.get("values", BTreeMap::<String, Value>::new());
-        for (key, value) in stored {
-            match contribution.properties.get(&key) {
-                Some(property) => match property.schema.validate_value(&value) {
-                    Ok(()) => {
-                        values.insert(key, value);
-                    }
-                    Err(error) => {
-                        tracing::warn!(%extension_id, %key, %error, "invalid setting; using its default")
-                    }
-                },
-                None => tracing::warn!(%extension_id, %key, "unknown setting ignored")
+        for (key, mut value) in stored {
+            let Some(property) = contribution.properties.get(&key) else {
+                tracing::warn!(%extension_id, %key, "unknown setting ignored");
+                continue;
+            };
+            // Recover independent directory entries on read. Writes still validate the full input.
+            let schema = &property.schema;
+            if schema.is_directory_list()
+                && let (Some(items), Some(paths)) = (&schema.items, value.as_array_mut())
+            {
+                paths.retain(|path| {
+                    items.validate_value(path).is_ok()
+                        && path.as_str().is_some_and(|path| {
+                            std::path::Path::new(path).is_absolute()
+                                && !path.chars().any(char::is_control)
+                        })
+                });
+            }
+            match schema.validate_value(&value) {
+                Ok(()) => {
+                    values.insert(key, value);
+                }
+                Err(error) => {
+                    tracing::warn!(%extension_id, %key, %error, "invalid setting; using its default")
+                }
             }
         }
         values
@@ -454,5 +820,22 @@ impl ExtensionConfigurationRegistry {
             }
         }
         values
+    }
+}
+
+fn _runtime_command(entry: &RegisteredCommand) -> RuntimeExtensionCommand {
+    RuntimeExtensionCommand {
+        command: entry.definition.command.clone(),
+        title: entry.definition.title.clone(),
+        description: entry.definition.description.clone(),
+        icon: entry.definition.action.icon,
+        package_icon: entry.definition.icon.clone(),
+        style: entry.definition.action.style,
+        confirmable: entry.confirmable,
+        enabled: entry.preference.enabled,
+        require_confirmation: entry
+            .preference
+            .effective_require_confirmation(entry.confirmable),
+        search_values: entry.search_values.clone()
     }
 }

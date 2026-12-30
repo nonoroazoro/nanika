@@ -73,7 +73,7 @@ impl CatalogTransfer {
     pub(crate) fn commit(
         &mut self,
         search: &nanika_search::SearchContributor,
-        contributions: &[nanika_search::Candidate],
+        reserved: &std::collections::HashSet<String>,
         resources: Option<&nanika_localization::ResourceSet>
     ) -> Result<Option<u64>, SupervisorError> {
         if !self._complete || self._rejected {
@@ -82,14 +82,10 @@ impl CatalogTransfer {
             ));
         }
         let extension_id = search.extension_id();
-        let reserved = contributions
-            .iter()
-            .map(|entry| entry.entry_id())
-            .collect::<std::collections::HashSet<_>>();
         self._entries
             .retain(|entry| !reserved.contains(entry.entry_id.as_str()));
         self._removed.retain(|id| !reserved.contains(id.as_str()));
-        let mut entries = match crate::search_candidates(
+        let entries = match crate::search_candidates(
             extension_id,
             std::mem::take(&mut self._entries),
             resources
@@ -101,9 +97,6 @@ impl CatalogTransfer {
                 return Err(SupervisorError::UnexpectedMessage(error));
             }
         };
-        if self._replace {
-            entries.extend(contributions.iter().cloned());
-        }
         let committed =
             search.commit_catalog(self._replace, entries, std::mem::take(&mut self._removed));
         match committed {

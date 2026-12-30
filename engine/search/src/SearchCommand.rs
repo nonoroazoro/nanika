@@ -21,6 +21,11 @@ pub(crate) enum SearchCommand {
         instance_id: u64,
         completion: std::sync::mpsc::SyncSender<()>
     },
+    ReplaceManifest {
+        extension_id: String,
+        instance_id: u64,
+        candidates: Vec<Candidate>
+    },
     RegisterStaticCatalog {
         extension_id: String,
         instance_id: u64,

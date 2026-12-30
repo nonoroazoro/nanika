@@ -105,6 +105,8 @@ mod invocation_request;
 mod process_transport;
 #[path = "ProtocolSession.rs"]
 mod protocol_session;
+#[path = "RuntimeExtensionCommand.rs"]
+mod runtime_extension_command;
 #[path = "RuntimeExtensionConfiguration.rs"]
 mod runtime_extension_configuration;
 #[path = "RuntimeExtensionInfo.rs"]
@@ -150,6 +152,7 @@ pub(crate) use host_service_router::*;
 pub use invocation_request::*;
 pub(crate) use process_transport::ProcessTransport;
 pub use protocol_session::*;
+pub use runtime_extension_command::*;
 pub use runtime_extension_configuration::*;
 pub use runtime_extension_info::*;
 pub use runtime_invocation_completion::*;
@@ -292,3 +295,7 @@ pub use configuration_menu_section::ConfigurationMenuSection;
 #[path = "ConfigurationMenuControl.rs"]
 mod configuration_menu_control;
 pub use configuration_menu_control::ConfigurationMenuControl;
+
+#[path = "RuntimeInvocation.rs"]
+mod runtime_invocation;
+pub use runtime_invocation::RuntimeInvocation;

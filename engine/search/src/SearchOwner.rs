@@ -89,6 +89,7 @@ struct SearchCoordinator {
     generation: u64,
     query: String,
     extension_results: HashMap<String, CandidateCatalog>,
+    manifests: HashMap<String, CandidateCatalog>,
     static_catalog: HashMap<String, CandidateCatalog>,
     expected_extensions: HashSet<String>,
     instances: Arc<HashMap<String, u64>>,
@@ -110,6 +111,7 @@ impl SearchCoordinator {
             generation: 0,
             query: String::new(),
             extension_results: HashMap::new(),
+            manifests: HashMap::new(),
             static_catalog: HashMap::new(),
             expected_extensions: HashSet::new(),
             instances: Arc::new(HashMap::new()),
@@ -149,6 +151,19 @@ impl SearchCoordinator {
                 instance_id,
                 completion
             } => self._remove_extension(extension_id, instance_id, completion),
+            SearchCommand::ReplaceManifest {
+                extension_id,
+                instance_id,
+                candidates
+            } => {
+                if self._is_active(&extension_id, instance_id) {
+                    let catalog = CandidateCatalog::new(&extension_id, candidates);
+                    self.manifests.insert(extension_id, catalog);
+                    if self.generation != 0 {
+                        self._publish_current();
+                    }
+                }
+            }
             SearchCommand::RegisterStaticCatalog {
                 extension_id,
                 instance_id,
@@ -262,6 +277,7 @@ impl SearchCoordinator {
             return;
         }
         Arc::make_mut(&mut self.instances).remove(&extension_id);
+        self.manifests.remove(&extension_id);
         self.static_catalog.remove(&extension_id);
         self.extension_results.remove(&extension_id);
         self.expected_extensions.remove(&extension_id);
@@ -395,6 +411,7 @@ impl SearchCoordinator {
             .extension_results
             .values()
             .chain(self.static_catalog.values())
+            .chain(self.manifests.values())
             .flat_map(|entries| entries.iter());
         let Some(snapshot) = self.engine.rank(
             generation,

@@ -1118,9 +1118,8 @@ fn restricted_candidates_stay_searchable_but_enforce_execution_policy() {
     fixture.stop(runtime);
 }
 
-#[test]
-fn static_command_preserves_confirmation_policy_through_runtime_dispatch() {
-    use nanika_protocol::{Action, ActionInvocation, ActionStyle, COMMAND_EXECUTE_ACTION_ID};
+fn _command_fixture(dynamic: bool) -> (Fixture, nanika_protocol::Action) {
+    use nanika_protocol::{Action, ActionStyle, COMMAND_EXECUTE_ACTION_ID};
     let mut fixture = Fixture::new();
     fixture.manifests.truncate(1);
     let mut manifest: serde_json::Value = serde_json::from_str(&fixture.manifests[0]).unwrap();
@@ -1128,20 +1127,155 @@ fn static_command_preserves_confirmation_policy_through_runtime_dispatch() {
     action.allow_default_execution = false;
     action.style = ActionStyle::Destructive;
     action.confirmation_title = Some("Empty now?".into());
-    manifest["contributes"]
-        .as_object_mut()
-        .unwrap()
-        .remove("rootSearch");
+    if !dynamic {
+        manifest["contributes"]
+            .as_object_mut()
+            .unwrap()
+            .remove("rootSearch");
+    }
     manifest["contributes"]["commands"] = serde_json::json!([{
         "command": "fixture.entry", "title": "Fixture command", "description": "A static command",
         "action": action,
     }]);
     fixture.manifests[0] = manifest.to_string();
+    (fixture, action)
+}
+
+#[test]
+fn query_command_changes_apply_without_a_new_query() {
+    use nanika_protocol::{ActionInvocation, COMMAND_EXECUTE_ACTION_ID};
+    let (fixture, _) = _command_fixture(true);
+    let runtime = fixture.start();
+    wait_until(|| runtime.extension_info()[0].state == nanika_host::RuntimeExtensionState::Ready);
+    let generation = runtime.begin_query("fixture").unwrap();
+    let visible = |confirmation: Option<bool>| {
+        runtime.latest_snapshot().is_some_and(|snapshot| {
+            snapshot.generation == generation
+                && snapshot.pending_extensions.is_empty()
+                && snapshot
+                    .results
+                    .iter()
+                    .find(|result| result.candidate.entry_id() == "fixture.entry")
+                    .map(|result| result.candidate.actions()[0].confirmation_title.is_some())
+                    == confirmation
+        })
+    };
+    wait_until(|| visible(Some(true)));
+    runtime
+        .save_command_preference(HEALTHY, "fixture.entry", None, Some(false))
+        .unwrap();
+    wait_until(|| visible(Some(false)));
+    let direct = runtime.latest_snapshot().unwrap();
+    runtime
+        .save_command_preference(HEALTHY, "fixture.entry", None, Some(true))
+        .unwrap();
+    assert!(
+        runtime
+            .invoke(
+                &direct,
+                HEALTHY,
+                "fixture.entry",
+                COMMAND_EXECUTE_ACTION_ID,
+                ActionInvocation::Default
+            )
+            .is_err()
+    );
+    wait_until(|| visible(Some(true)));
+    let before_hide = runtime.latest_snapshot().unwrap();
+    runtime
+        .save_command_preference(HEALTHY, "fixture.entry", Some(false), None)
+        .unwrap();
+    assert!(
+        runtime
+            .invoke(
+                &before_hide,
+                HEALTHY,
+                "fixture.entry",
+                COMMAND_EXECUTE_ACTION_ID,
+                ActionInvocation::Confirmed
+            )
+            .is_err()
+    );
+    wait_until(|| visible(None));
+    runtime
+        .save_command_preference(HEALTHY, "fixture.entry", Some(true), None)
+        .unwrap();
+    wait_until(|| visible(Some(true)));
+    fixture.stop(runtime);
+}
+
+#[test]
+fn confirmed_command_runs_when_opt_out_cannot_be_saved() {
+    let (fixture, _) = _command_fixture(false);
+    let store = nanika_config::ConfigStore::open(
+        fixture.paths.config_root(),
+        fixture.paths.config_backups_dir()
+    )
+    .unwrap();
+    let path = store.extension_configuration_file(HEALTHY).unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "{ malformed").unwrap();
+    let runtime = fixture.start();
+    let generation = runtime.begin_query("fixture").unwrap();
+    wait_until(|| has_result(&runtime, generation, HEALTHY));
+    _confirm_without_persisting(&runtime);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "{ malformed");
+    fixture.stop(runtime);
+}
+
+#[test]
+fn confirmed_command_runs_during_another_settings_write() {
+    let (fixture, _) = _command_fixture(false);
+    let runtime = fixture.start();
+    let generation = runtime.begin_query("fixture").unwrap();
+    wait_until(|| has_result(&runtime, generation, HEALTHY));
+    let receipt = runtime
+        .save_configuration(
+            HEALTHY,
+            "deferred-settings",
+            "fixture.enabled".to_owned(),
+            serde_json::json!(false),
+            std::sync::Arc::new(|_| {})
+        )
+        .unwrap();
+    wait_until(|| fixture.entered("deferred-settings"));
+    _confirm_without_persisting(&runtime);
+    assert!(receipt.wait().unwrap().error.is_none());
+    fixture.stop(runtime);
+}
+
+fn _confirm_without_persisting(runtime: &RuntimeService) {
+    use nanika_protocol::{ActionInvocation, COMMAND_EXECUTE_ACTION_ID};
+    let completion = runtime
+        .invoke_with_usage_and_options(
+            &runtime.latest_snapshot().unwrap(),
+            nanika_host::RuntimeInvocation {
+                extension_id: HEALTHY,
+                entry_id: "fixture.entry",
+                action_id: COMMAND_EXECUTE_ACTION_ID,
+                query_context: "fixture",
+                invocation: ActionInvocation::Confirmed,
+                disable_confirmation: true
+            }
+        )
+        .unwrap();
+    assert!(matches!(
+        completion.outcome,
+        nanika_host::ExtensionInvocationOutcome::Completed { .. }
+    ));
+    assert!(runtime.extension_commands()[HEALTHY][0].require_confirmation);
+}
+
+#[test]
+fn static_command_preserves_confirmation_policy_through_runtime_dispatch() {
+    use nanika_protocol::{ActionInvocation, COMMAND_EXECUTE_ACTION_ID};
+    let (fixture, mut action) = _command_fixture(false);
     let runtime = fixture.start();
     let generation = runtime.begin_query("fixture").unwrap();
     wait_until(|| has_result(&runtime, generation, HEALTHY));
     let snapshot = runtime.latest_snapshot().unwrap();
     let candidate = &snapshot.results[0].candidate;
+    action.confirmation_skippable = true;
     assert_eq!(candidate.actions(), &[action]);
     let invoke = |invocation| {
         runtime.invoke(
@@ -3546,6 +3680,282 @@ fn platform_filtered_settings_and_menu_actions_cannot_be_invoked() {
             }
         ));
     }
+    fixture.stop(runtime);
+}
+
+#[test]
+fn command_preferences_gate_visibility_and_confirmation_without_spawning_on_demand_workers() {
+    let mut fixture = Fixture::new();
+    fixture.manifests.truncate(1);
+    let mut manifest: serde_json::Value = serde_json::from_str(&fixture.manifests[0]).unwrap();
+    manifest["activation"] = "onDemand".into();
+    manifest["contributes"]
+        .as_object_mut()
+        .unwrap()
+        .remove("rootSearch");
+    manifest["contributes"]["commands"] = serde_json::json!([
+        {
+            "command": "fixture.plain",
+            "action": {
+                "id": nanika_protocol::COMMAND_EXECUTE_ACTION_ID,
+                "title": "Plain command",
+                "style": "primary",
+                "enabled": true,
+                "allow_default_execution": true
+            },
+            "title": "Plain command",
+            "description": "Runs without confirmation"
+        },
+        {
+            "command": "fixture.entry",
+            "action": {
+                "id": nanika_protocol::COMMAND_EXECUTE_ACTION_ID,
+                "title": "Empty Trash",
+                "style": "destructive",
+                "enabled": true,
+                "allow_default_execution": false,
+                "confirmation_title": "Empty Trash?",
+                "confirmation_description": "Permanent action."
+            },
+            "title": "Empty Trash",
+            "description": "Deletes trash items"
+        },
+        {
+            "command": "fixture.shutdown",
+            "action": {
+                "id": nanika_protocol::COMMAND_EXECUTE_ACTION_ID,
+                "title": "Shut Down",
+                "style": "destructive",
+                "enabled": true,
+                "allow_default_execution": false,
+                "confirmation_title": "Shut Down?",
+                "confirmation_description": "Turns off the computer."
+            },
+            "title": "Shut Down",
+            "description": "Powers off"
+        }
+    ]);
+    fixture.manifests[0] = manifest.to_string();
+    let initializing = format!("initialize-{HEALTHY}");
+    let runtime = fixture.start();
+
+    let commands = runtime.extension_commands();
+    let initial = &commands[HEALTHY];
+    assert_eq!(initial.len(), 3);
+    let trash = initial
+        .iter()
+        .find(|cmd| cmd.command == "fixture.entry")
+        .unwrap();
+    assert!(trash.confirmable && trash.enabled && trash.require_confirmation);
+    let plain = initial
+        .iter()
+        .find(|cmd| cmd.command == "fixture.plain")
+        .unwrap();
+    assert!(!plain.confirmable && plain.enabled && !plain.require_confirmation);
+
+    // Confirmable commands expose confirmation_skippable from the host.
+    let generation = runtime.begin_query("Empty Trash").unwrap();
+    wait_until(|| has_result(&runtime, generation, HEALTHY));
+    let snapshot = runtime.latest_snapshot().unwrap();
+    let trash_action = &snapshot
+        .results
+        .iter()
+        .find(|item| item.candidate.entry_id() == "fixture.entry")
+        .unwrap()
+        .candidate
+        .actions()[0];
+    assert!(trash_action.confirmation_skippable);
+    assert!(trash_action.confirmation_title.is_some());
+    assert!(!trash_action.allow_default_execution);
+
+    // Hiding a command removes it from Root Search and rejects invocation without spawning.
+    let hidden = runtime
+        .save_command_preference(HEALTHY, "fixture.entry", Some(false), None)
+        .unwrap();
+    assert!(!hidden.enabled);
+    let hide_generation = runtime.begin_query("Empty Trash").unwrap();
+    wait_until(|| {
+        runtime.latest_snapshot().is_some_and(|s| {
+            s.generation >= hide_generation
+                && !s
+                    .results
+                    .iter()
+                    .any(|r| r.candidate.entry_id() == "fixture.entry")
+        })
+    });
+    assert!(
+        runtime
+            .invoke_with_usage(
+                &snapshot,
+                HEALTHY,
+                "fixture.entry",
+                nanika_protocol::COMMAND_EXECUTE_ACTION_ID,
+                "Empty Trash",
+                nanika_protocol::ActionInvocation::Confirmed
+            )
+            .is_err()
+    );
+    assert!(!fixture.entered(&initializing));
+    assert_eq!(
+        runtime.extension_info()[0].state,
+        nanika_host::RuntimeExtensionState::Dormant
+    );
+
+    // Re-enabling restores the command while keeping the extension dormant.
+    let restored = runtime
+        .save_command_preference(HEALTHY, "fixture.entry", Some(true), None)
+        .unwrap();
+    assert!(restored.enabled);
+    let restore_generation = runtime.begin_query("Empty Trash").unwrap();
+    wait_until(|| {
+        runtime.latest_snapshot().is_some_and(|s| {
+            s.generation >= restore_generation
+                && s.results
+                    .iter()
+                    .any(|r| r.candidate.entry_id() == "fixture.entry")
+        })
+    });
+    assert!(!fixture.entered(&initializing));
+
+    // Reject disabling confirmation on non-confirmable commands or Default invocations.
+    let plain_generation = runtime.begin_query("Plain command").unwrap();
+    wait_until(|| {
+        runtime.latest_snapshot().is_some_and(|s| {
+            s.generation >= plain_generation
+                && s.results
+                    .iter()
+                    .any(|r| r.candidate.entry_id() == "fixture.plain")
+        })
+    });
+    let plain_snapshot = runtime.latest_snapshot().unwrap();
+    assert!(
+        runtime
+            .invoke_with_usage_and_options(
+                &plain_snapshot,
+                nanika_host::RuntimeInvocation {
+                    extension_id: HEALTHY,
+                    entry_id: "fixture.plain",
+                    action_id: nanika_protocol::COMMAND_EXECUTE_ACTION_ID,
+                    query_context: "Plain command",
+                    invocation: nanika_protocol::ActionInvocation::Confirmed,
+                    disable_confirmation: true
+                }
+            )
+            .is_err()
+    );
+    let trash_generation = runtime.begin_query("Empty Trash").unwrap();
+    wait_until(|| {
+        runtime.latest_snapshot().is_some_and(|s| {
+            s.generation >= trash_generation
+                && s.results
+                    .iter()
+                    .any(|r| r.candidate.entry_id() == "fixture.entry")
+        })
+    });
+    let trash_snapshot = runtime.latest_snapshot().unwrap();
+    assert!(
+        runtime
+            .invoke_with_usage_and_options(
+                &trash_snapshot,
+                nanika_host::RuntimeInvocation {
+                    extension_id: HEALTHY,
+                    entry_id: "fixture.entry",
+                    action_id: nanika_protocol::COMMAND_EXECUTE_ACTION_ID,
+                    query_context: "Empty Trash",
+                    invocation: nanika_protocol::ActionInvocation::Default,
+                    disable_confirmation: true
+                }
+            )
+            .is_err()
+    );
+
+    // Turning off confirmation via the dialog persists the preference and updates only that command.
+    let completion = runtime
+        .invoke_with_usage_and_options(
+            &trash_snapshot,
+            nanika_host::RuntimeInvocation {
+                extension_id: HEALTHY,
+                entry_id: "fixture.entry",
+                action_id: nanika_protocol::COMMAND_EXECUTE_ACTION_ID,
+                query_context: "Empty Trash",
+                invocation: nanika_protocol::ActionInvocation::Confirmed,
+                disable_confirmation: true
+            }
+        )
+        .unwrap();
+    assert!(matches!(
+        completion.outcome,
+        nanika_host::ExtensionInvocationOutcome::Completed { .. }
+    ));
+    let after = runtime.extension_commands();
+    let updated_trash = after[HEALTHY]
+        .iter()
+        .find(|cmd| cmd.command == "fixture.entry")
+        .unwrap();
+    let sibling_shutdown = after[HEALTHY]
+        .iter()
+        .find(|cmd| cmd.command == "fixture.shutdown")
+        .unwrap();
+    assert!(!updated_trash.require_confirmation);
+    assert!(sibling_shutdown.require_confirmation);
+
+    // Updated trash candidate runs directly with ActionInvocation::Default; shutdown still requires confirmation.
+    let verify_generation = runtime.begin_query("Empty Trash").unwrap();
+    wait_until(|| {
+        runtime.latest_snapshot().is_some_and(|s| {
+            s.generation >= verify_generation
+                && s.results.iter().any(|r| {
+                    r.candidate.entry_id() == "fixture.entry"
+                        && r.candidate.actions()[0].allow_default_execution
+                })
+        })
+    });
+    let verify_snapshot = runtime.latest_snapshot().unwrap();
+    let trash_action_after = &verify_snapshot
+        .results
+        .iter()
+        .find(|r| r.candidate.entry_id() == "fixture.entry")
+        .unwrap()
+        .candidate
+        .actions()[0];
+    assert!(trash_action_after.confirmation_title.is_none());
+    assert!(trash_action_after.allow_default_execution);
+    let direct_completion = runtime
+        .invoke_with_usage(
+            &verify_snapshot,
+            HEALTHY,
+            "fixture.entry",
+            nanika_protocol::COMMAND_EXECUTE_ACTION_ID,
+            "Empty Trash",
+            nanika_protocol::ActionInvocation::Default
+        )
+        .unwrap();
+    assert!(matches!(
+        direct_completion.outcome,
+        nanika_host::ExtensionInvocationOutcome::Completed { .. }
+    ));
+
+    let shutdown_generation = runtime.begin_query("Shut Down").unwrap();
+    wait_until(|| {
+        runtime.latest_snapshot().is_some_and(|s| {
+            s.generation >= shutdown_generation
+                && s.results
+                    .iter()
+                    .any(|r| r.candidate.entry_id() == "fixture.shutdown")
+        })
+    });
+    let shutdown_snapshot = runtime.latest_snapshot().unwrap();
+    let shutdown_action = &shutdown_snapshot
+        .results
+        .iter()
+        .find(|r| r.candidate.entry_id() == "fixture.shutdown")
+        .unwrap()
+        .candidate
+        .actions()[0];
+    assert!(shutdown_action.confirmation_title.is_some());
+    assert!(shutdown_action.confirmation_skippable);
+    assert!(!shutdown_action.allow_default_execution);
+
     fixture.stop(runtime);
 }
 

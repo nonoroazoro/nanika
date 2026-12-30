@@ -155,30 +155,33 @@ fn latest_visible_entry_hint_is_coalesced_behind_a_query() {
 
 #[test]
 fn static_contribution_candidates_preserve_type_and_declared_metadata() {
-    let candidates = contribution_candidates(&ExtensionContributions {
-        commands: vec![CommandContribution {
-            action: nanika_protocol::Action::primary(
-                nanika_protocol::COMMAND_EXECUTE_ACTION_ID,
-                "Run"
-            ),
-            command: "example.open".to_owned(),
-            title: "Open Example".to_owned().into(),
-            description: "Open the example view.".to_owned().into(),
-            category: Some("Example".to_owned().into()),
-            keywords: vec!["sample".to_owned().into()],
-            icon: Some("assets/command.png".to_owned())
-        }],
-        views: vec![ViewContribution {
-            id: "example.view".to_owned(),
-            title: "Example View".to_owned().into(),
-            description: "Browse examples.".to_owned().into(),
-            category: None,
-            keywords: Vec::new(),
-            icon: None
-        }],
-        configuration: None,
-        root_search: Some(RootSearchContribution::default())
-    });
+    let candidates = contribution_candidates(
+        &ExtensionContributions {
+            commands: vec![CommandContribution {
+                action: nanika_protocol::Action::primary(
+                    nanika_protocol::COMMAND_EXECUTE_ACTION_ID,
+                    "Run"
+                ),
+                command: "example.open".to_owned(),
+                title: "Open Example".to_owned().into(),
+                description: "Open the example view.".to_owned().into(),
+                category: Some("Example".to_owned().into()),
+                keywords: vec!["sample".to_owned().into()],
+                icon: Some("assets/command.png".to_owned())
+            }],
+            views: vec![ViewContribution {
+                id: "example.view".to_owned(),
+                title: "Example View".to_owned().into(),
+                description: "Browse examples.".to_owned().into(),
+                category: None,
+                keywords: Vec::new(),
+                icon: None
+            }],
+            configuration: None,
+            root_search: Some(RootSearchContribution::default())
+        },
+        &Default::default()
+    );
 
     assert_eq!(candidates.len(), 2);
     assert_eq!(
