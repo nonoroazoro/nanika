@@ -78,10 +78,13 @@ test("foreign or exhausted authority and disabled controls cannot submit", () =>
     const draft = new ConversationDraft(1, "session-binding", "composer");
     draft.edit("hello");
     for (
-        const changed of [undefined, { ...authority, routeId: 2 }, { ...authority, binding: "other" }, {
-            ...authority,
-            nextSubmission: null
-        }, { ...authority, nextSubmission: 0 }]
+        const changed of [
+            undefined,
+            { ...authority, routeId: 2 },
+            { ...authority, binding: "other" },
+            { ...authority, nextSubmission: null },
+            { ...authority, nextSubmission: 0 }
+        ]
     )
     {
         expect(draft.submit(conversationView, changed)).toBeNull();

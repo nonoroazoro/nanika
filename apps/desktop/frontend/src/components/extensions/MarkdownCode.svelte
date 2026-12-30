@@ -58,10 +58,10 @@ async function _copy(): Promise<void>
             aria-label={localization.text({ message: copied === text ? "conversation-code-copied" : "conversation-code-copy" })}
         >
             <span class="copy-label" aria-hidden="true">
-                <span class:concealed={copied === text}>{
+                <span class={{ concealed: copied === text }}>{
                     localization.text({ message: "conversation-code-copy" })
                 }</span>
-                <span class:concealed={copied !== text}>{
+                <span class={{ concealed: copied !== text }}>{
                     localization.text({ message: "conversation-code-copied" })
                 }</span>
             </span>

@@ -64,8 +64,7 @@ function handleFailure(attemptedSource = failedSource === source ? fileIcon : so
 
 <img
     bind:this={element}
-    class:preview
-    class:collection
+    class={{ preview, collection }}
     src={failedSource === source ? fileIcon : source}
     alt=""
     aria-hidden="true"

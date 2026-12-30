@@ -226,8 +226,8 @@ function _onWindowKeyDown(event: KeyboardEvent): void
                 {#if primaryAction || secondaryActions.length > 0}
                     <div class="setup-card" role="presentation">
                         {#if primaryAction}
-                            {@const selected = selectedEntry?.id === primaryAction.id}
-                            {@const primaryTitle = presentation.text(primaryAction.title, localization.locale)}
+                            {const selected = $derived(selectedEntry?.id === primaryAction.id)}
+                            {const primaryTitle = $derived(presentation.text(primaryAction.title, localization.locale))}
                             <button
                                 type="button"
                                 role="option"
@@ -255,8 +255,8 @@ function _onWindowKeyDown(event: KeyboardEvent): void
                             </button>
                         {/if}
                         {#each secondaryActions as action (action.id)}
-                            {@const selected = selectedEntry?.id === action.id}
-                            {@const actionTitle = presentation.text(action.title, localization.locale)}
+                            {const selected = $derived(selectedEntry?.id === action.id)}
+                            {const actionTitle = $derived(presentation.text(action.title, localization.locale))}
                             <button
                                 type="button"
                                 role="option"
@@ -292,8 +292,8 @@ function _onWindowKeyDown(event: KeyboardEvent): void
                         </div>
                         <div class="setup-card" role="presentation">
                             {#each recentEntries as entry (entry.item.actionId)}
-                                {@const selected = selectedEntry?.id === entry.item.actionId}
-                                {@const itemTitle = presentation.text(entry.item.title, localization.locale)}
+                                {const selected = $derived(selectedEntry?.id === entry.item.actionId)}
+                                {const itemTitle = $derived(presentation.text(entry.item.title, localization.locale))}
                                 <button
                                     type="button"
                                     role="option"

@@ -388,12 +388,11 @@ function _pinPlacement(): void
                              optical edge tapering, and active blue weight together. -->
                         {#each railLayout.marks as mark (anchors[mark.index]!.id)}
                             <span
-                                class="rail-mark"
+                                class={["rail-mark", { current: mark.index === Math.round(railPosition) }]}
                                 style:translate={`0 ${mark.offset}px`}
                                 data-question-id={anchors[mark.index]!.id}
                                 style:--rail-activation={mark.activation}
                                 style:--rail-edge={mark.edge}
-                                class:current={mark.index === Math.round(railPosition)}
                             ></span>
                         {/each}
                     </span>

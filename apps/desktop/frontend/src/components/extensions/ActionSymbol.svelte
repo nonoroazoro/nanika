@@ -27,7 +27,7 @@ const { name, platform, plain = false }: { name: ActionIcon; platform?: TargetPl
 {#if platform === "windows" && windowsSymbols[name] && !plain}
     <span class="windows-icon" aria-hidden="true">{windowsSymbols[name]}</span>
 {:else}
-    <span class="action-icon" class:plain aria-hidden="true">
+    <span class={["action-icon", { plain }]} aria-hidden="true">
         <MorphIcon
             icon={actionIconNode(name) ?? arrowUp}
             size="var(--action-symbol-size, 1.125rem)"

@@ -53,10 +53,12 @@ export function readFixtureResources(scope: ExtensionResourceScope): PreparedRes
         });
     }
     for (
-        const [owner, resources] of [[clipboardScope, clipboardResources], [systemScope, systemResources], [
-            applicationScope,
-            applicationResources
-        ], [chatScope, chatResources]] as const
+        const [owner, resources] of [
+            [clipboardScope, clipboardResources],
+            [systemScope, systemResources],
+            [applicationScope, applicationResources],
+            [chatScope, chatResources]
+        ] as const
     )
     {
         if (scope.extensionId === owner.extensionId && scope.identity === owner.identity)

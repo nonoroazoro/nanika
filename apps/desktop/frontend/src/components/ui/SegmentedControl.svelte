@@ -157,14 +157,14 @@ function _setTooltipOpen(optionValue: T, next: boolean): void
     >
         <span class="segmented-indicator" bind:this={indicator} aria-hidden="true"></span>
         {#each options as option (option.value)}
-            {@const iconOnly = Boolean(option.iconOnly && option.icon)}
+            {const iconOnly = $derived(Boolean(option.iconOnly && option.icon))}
             <Tooltip.Root
                 bind:open={() => tooltipOption === option.value && active, next => _setTooltipOpen(option.value, next)}
                 disabled={!active || iconOnly}
             >
                 <Tooltip.Trigger disabled={Boolean(option.disabled || !active || iconOnly)}>
                     {#snippet child({ props })}
-                        {@const itemTabIndex = typeof props.tabindex === "number" ? props.tabindex : undefined}
+                        {const itemTabIndex = $derived(typeof props.tabindex === "number" ? props.tabindex : undefined)}
                         <RadioGroup.Item
                             {...props}
                             value={option.value}
@@ -195,7 +195,7 @@ function _setTooltipOpen(optionValue: T, next: boolean): void
                         >
                             <span class="segmented-content">
                                 {#if option.icon}
-                                    {@const Icon = option.icon}
+                                    {const Icon = $derived(option.icon)}
                                     <Icon size={14} strokeWidth={1.85} class="segmented-icon" />
                                 {/if}
                                 {#if !iconOnly}

@@ -153,8 +153,8 @@ $effect(() =>
 <div class="conversation-status-bar">
     <dl class="conversation-summary">
         {#each controlGroups as group (group.key)}
-            {@const single = group.singleDropdown}
-            {@const primary = group.primary}
+            {const single = $derived(group.singleDropdown)}
+            {const primary = $derived(group.primary)}
             {#if primary}
                 <div data-group-key={group.key}>
                     <dt>{presentation.text(primary.title, localization.locale)}</dt>
@@ -227,11 +227,11 @@ $effect(() =>
                                 <h2>{localization.text({ message: "view-details" })}</h2>
                                 <dl class="conversation-context">
                                     {#each metadata as entry, index (index)}
-                                        {@const value = presentation.text(entry.value, localization.locale)}
-                                        {@const lines = value.split("\n").filter(line => line.trim())}
+                                        {const value = $derived(presentation.text(entry.value, localization.locale))}
+                                        {const lines = $derived(value.split("\n").filter(line => line.trim()))}
                                         <div>
                                             <dt>{presentation.text(entry.title, localization.locale)}</dt>
-                                            <dd class:with-tone={Boolean(entry.tone)}>
+                                            <dd class={{ "with-tone": Boolean(entry.tone) }}>
                                                 {#if entry.tone}
                                                     <span
                                                         class="metadata-tone"

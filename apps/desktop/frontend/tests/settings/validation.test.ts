@@ -69,7 +69,7 @@ test("optional prototype-named properties are absent until explicitly included",
 {
     const schema: ConfigurationSchema = configurationSchema({
         type: "object",
-        properties: { constructor: integer, toString: text },
+        properties: Object.fromEntries([["constructor", integer], ["toString", text]]),
         required: []
     });
     assert.deepEqual(settingsError({ options: schema }, { options: {} }), null);
@@ -89,11 +89,13 @@ test("integer limits validate remembered numbers even while unlimited", () =>
         assert.notEqual(settingsError({ limit }, { limit: { unlimited, value: 5001 } }), null);
     }
     for (
-        const value of [null, 0, { unlimited: true }, { unlimited: "true", value: 50 }, {
-            unlimited: true,
-            value: 50,
-            extra: 1
-        }] as JsonValue[]
+        const value of [
+            null,
+            0,
+            { unlimited: true },
+            { unlimited: "true", value: 50 },
+            { unlimited: true, value: 50, extra: 1 }
+        ] as JsonValue[]
     )
     {
         assert.notEqual(settingsError({ limit }, { limit: value }), null);

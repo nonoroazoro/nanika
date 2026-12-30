@@ -18,15 +18,12 @@ function needsOpticalLift(key: string): boolean
 }
 </script>
 
-<span class="shortcut-keys" class:success aria-hidden="true">
+<span class={["shortcut-keys", { success }]} aria-hidden="true">
     {#each keys as key, index (`${index}:${key}`)}
         {#if index > 0}<span {@attach separatorMotion} class="separator">+</span>{/if}<kbd {@attach keyMotion}>
             {#if key === "↵"}
                 <ReturnIcon size="0.875rem" />
-            {:else}<span
-                    class="key-label"
-                    class:optical-lift={needsOpticalLift(key)}
-                >{key}</span>{/if}
+            {:else}<span class={["key-label", { "optical-lift": needsOpticalLift(key) }]}>{key}</span>{/if}
         </kbd>
     {/each}
 </span>

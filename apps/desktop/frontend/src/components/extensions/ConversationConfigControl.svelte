@@ -346,19 +346,23 @@ $effect(() =>
 </script>
 
 {#snippet optionList(control: ConversationSelect, onPicked: (value: string) => void)}
-    {@const groups = control === activeListControl ? activeListGroups : _groupedOptions(control)}
-    {@const activeValue = control.options.find(option => option.value === rovingValue)?.value
-        ?? control.options.find(option => option.value === control.selectedValue)?.value
-        ?? control.options[0]?.value}
+    {const groups = $derived(control === activeListControl ? activeListGroups : _groupedOptions(control))}
+    {
+        const activeValue = $derived(
+            control.options.find(option => option.value === rovingValue)?.value
+                ?? control.options.find(option => option.value === control.selectedValue)?.value
+                ?? control.options[0]?.value
+        )
+    }
     {#each groups as group, index (index)}
-        {@const headingId = group.groupLabel ? `${contentId}-${control.id}-group-${index}` : undefined}
+        {const headingId = $derived(group.groupLabel ? `${contentId}-${control.id}-group-${index}` : undefined)}
         <div class="select-group" role={headingId ? "group" : undefined} aria-labelledby={headingId}>
             {#if group.groupLabel}
                 <div id={headingId} class="select-group-heading">{group.groupLabel}</div>
             {/if}
             {#each group.options as option (option.value)}
-                {@const selected = option.value === control.selectedValue}
-                {@const labelText = renderText(option.title)}
+                {const selected = $derived(option.value === control.selectedValue)}
+                {const labelText = $derived(renderText(option.title))}
                 <button
                     type="button"
                     role="option"
@@ -378,7 +382,7 @@ $effect(() =>
 {/snippet}
 
 {#snippet inlineBlock(control: ConversationSelect, showDivider: boolean)}
-    {@const title = renderText(control.title)}
+    {const title = $derived(renderText(control.title))}
     {#if showDivider}
         <div class="config-divider" role="separator"></div>
     {/if}
@@ -514,7 +518,7 @@ $effect(() =>
                     {:else}
                         <div class="config-panel" data-input={pointerMode ? "pointer" : "keyboard"}>
                             {#if !useDrillDown && selectControls[0]}
-                                {@const single = selectControls[0]}
+                                {const single = $derived(selectControls[0])}
                                 <ScrollArea class="config-options-scroll">
                                     <div
                                         class="config-options-list"
@@ -529,8 +533,8 @@ $effect(() =>
                             {:else if useDrillDown}
                                 <div class="config-drill-list">
                                     {#each selectControls as select (select.id)}
-                                        {@const rowTitle = renderText(select.title)}
-                                        {@const rowSelected = selectedControlLabel(select, renderText)}
+                                        {const rowTitle = $derived(renderText(select.title))}
+                                        {const rowSelected = $derived(selectedControlLabel(select, renderText))}
                                         <button
                                             type="button"
                                             class="popup-item config-drill-row"

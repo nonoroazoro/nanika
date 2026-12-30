@@ -13,9 +13,10 @@ describe("CommonMark 0.31.2 official examples", () =>
     {
         it(`${example.example}: ${example.section}`, () =>
         {
-            const actual = toHtml({ type: "root", children: parseMarkdown(example.markdown, false, "commonmark") }, {
-                allowDangerousHtml: true
-            });
+            const actual = toHtml(
+                { type: "root", children: parseMarkdown(example.markdown, false, "commonmark") },
+                { allowDangerousHtml: true }
+            );
             expect(canonicalMarkdown(actual)).toBe(canonicalMarkdown(example.html));
         });
     }

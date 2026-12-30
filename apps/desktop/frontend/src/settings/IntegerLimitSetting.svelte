@@ -68,9 +68,7 @@ function _unlimited(): void
 
 <div
     bind:this={control}
-    class="integer-limit control-field"
-    class:unlimited
-    class:invalid={invalid || error !== null}
+    class={["integer-limit control-field", { unlimited, invalid: invalid || error !== null }]}
     role="group"
     aria-label={label}
     aria-describedby={errorId}

@@ -12,10 +12,11 @@ const markdown = (await Bun.file(new URL("../../../../../THIRD_PARTY_NOTICES.md"
 test("bounded language detection", async ({ bench }) =>
 {
     for (
-        const [name, source] of [["CSS", css], ["Markdown", markdown], [
-            "plain prose",
-            "A short note for tomorrow's meeting."
-        ]] as const
+        const [name, source] of [
+            ["CSS", css],
+            ["Markdown", markdown],
+            ["plain prose", "A short note for tomorrow's meeting."]
+        ] as const
     )
     {
         await bench(name, {

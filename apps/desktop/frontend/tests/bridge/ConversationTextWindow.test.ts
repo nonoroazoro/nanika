@@ -23,10 +23,7 @@ test("message reads remain serial when a streaming revision replaces the visible
     expect(read.mock.calls.map(([request]) => [request.documentId, request.revision]))
         .toEqual([["one", "old"], ["one", "new"], ["two", "new"]]);
     expect(publish.mock.calls.map(([id, chunk]) => [id, chunk instanceof Error ? chunk.message : chunk.value])).toEqual(
-        [["one", "current"], [
-            "two",
-            "current"
-        ]]
+        [["one", "current"], ["two", "current"]]
     );
 });
 

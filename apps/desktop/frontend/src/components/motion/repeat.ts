@@ -20,9 +20,10 @@ export function repeatMotion(parameters: AnimationParams, token: string): Attach
         {
             stop?.();
             stop = undefined;
-            if (enabled)
+            const ms = enabled ? duration(element, token) : 0;
+            if (ms > 0)
             {
-                const animation = animate(element, { ...parameters, duration: duration(element, token), loop: true });
+                const animation = animate(element, { ...parameters, duration: ms, loop: true });
                 stop = () =>
                 {
                     animation.revert();

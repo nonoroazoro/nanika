@@ -35,10 +35,12 @@ export async function measureLatency(
 {
     const visits = [];
     for (
-        const [name, fixture] of [["cold-worker", small], ["warm-worker", small], ["multi-chunk", large], [
-            "ready-cache",
-            small
-        ]] as const
+        const [name, fixture] of [
+            ["cold-worker", small],
+            ["warm-worker", small],
+            ["multi-chunk", large],
+            ["ready-cache", small]
+        ] as const
     )
     {
         reset();

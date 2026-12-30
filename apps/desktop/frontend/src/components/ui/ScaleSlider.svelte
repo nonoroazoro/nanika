@@ -217,7 +217,7 @@ function _onKeyDown(event: KeyboardEvent): void
 }
 </script>
 
-<div class="scale-slider" class:disabled class:dragging>
+<div class={["scale-slider", { disabled, dragging }]}>
     <div class="scale-header">
         <span class="scale-title" title={label}>{label}</span>
         <span class="scale-value" title={activeOption?.label ?? value}>{activeOption?.label ?? value}</span>
@@ -247,11 +247,9 @@ function _onKeyDown(event: KeyboardEvent): void
         </div>
         <div class="scale-dots" aria-hidden="true">
             {#each options as option, index (option.value)}
-                {@const ratio = scaleStepRatio(index, stepCount)}
+                {const ratio = $derived(scaleStepRatio(index, stepCount))}
                 <span
-                    class="scale-dot"
-                    class:filled={index <= activeIndex}
-                    class:active={index === activeIndex}
+                    class={["scale-dot", { filled: index <= activeIndex, active: index === activeIndex }]}
                     style={`left: ${scaleStepOffset(ratio)};`}
                 ></span>
             {/each}

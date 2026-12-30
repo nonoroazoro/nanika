@@ -88,10 +88,10 @@ function controlLauncherKeyboard(event: KeyboardEvent): void
 {:else}
     <svelte:boundary onerror={(error => session.fail(error))}>
         {#if session.navigation.current}
-            {@const currentRoute = session.navigation.current}
+            {const currentRoute = $derived(session.navigation.current)}
             {#key currentRoute.routeId}
                 {#if currentRoute.view.kind === "conversation"}
-                    {@const conversation = currentRoute.view.conversation}
+                    {const conversation = $derived(currentRoute.view.conversation)}
                     <ConversationView
                         view={conversation}
                         routeId={currentRoute.routeId}

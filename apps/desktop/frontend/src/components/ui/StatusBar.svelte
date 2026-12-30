@@ -56,7 +56,11 @@ function handleInvoke(event: MouseEvent): void
 {#snippet statusEntry(entry: StatusBarEntry)}
     {#snippet content()}
         {#if entry.icon}
-            <span class="menu-icon-motion" data-icon-kind={entry.icon === "app" ? "app" : "extension"} {@attach menuIconMotion}>
+            <span
+                class="menu-icon-motion"
+                data-icon-kind={entry.icon === "app" ? "app" : "extension"}
+                {@attach menuIconMotion}
+            >
                 {#if entry.icon === "app"}<AppMark />{:else}<ExtensionIcon src={entry.icon.src} />{/if}
             </span>
         {/if}
@@ -73,9 +77,8 @@ function handleInvoke(event: MouseEvent): void
     {/snippet}
     {#if entry.interactive === false}
         <span
-            class="status-entry passive"
+            class={["status-entry passive", { pending: Boolean(entry.pending?.active) }]}
             role="group"
-            class:pending={Boolean(entry.pending?.active)}
             aria-busy={entry.pending?.active ? "true" : undefined}
             aria-keyshortcuts={entry.ariaShortcut}
             aria-label={displayedTitle(entry)}

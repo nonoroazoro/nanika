@@ -94,14 +94,15 @@ export function questionAt(inset = 32): string | null
     }}
 >
     {#snippet children(row: ConversationRow, index: number)}
-        {@const previous = source.at(index - 1)}
+        {const previous = $derived(source.at(index - 1))}
         <div
-            class="conversation-row-content"
-            class:compact
-            class:activity={row.kind === "activity"}
-            class:last={index === source.length - 1}
-            class:after-answer={!compact && row.kind === "message" && row.message.role === "user" && previous?.kind === "message"
-            && previous.message.role === "assistant"}
+            class={["conversation-row-content", {
+                compact,
+                activity: row.kind === "activity",
+                last: index === source.length - 1,
+                "after-answer": !compact && row.kind === "message" && row.message.role === "user" && previous?.kind === "message"
+                    && previous.message.role === "assistant"
+            }]}
         >
             {@render renderRow(row)}
         </div>

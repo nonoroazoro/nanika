@@ -24,7 +24,7 @@ async function _read(): Promise<string>
     return [copyPrefix, chunks.join("")].filter(Boolean).join("\n\n");
 }
 </script>
-<div class="message-actions" class:user={message.role === "user"}>
+<div class={["message-actions", { user: message.role === "user" }]}>
     {#if date}<time
             transition:fade={{ duration: $motion ? 140 : 0 }}
             datetime={date.toISOString()}

@@ -106,7 +106,7 @@ function _linkTitle(title: unknown, link: MarkdownLink): string | undefined
 {#each nodes as node, index (index)}
     <svelte:boundary>
         {#if node.type === "text" || node.type === "raw"}{node.value}{:else if node.type === "element"}
-            {@const properties = node.properties}
+            {const properties = $derived(node.properties)}
             {#if node.tagName === "pre"}<MarkdownCode
                     {viewport}
                     {streaming}
@@ -120,7 +120,7 @@ function _linkTitle(title: unknown, link: MarkdownLink): string | undefined
                     alt={String(properties.alt ?? "")}
                     title={properties.title ? String(properties.title) : undefined}
                 />{:else if node.tagName === "a"}
-                {@const link = markdownLink(String(properties.href ?? ""))}
+                {const link = $derived(markdownLink(String(properties.href ?? "")))}
                 {#if link}<a
                         href={link.href}
                         rel="noopener noreferrer"

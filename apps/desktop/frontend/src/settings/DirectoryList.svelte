@@ -96,8 +96,7 @@ async function add(): Promise<void>
 </script>
 
 <div
-    class="directories"
-    class:invalid
+    class={["directories", { invalid }]}
     role="group"
     aria-labelledby={titleId}
     aria-describedby={resolvedErrorId}

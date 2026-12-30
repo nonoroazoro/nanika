@@ -32,8 +32,7 @@ $effect(() =>
             src={source}
             {alt}
             title={title ?? undefined}
-            class:ready
-            class:synced={synced === source}
+            class={{ ready, synced: synced === source }}
             loading="lazy"
             decoding="async"
             referrerpolicy="no-referrer"
@@ -47,7 +46,7 @@ $effect(() =>
             }}
         />
     {/if}
-    <span class="image-status" class:concealed={ready} aria-hidden={ready} role={ready ? undefined : "status"}>
+    <span class={["image-status", { concealed: ready }]} aria-hidden={ready} role={ready ? undefined : "status"}>
         {localization.text({ message: broken ? "conversation-image-unavailable" : "view-loading-items" })}
         {#if broken && alt}: {alt}{/if}
     </span>

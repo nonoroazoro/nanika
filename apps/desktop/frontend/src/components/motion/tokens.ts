@@ -6,7 +6,9 @@
 export function duration(element: Element, name: string): number
 {
     const value = getComputedStyle(element).getPropertyValue(name).trim();
-    return Number.parseFloat(value) * (value.endsWith("ms") ? 1 : 1000);
+    // Detached nodes lose inherited tokens before pending observers finish.
+    const ms = Number.parseFloat(value) * (value.endsWith("ms") ? 1 : 1000);
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
 }
 
 /**

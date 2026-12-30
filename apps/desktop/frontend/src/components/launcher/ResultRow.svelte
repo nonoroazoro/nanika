@@ -28,13 +28,12 @@ const subtitle = $derived(result.subtitle ? presentation.text(result.subtitle.te
 </script>
 
 <li
-    class="collection-row"
+    class={["collection-row", { active }]}
     id={`result-${position}`}
     role="option"
     aria-selected={active}
     aria-posinset={position}
     aria-setsize={total}
-    class:active
     onclick={onInvoke}
     oncontextmenu={onContextMenu}
     onkeydown={(event =>
@@ -60,10 +59,7 @@ const subtitle = $derived(result.subtitle ? presentation.text(result.subtitle.te
             <ExtensionIcon src={result.icon?.url ?? null} />
         {/if}
     </span>
-    <span
-        class="copy"
-        class:description={result.subtitle?.kind === "description"}
-    >
+    <span class={["copy", { description: result.subtitle?.kind === "description" }]}>
         <span
             class="title collection-title"
             title={title}
@@ -71,7 +67,7 @@ const subtitle = $derived(result.subtitle ? presentation.text(result.subtitle.te
                         part.text
                     }{/if}{/each}</span>
         {#if result.subtitle}
-            <span class="subtitle" class:label={result.subtitle.kind === "label"} title={subtitle ?? ""}>{
+            <span class={["subtitle", { label: result.subtitle.kind === "label" }]} title={subtitle ?? ""}>{
                 subtitle
             }</span>
         {/if}

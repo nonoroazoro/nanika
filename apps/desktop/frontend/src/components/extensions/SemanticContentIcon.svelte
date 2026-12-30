@@ -16,7 +16,7 @@ const icons: Record<"files" | "image" | "text", string> = { files: fileIcon, ima
 {#if kind === "text" || kind === "files" || kind === "image"}
     <img src={icons[kind]} alt="" aria-hidden="true" />
 {:else}
-    <span class="semantic-icon" class:chat={kind === "chat"} aria-hidden="true">
+    <span class={["semantic-icon", { chat: kind === "chat" }]} aria-hidden="true">
         {#if kind === "chat"}<MessageCircleIcon size="72%" strokeWidth={1.7} />
         {:else if kind === "terminal"}<TerminalIcon size="72%" strokeWidth={1.7} />
         {:else if kind === "back"}<ChevronLeftIcon size="72%" strokeWidth={1.7} />

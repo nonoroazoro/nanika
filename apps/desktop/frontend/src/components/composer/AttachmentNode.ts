@@ -110,7 +110,7 @@ export class AttachmentNode extends DecoratorNode<null>
 
     exportJSON(): SerializedAttachment
     {
-        return { ...super.exportJSON(), type: AttachmentNode.getType(), version: 1, attachment: this.attachment };
+        return { ...super.exportJSON(), type: AttachmentNode.getType(), attachment: this.attachment };
     }
 }
 

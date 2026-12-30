@@ -222,7 +222,7 @@ async function _insertFiles(read: typeof onPickFiles): Promise<void>
 >
     <ScrollArea class="composer-scroll">
         <div class="composer-input-wrap">
-            <span class="composer-placeholder" class:concealed={!empty} aria-hidden="true">{placeholder}</span>
+            <span class={["composer-placeholder", { concealed: !empty }]} aria-hidden="true">{placeholder}</span>
             <div
                 bind:this={input}
                 class="composer-input"
@@ -276,7 +276,7 @@ async function _insertFiles(read: typeof onPickFiles): Promise<void>
                 }
                 : undefined}
             >
-                <span class="composer-action-icon" class:muted={!showStop && !canSend}>
+                <span class={["composer-action-icon", { muted: !showStop && !canSend }]}>
                     <MorphIcon
                         icon={showStop ? stopSquare : arrowUp}
                         size={16}

@@ -61,7 +61,7 @@ const showMessage = $derived(
 
 {#if showMessage}
     <article
-        class:question-highlight={highlighted}
+        class={{ "question-highlight": highlighted }}
         data-message-id={message.id}
         tabindex="-1"
         data-role={message.role}
@@ -120,10 +120,7 @@ const showMessage = $derived(
             {/if}
         {/snippet}
         {#if message.details?.summary && isConversationActivity(message)}
-            <p
-                class="activity-step"
-                class:failed={message.severity === "error" || message.severity === "critical"}
-            >
+            <p class={["activity-step", { failed: message.severity === "error" || message.severity === "critical" }]}>
                 {messagePresentation.text(message.details.summary, localization.locale)}
             </p>
         {:else if message.explanation}

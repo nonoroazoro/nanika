@@ -452,9 +452,10 @@ function _latestTransition(
             >
                 <div
                     bind:this={messagesElement}
-                    class="messages"
-                    class:empty={view.transcript.count === 0 && !error && !controller.historyError
-                    && !controller.operationErrorText}
+                    class={["messages", {
+                        empty: view.transcript.count === 0 && !error && !controller.historyError
+                            && !controller.operationErrorText
+                    }]}
                 >
                     {#if view.transcript.count === 0 && !error && !controller.historyError
     && !controller.operationErrorText && !view.loading}
@@ -490,9 +491,9 @@ function _latestTransition(
                             />
                         {/snippet}
                         {#snippet activityRecord(turn: ConversationTurn)}
-                            {@const active = view.working && turn.id === timeline.latest?.id}
-                            {@const attention = turn.activity.some(message => Boolean(message.interrupted))}
-                            {@const disclosure = controller.disclosures.get(turn.id)}
+                            {const active = $derived(view.working && turn.id === timeline.latest?.id)}
+                            {const attention = $derived(turn.activity.some(message => Boolean(message.interrupted)))}
+                            {const disclosure = $derived(controller.disclosures.get(turn.id))}
                             <!-- Empty records remain mounted only for the working row's exit transition. -->
                             <ConversationActivity
                                 durationMs={turn.durationMs}
@@ -632,7 +633,7 @@ function _latestTransition(
                 <p class="composer-disabled-reason" role="status">{controller.disabledReasonText}</p>
             {/if}
             {#key `${routeId}:${view.binding}:${view.composer.id}`}
-                {@const owner = controller.controllers.get(view.composer.id)}
+                {const owner = $derived(controller.controllers.get(view.composer.id))}
                 {#if owner}
                     <Composer
                         parts={controller.composerParts}

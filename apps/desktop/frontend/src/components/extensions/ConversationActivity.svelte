@@ -47,15 +47,15 @@ $effect(() =>
 });
 </script>
 
-<div class="activity-details" class:open={open && hasDetails}>
-    <div class="activity-header" class:working-indicator={working} class:animated={$motion}>
+<div class={["activity-details", { open: open && hasDetails }]}>
+    <div class={["activity-header", { "working-indicator": working, animated: $motion }]}>
         {#if working}<span
                 class="working-mark"
                 aria-hidden="true"
                 transition:scale={{ duration: $motion ? 140 : 0, start: 0.4 }}
             ></span>{/if}
         {#snippet title()}
-            <span class="activity-label" class:working-label={working} role={working ? "status" : undefined}>
+            <span class={["activity-label", { "working-label": working }]} role={working ? "status" : undefined}>
                 {#key label}<span transition:fade={{ duration: $motion ? 140 : 0 }}>{label}</span>{/key}
             </span>
         {/snippet}

@@ -16,8 +16,11 @@ export const fixtures: SyntaxFixture[] = [
         id: "just-4096",
         language: "just",
         text: `set shell := ["bash", "-cu"]\n${
-            Array.from({ length: 48 }, (_, index) =>
-                `# Build target ${index}\nbuild-${index} target="release":\n    cargo build --profile {{target}}\n`)
+            Array.from(
+                { length: 48 },
+                (_, index) =>
+                    `# Build target ${index}\nbuild-${index} target="release":\n    cargo build --profile {{target}}\n`
+            )
                 .join("")
         }`
     },

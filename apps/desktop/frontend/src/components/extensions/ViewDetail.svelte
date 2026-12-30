@@ -72,7 +72,7 @@ const previewKey = $derived(
 </script>
 
 <article
-    class:image-detail={detail.content.kind === "image"}
+    class={{ "image-detail": detail.content.kind === "image" }}
     aria-label={title ?? localization.text({ message: "view-details" })}
 >
     {#if title && detail.content.kind !== "text"}<h2>{title}</h2>{/if}
@@ -83,8 +83,7 @@ const previewKey = $derived(
             {:else}
                 <img
                     bind:this={imageElement}
-                    class:loaded={loadedImage === imageSource}
-                    class:synced={syncedImage === imageSource}
+                    class={{ loaded: loadedImage === imageSource, synced: syncedImage === imageSource }}
                     src={imageSource}
                     alt={presentation.text(detail.content.alternative_text, localization.locale)}
                     decoding="async"
@@ -181,10 +180,10 @@ const previewKey = $derived(
                 </div>
             {/if}
             {#each detail.metadata as entry, index (index)}
-                {@const value = presentation.text(entry.value, localization.locale)}
+                {const value = $derived(presentation.text(entry.value, localization.locale))}
                 <div>
                     <dt>{presentation.text(entry.title, localization.locale)}</dt>
-                    <dd class:with-tone={Boolean(entry.tone)}>
+                    <dd class={{ "with-tone": Boolean(entry.tone) }}>
                         {#if entry.tone}
                             <span class="metadata-tone" data-tone={entry.tone} aria-hidden="true"></span>
                         {/if}

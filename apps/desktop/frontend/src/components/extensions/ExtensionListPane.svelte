@@ -79,7 +79,7 @@ let {
                 aria-label={presentation.text(list.title, localization.locale)}
             >
                 {#each list.sections as section, sectionIndex (section.id)}
-                    {@const sectionStart = listState.sectionStarts[sectionIndex]!}
+                    {const sectionStart = $derived(listState.sectionStarts[sectionIndex]!)}
                     <li role="presentation">
                         {#if section.title}
                             <h2
@@ -140,7 +140,7 @@ let {
                                         }
                                     }}
                                 >
-                                    <div class="collection-row option-surface" class:muted={Boolean(item.muted)}>
+                                    <div class={["collection-row option-surface", { muted: Boolean(item.muted) }]}>
                                         <span class="collection-icon" aria-hidden="true">
                                             <ViewItemIcon icon={item.icon} {extensionId} {resourceOrigin} />
                                         </span>

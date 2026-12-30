@@ -24,7 +24,7 @@ $effect(() =>
     <img
         bind:this={element}
         src={src ?? undefined}
-        class:pending={!src || loaded !== src}
+        class={{ pending: !src || loaded !== src }}
         alt=""
         aria-hidden="true"
         decoding="async"

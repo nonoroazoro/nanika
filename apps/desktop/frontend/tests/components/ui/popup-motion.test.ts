@@ -59,7 +59,11 @@ test("menu entrance uses a clean deceleration curve without overshoot keyframes"
     const element = { dataset: { state: "open" } } as unknown as HTMLElement;
     const cleanup = menuMotion(element);
     assert.equal(harness.keyframes.mock.calls.length, 0);
-    assert.deepEqual(harness.between.mock.calls[0]?.slice(0, 3), [{ opacity: "0" }, { opacity: "1" }, "--motion-menu-enter"]);
+    assert.deepEqual(harness.between.mock.calls[0]?.slice(0, 3), [
+        { opacity: "0" },
+        { opacity: "1" },
+        "--motion-menu-enter"
+    ]);
     assert.deepEqual(
         harness.between.mock.calls[1]?.slice(0, 3),
         [{ transform: "scale(0.93)" }, { transform: "matrix(1, 0, 0, 1, 0, 0)" }, "--motion-menu-enter"]

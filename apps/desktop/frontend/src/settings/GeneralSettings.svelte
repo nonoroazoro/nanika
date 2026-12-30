@@ -47,17 +47,21 @@ const startupStatusMessage = $derived.by(() =>
     <h1>{localization.text({ message: "settings-general" })}</h1>
     <div class="sections">
         {#each sections as section (section.key)}
-            {@const sectionId = settingsAnchor("general", { kind: "section", key: section.key })}
+            {const sectionId = $derived(settingsAnchor("general", { kind: "section", key: section.key }))}
             <section id={sectionId} aria-labelledby={section.title ? `${sectionId}/label` : undefined}>
                 {#if section.title}<h2 id={`${sectionId}/label`}>{localization.text(section.title)}</h2>{/if}
                 <div class="group settings-search-target">
                     {#each section.fields as field (field.key)}
-                        {@const fieldId = settingsAnchor("general", { kind: "field", key: field.key })}
-                        {@const fieldTitle = localization.text(field.title)}
-                        {@const rowError = field.key === "launchAtLogin"
-                        ? startup.settings.errors.get("enabled")
-                        : settings.errors.get(field.key as keyof LauncherSettings)}
-                        {@const rowErrorId = rowError ? `${fieldId}/error` : undefined}
+                        {const fieldId = $derived(settingsAnchor("general", { kind: "field", key: field.key }))}
+                        {const fieldTitle = $derived(localization.text(field.title))}
+                        {
+                            const rowError = $derived(
+                                field.key === "launchAtLogin"
+                                    ? startup.settings.errors.get("enabled")
+                                    : settings.errors.get(field.key as keyof LauncherSettings)
+                            )
+                        }
+                        {const rowErrorId = $derived(rowError ? `${fieldId}/error` : undefined)}
                         <div
                             class="row settings-search-target"
                             id={fieldId}
@@ -143,10 +147,11 @@ const startupStatusMessage = $derived.by(() =>
                                             describedBy={rowErrorId}
                                             value={settings.values.language}
                                             pending={settings.phase.has("language")}
-                                            options={[{ value: "system", label: localization.text({ message: "settings-language-system" }) }, {
-                                                value: "en",
-                                                label: "English"
-                                            }, { value: "zh-Hans", label: "简体中文" }]}
+                                            options={[
+                                                { value: "system", label: localization.text({ message: "settings-language-system" }) },
+                                                { value: "en", label: "English" },
+                                                { value: "zh-Hans", label: "简体中文" }
+                                            ]}
                                             onChange={language => settings.change("language", language as LauncherSettings["language"])}
                                         />
                                     {:else if field.key === "theme"}

@@ -120,8 +120,7 @@ $effect(() =>
     </fieldset>
     {#if delayed && busy}
         <div
-            class="progress"
-            class:determinate={progress?.total != null}
+            class={["progress", { determinate: progress?.total != null }]}
             role="progressbar"
             aria-label={description}
             title={description}

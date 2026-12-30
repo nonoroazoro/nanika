@@ -74,8 +74,8 @@ function _permissionTransition(
     >
         <div class="permissions">
             {#each permissions as permission, index (permission.id)}
-                {@const title = presentation.text(permission.description, localization.locale)}
-                {@const detail = permission.details}
+                {const title = $derived(presentation.text(permission.description, localization.locale))}
+                {const detail = $derived(permission.details)}
                 <fieldset
                     class="permission-card"
                     aria-labelledby={`${permissionId}-${index}-title`}

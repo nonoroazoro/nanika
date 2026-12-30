@@ -62,7 +62,7 @@ function _change(next: JsonValue): void
 {:else if schema.type === "array" && schema.items}
     <div class="array" role="group" aria-label={label} aria-describedby={errorId}>
         {#each array.slice(0, visibleCount) as item, index (index)}
-            <div class="array-item" class:structured={schema.items.type === "object"}>
+            <div class={["array-item", { structured: schema.items.type === "object" }]}>
                 <div class="item-value">
                     <SettingsValue
                         schema={schema.items}

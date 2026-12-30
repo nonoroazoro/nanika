@@ -154,6 +154,16 @@ test("timed overshoot runs even when its first and last samples match", () =>
     motion.destroy();
 });
 
+test("a missing duration after detachment cannot start an invalid animation", () =>
+{
+    const fixture = _fixture();
+    const motion = new Motion(fixture.element);
+    vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "" }));
+    motion.between({ opacity: "1" }, { opacity: "0" }, "--motion-control");
+    assert.equal(harness.animate.mock.calls.length, 0);
+    motion.destroy();
+});
+
 test("zero-duration tokens snap immediately without creating a WAAPI animation", () =>
 {
     const fixture = _fixture();

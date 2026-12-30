@@ -160,8 +160,8 @@ function _entryTitleCounts(entries: SettingsSearchEntry[]): Map<string, number>
                         localization.text({ message: "settings-search-count", args: { count: search.results.length } })
                     }</span>
                     {#each groups as group (group.pageId)}
-                        {@const titleCounts = _entryTitleCounts(group.entries)}
-                        {@const pageLabel = text(group.title, group.resourceScope)}
+                        {const titleCounts = $derived(_entryTitleCounts(group.entries))}
+                        {const pageLabel = $derived(text(group.title, group.resourceScope))}
                         <section class="result-group" aria-label={pageLabel}>
                             <h2>
                                 <TruncatedButton
@@ -181,14 +181,26 @@ function _entryTitleCounts(entries: SettingsSearchEntry[]): Map<string, number>
                                 </TruncatedButton>
                             </h2>
                             {#each group.entries as entry (settingsAnchor(entry.pageId, entry.target))}
-                                {@const fieldLabel = text(entry.title, entry.titleResourceScope)}
-                                {@const groupLabel = entry.groupTitle
-                                    ? text(entry.groupTitle, entry.pageResourceScope ?? entry.titleResourceScope)
-                                    : null}
-                                {@const entryLabel =
-                                    (titleCounts.get(fieldLabel) ?? 0) > 1 && groupLabel && groupLabel !== pageLabel
-                                        ? `${groupLabel} · ${fieldLabel}`
-                                        : fieldLabel}
+                                {const fieldLabel = $derived(text(entry.title, entry.titleResourceScope))}
+                                {
+                                    const groupLabel = $derived(
+                                        entry.groupTitle
+                                            ? text(
+                                                entry.groupTitle,
+                                                entry.target.kind === "command"
+                                                    ? undefined
+                                                    : (entry.pageResourceScope ?? entry.titleResourceScope)
+                                            )
+                                            : null
+                                    )
+                                }
+                                {
+                                    const entryLabel = $derived(
+                                        (titleCounts.get(fieldLabel) ?? 0) > 1 && groupLabel && groupLabel !== pageLabel
+                                            ? `${groupLabel} · ${fieldLabel}`
+                                            : fieldLabel
+                                    )
+                                }
                                 <TruncatedButton
                                     pressFeedback={false}
                                     label={entryLabel}

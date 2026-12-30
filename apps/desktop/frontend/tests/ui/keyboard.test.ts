@@ -15,6 +15,7 @@ describe("input method key ownership", () =>
 
     test.each([13, 27, 38, 40])("allows an ordinary key after composition ends: %s", keyCode =>
     {
-        expect(isCompositionKey({ isComposing: false, keyCode })).toBe(false);
+        const event = { isComposing: false, keyCode };
+        expect(isCompositionKey(event)).toBe(false);
     });
 });

@@ -43,10 +43,10 @@ export const richConversation: ConversationView = {
                 activity: false,
                 timestamp: 1700000000,
                 durationMs: null,
-                attachments: [{ label: "Fixture image", source: _document("rich-image") }, {
-                    label: "Unavailable fixture",
-                    source: _document("rich-invalid")
-                }]
+                attachments: [
+                    { label: "Fixture image", source: _document("rich-image") },
+                    { label: "Unavailable fixture", source: _document("rich-invalid") }
+                ]
             }
         },
         {

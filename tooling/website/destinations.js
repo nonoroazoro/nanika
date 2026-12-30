@@ -9,9 +9,11 @@ const replayTime = 9.02;
  * @param clock Shared scene time, in seconds.
  * @param camera Live orbit controller, after camera damping.
  */
-export function createRift(clock, camera) {
+export function createRift(clock, camera)
+{
     const rift = makeRift(clock);
-    if (!debugEnabled) return rift;
+    if (!debugEnabled)
+    { return rift; }
     const panel = document.createElement("section");
     panel.id = "horizon-preview";
     panel.lang = "en";
@@ -48,15 +50,24 @@ export function createRift(clock, camera) {
     let lastBase = -1;
     const motion = rift.motion;
     let pausedAt = null;
+    const hold = button(panel, "Freeze", () =>
+    {
+        if (pausedAt !== null)
+        { play(pausedAt); }
+        else
+        { pause(motion.launch); }
+    });
     let start = 0;
     let now = 0;
-    function play(from) {
+    function play(from)
+    {
         pausedAt = null;
         start = clock.value - from;
         hold.textContent = "Freeze";
         hold.setAttribute("aria-pressed", "false");
     }
-    function button(parent, label, action) {
+    function button(parent, label, action)
+    {
         const node = document.createElement("button");
         node.textContent = label;
         node.onclick = action;
@@ -70,7 +81,8 @@ export function createRift(clock, camera) {
     panel.append(settings);
     const controls = [];
     const shapes = document.createElement("div");
-    function range(label, target, prop, min, max, step, unit, replayFrom, toggleParent = null) {
+    function range(label, target, prop, min, max, step, unit, replayFrom, toggleParent = null)
+    {
         const row = document.createElement("label");
         const input = document.createElement("input");
         const value = document.createElement("output");
@@ -82,33 +94,44 @@ export function createRift(clock, camera) {
         const initial = target[prop];
         const id = [key, prop, label, initial].join(":");
         const saved = sessionStorage.getItem(id);
-        function replayIfNeeded() {
-            if (pausedAt !== null) return;
-            if (prop === "shift" || now < motion.impact || now > motion.launch) play(10.08);
+        function replayIfNeeded()
+        {
+            if (pausedAt !== null)
+            { return; }
+            if (prop === "shift" || now < motion.impact || now > motion.launch)
+            { play(10.08); }
         }
-        const toggle = toggleParent && button(toggleParent, label, () => {
+        let previous = initial;
+        const toggle = toggleParent && button(toggleParent, label, () =>
+        {
             set(target[prop] > 0 ? 0 : previous);
             replayIfNeeded();
         });
-        let previous = initial;
-        function set(amount) {
+        function set(amount)
+        {
             input.value = amount;
             target[prop] = input.valueAsNumber;
             value.textContent = input.value + unit;
-            if (target[prop] > 0) previous = target[prop];
+            if (target[prop] > 0)
+            { previous = target[prop]; }
             toggle?.setAttribute("aria-pressed", String(target[prop] > 0));
             sessionStorage.setItem(id, input.value);
         }
-        input.oninput = () => {
+        input.oninput = () =>
+        {
             set(input.valueAsNumber);
             // Compare spacing against the same fully open frame, including after departure.
-            if (prop === "gap" && (pausedAt === null || pausedAt <= motion.impact || pausedAt >= motion.clear)) {
+            if (prop === "gap" && (pausedAt === null || pausedAt <= motion.impact || pausedAt >= motion.clear))
+            {
                 pause(motion.launch);
             }
         };
-        input.onchange = () => {
-            if (replayFrom) play(replayFrom());
-            else replayIfNeeded();
+        input.onchange = () =>
+        {
+            if (replayFrom)
+            { play(replayFrom()); }
+            else
+            { replayIfNeeded(); }
         };
         set(saved === null ? initial : Number(saved));
         row.append(label, input, value);
@@ -131,41 +154,46 @@ export function createRift(clock, camera) {
     const taper = range("Taper", rift.taper, "value", 0, 0.9, 0.01, "");
     range("Rim", rift.rim, "value", 0, 1, 0.02, "");
     range("Star shift", motion, "shift", 0, 1.6, 0.05, "", null, shapes);
-    button(shapes, "Original", () => {
+    button(shapes, "Original", () =>
+    {
         depth(0.31);
         taper(0);
-        if (pausedAt === null) play(10.08);
+        if (pausedAt === null)
+        { play(10.08); }
     });
-    button(shapes, "Swept", () => {
+    button(shapes, "Swept", () =>
+    {
         depth(newDepth);
         taper(newTaper);
-        if (pausedAt === null) play(10.08);
+        if (pausedAt === null)
+        { play(10.08); }
     });
     settings.append(shapes);
-    button(settings, "Classic", () => {
+    button(settings, "Classic", () =>
+    {
         duration(1.02);
         easing(1);
         play(10.08);
     });
-    button(settings, "Rapid", () => {
+    button(settings, "Rapid", () =>
+    {
         duration(0.46);
         easing(1.75);
         play(10.08);
     });
-    button(panel, "Reset", () => {
+    button(panel, "Reset", () =>
+    {
         controls.forEach(reset => reset());
         play(replayTime);
     });
-    function pause(at) {
+    function pause(at)
+    {
         pausedAt = at;
         hold.textContent = "Resume";
         hold.setAttribute("aria-pressed", "true");
     }
-    const hold = button(panel, "Freeze", () => {
-        if (pausedAt !== null) play(pausedAt);
-        else pause(motion.launch);
-    });
-    function scrub(label, start, duration) {
+    function scrub(label, startKey, durationKey)
+    {
         const row = document.createElement("label");
         const seek = document.createElement("input");
         const readout = document.createElement("output");
@@ -176,13 +204,15 @@ export function createRift(clock, camera) {
         seek.setAttribute("aria-label", label);
         row.append(label, seek, readout);
         settings.append(row);
-        seek.oninput = () => pause(motion[start] + motion[duration] * seek.valueAsNumber / 100);
-        return () => {
-            const progress = Math.max(0, Math.min(1, (now - motion[start]) / motion[duration]));
+        seek.oninput = () => pause(motion[startKey] + ((motion[durationKey] * seek.valueAsNumber) / 100));
+        return () =>
+        {
+            const progress = Math.max(0, Math.min(1, (now - motion[startKey]) / motion[durationKey]));
             const percent = Math.round(progress * 200) / 2;
-            if (readout.value !== percent + "%") {
+            if (readout.value !== `${percent}%`)
+            {
                 seek.value = percent;
-                readout.value = percent + "%";
+                readout.value = `${percent}%`;
             }
         };
     }
@@ -190,22 +220,28 @@ export function createRift(clock, camera) {
     const showLaunch = scrub("Flight", "launch", "acceleration");
     button(panel, "Replay", () => play(replayTime));
     const update = rift.update;
-    rift.update = (t, opacity, wide) => {
+    rift.update = (t, opacity, wide) =>
+    {
         const distance = Math.round(camera.dist * 100);
-        if (distance !== lastDistance || camera.baseDist !== lastBase) {
+        if (distance !== lastDistance || camera.baseDist !== lastBase)
+        {
             lastDistance = distance;
             lastBase = camera.baseDist;
             zoom.value = `Distance ${camera.dist.toFixed(2)}  ·  ${(camera.dist / camera.baseDist).toFixed(2)}×`;
         }
         now = pausedAt ?? (t - start);
-        if (settings.open) {
+        if (settings.open)
+        {
             showOpening();
             showLaunch();
         }
-        if (now >= motion.end) {
+        if (now >= motion.end)
+        {
             rift.root.visible = false;
             rift.warp.set(0, 0, 0, 0);
-        } else update(now, opacity, wide);
+        }
+        else
+        { update(now, opacity, wide); }
     };
     return rift;
 }

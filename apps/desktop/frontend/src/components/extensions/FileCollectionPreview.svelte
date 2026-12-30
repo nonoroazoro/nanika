@@ -38,7 +38,7 @@ function markReady(key: string, index: number): void
 }
 </script>
 
-<div class="collection-stack" class:ready aria-hidden="true">
+<div class={["collection-stack", { ready }]} aria-hidden="true">
     {#each files as file, index (index)}
         <div class="collection-card">
             <img class="placeholder" src={fileIcon} alt="" decoding="async" />

@@ -945,10 +945,9 @@ export function ensureVisible(index: number, inset = 0, center = false): void
 <div bind:this={root} class="virtual-list">
     <div aria-hidden="true" style:height={`${before}px`}></div>
     {#each renderedRows as { item, key, height, index } (key)}
-        {@const stagedHeight = stagedSlots.get(key)}
+        {const stagedHeight = $derived(stagedSlots.get(key))}
         <div
-            class="virtual-row"
-            class:staged={stagedHeight !== undefined}
+            class={["virtual-row", { staged: stagedHeight !== undefined }]}
             data-row-key={key}
             style:--virtual-placeholder-height={`${height}px`}
             style:--virtual-staged-height={stagedHeight !== undefined ? `${stagedHeight}px` : undefined}

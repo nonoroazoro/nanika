@@ -138,7 +138,7 @@ function _dismissFooter(node: HTMLElement): () => void
             <Menu.Group>
                 {#if section.title}<Menu.GroupHeading class="popup-heading">{section.title}</Menu.GroupHeading>{/if}
                 {#each section.items as action (action.id)}
-                    {@const keys = shortcuts[action.id]}
+                    {const keys = $derived(shortcuts[action.id])}
                     {#if action.checked !== undefined}
                         <Menu.CheckboxItem
                             class="popup-item"

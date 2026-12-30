@@ -338,7 +338,7 @@ function _handlePointerLeave(): void
         </ViewItemIcon>
     </span>
     {#if renaming && view.rename}
-        {@const control = view.rename}
+        {const control = $derived(view.rename)}
         <form
             class="rename-row title-editor"
             onsubmit={event =>
@@ -394,16 +394,14 @@ function _handlePointerLeave(): void
     >
         {#if !view.setup}
             <span
-                class="actions-highlight"
-                class:visible={highlightVisible}
-                class:moving={highlightMoving}
+                class={["actions-highlight", { visible: highlightVisible, moving: highlightMoving }]}
                 style:transform={`translate3d(${highlightBox.x}px, ${highlightBox.y}px, 0px)`}
                 style:width={`${highlightBox.width}px`}
                 style:height={`${highlightBox.height}px`}
                 aria-hidden="true"
             ></span>
             {#each actions as action (action.id)}
-                {@const label = presentation.text(action.title, localization.locale)}
+                {const label = $derived(presentation.text(action.title, localization.locale))}
                 <Button
                     class={action.icon ? "icon-button header-action" : "icon-button text-action header-action"}
                     feedback={false}
@@ -441,8 +439,7 @@ function _handlePointerLeave(): void
                 bind:this={tooltipElement}
                 id={tooltipId}
                 role={tooltipVisible ? "tooltip" : undefined}
-                class="header-action-tooltip"
-                class:visible={tooltipVisible && active}
+                class={["header-action-tooltip", { visible: tooltipVisible && active }]}
                 style:left={`${tooltipX}px`}
                 aria-hidden={!tooltipVisible || !active}
             >
