@@ -26,6 +26,10 @@ export type Action = {
      * Concrete consequences of accepting the confirmation.
      */
     confirmation_description?: LocalizedText;
+    /**
+     * Whether the confirmation dialog may offer a persistent "don't ask again" option.
+     */
+    confirmation_skippable?: boolean;
     style: ActionStyle;
     enabled: boolean;
     /**

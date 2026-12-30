@@ -293,6 +293,9 @@ pub fn validate_actions(actions: &[Action]) -> Result<(), String> {
         if action.confirmation_description.is_some() && action.confirmation_title.is_none() {
             return Err("confirmation description requires a confirmation title".into());
         }
+        if action.confirmation_skippable {
+            return Err("confirmation_skippable is host-managed".into());
+        }
         if !ids.insert(action.id.as_str()) {
             return Err("view action ids must be unique".to_owned());
         }

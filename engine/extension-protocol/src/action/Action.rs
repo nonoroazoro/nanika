@@ -26,6 +26,10 @@ pub struct Action {
     #[cfg_attr(feature = "typescript", ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub confirmation_description: Option<crate::LocalizedText>,
+    /// Whether the confirmation dialog may offer a persistent "don't ask again" option.
+    #[serde(default, skip_serializing_if = "_is_false")]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional))]
+    pub confirmation_skippable: bool,
     pub style: ActionStyle,
     pub enabled: bool,
     /// Permit direct activation without choosing an action. Incompatible with confirmation.
@@ -57,6 +61,7 @@ impl Action {
             shortcut: None,
             confirmation_description: None,
             confirmation_title: None,
+            confirmation_skippable: false,
             style: ActionStyle::Primary,
             enabled: true,
             allow_default_execution: true,
@@ -81,4 +86,8 @@ impl Action {
         }
         Ok(())
     }
+}
+
+fn _is_false(value: &bool) -> bool {
+    !*value
 }

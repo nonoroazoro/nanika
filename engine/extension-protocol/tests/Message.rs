@@ -48,7 +48,8 @@ fn view_action_confirmation_titles_are_validated() {
                 allow_default_execution: false,
                 style: ActionStyle::Destructive,
                 enabled: true,
-                group: None
+                group: None,
+                confirmation_skippable: false
             }]
         }
     };
@@ -213,7 +214,8 @@ fn list_detail_actions_must_belong_to_the_selected_item() {
                     allow_default_execution: true,
                     style: ActionStyle::Primary,
                     enabled: true,
-                    group: None
+                    group: None,
+                    confirmation_skippable: false
                 }]
             }),
             filter: None

@@ -38,6 +38,12 @@ fn confirmation_requires_acknowledgement_and_disallows_default_execution() {
     assert!(!action.allows_invocation(ActionInvocation::Default));
     assert!(!action.allows_invocation(ActionInvocation::Explicit));
     assert!(action.allows_invocation(ActionInvocation::Confirmed));
+    action.confirmation_skippable = true;
+    assert!(
+        validate_actions(&[action])
+            .unwrap_err()
+            .contains("host-managed")
+    );
 }
 
 #[test]

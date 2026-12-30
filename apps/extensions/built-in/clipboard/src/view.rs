@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use nanika_protocol::{
-    Action, ActionStyle, ClipboardContent, DetailContent, DetailView, ImageSource, ListItem,
-    ListLayout, ListSection, ListView, View, ViewFile, ViewFilter, ViewFilterOption, ViewItemIcon,
+    Action, ClipboardContent, DetailContent, DetailView, ImageSource, ListItem, ListLayout,
+    ListSection, ListView, View, ViewFile, ViewFilter, ViewFilterOption, ViewItemIcon,
     ViewMetadata
 };
 
@@ -89,7 +89,10 @@ fn list_item(entry: &crate::ClipboardItem) -> Result<ListItem, String> {
             crate::ClipboardSummary::Image { .. } => ViewItemIcon::Image
         }),
         muted: false,
-        actions: vec![copy_action()]
+        actions: vec![Action::primary(
+            COPY_ACTION_ID,
+            nanika_protocol::message("action-copy", [])
+        )]
     })
 }
 
@@ -164,22 +167,6 @@ fn detail_view(
         ],
         actions: Vec::new()
     })
-}
-
-fn copy_action() -> Action {
-    Action {
-        shortcut: None,
-        icon: None,
-        role: None,
-        id: COPY_ACTION_ID.to_owned(),
-        title: nanika_protocol::message("action-copy", []),
-        confirmation_description: None,
-        confirmation_title: None,
-        allow_default_execution: true,
-        style: ActionStyle::Primary,
-        enabled: true,
-        group: None
-    }
 }
 
 fn filter_option(value: &str, title: &str) -> ViewFilterOption {
