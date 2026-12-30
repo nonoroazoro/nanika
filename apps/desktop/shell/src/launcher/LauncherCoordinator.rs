@@ -443,7 +443,8 @@ impl LauncherCoordinator {
         &self,
         request: &ContextMenuRequest,
         action_id: String,
-        confirmed: bool
+        confirmed: bool,
+        disable_confirmation: bool
     ) -> Result<Option<ViewEventReceipt>, OperationError> {
         let invocation = if confirmed {
             nanika_protocol::ActionInvocation::Confirmed
@@ -471,7 +472,8 @@ impl LauncherCoordinator {
                     extension_id: extension_id.clone(),
                     entry_id: entry_id.clone(),
                     action_id,
-                    invocation
+                    invocation,
+                    disable_confirmation
                 })
                 .map(|navigation_revision| {
                     Some(ViewEventReceipt {
@@ -743,13 +745,16 @@ impl LauncherCoordinator {
         }
         let generation = snapshot.generation;
         let result = (|| {
-            let completion = runtime.invoke_with_usage(
+            let completion = runtime.invoke_with_usage_and_options(
                 &snapshot,
-                &request.extension_id,
-                &request.entry_id,
-                &request.action_id,
-                &query,
-                request.invocation
+                nanika_host::RuntimeInvocation {
+                    extension_id: &request.extension_id,
+                    entry_id: &request.entry_id,
+                    action_id: &request.action_id,
+                    query_context: &query,
+                    invocation: request.invocation,
+                    disable_confirmation: request.disable_confirmation
+                }
             )?;
             let instance_id = completion.instance_id;
             _apply_invocation_completion(completion, |effect| {

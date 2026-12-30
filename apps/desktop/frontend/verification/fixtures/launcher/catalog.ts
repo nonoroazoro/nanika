@@ -120,7 +120,8 @@ export function createCatalogState(search: string): {
             ...(index === 1
                 ? {
                     confirmation_title: { message: "action-trash-empty-confirmation-title" },
-                    confirmation_description: { message: "action-trash-empty-confirmation-description" }
+                    confirmation_description: { message: "action-trash-empty-confirmation-description" },
+                    confirmation_skippable: true
                 }
                 : {})
         }],

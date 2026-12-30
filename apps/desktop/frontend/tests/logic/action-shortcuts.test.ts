@@ -34,7 +34,7 @@ const actions: [Action, Action, Action] = [
         shortcut: { key: { kind: "virtual", value: "1" }, modifiers: ["primary", "alt"] }
     }
 ];
-const enter: Parameters<typeof matchActionShortcut>[0] = {
+const enter = {
     key: "Enter",
     code: "Enter",
     keyCode: 13,
@@ -57,11 +57,13 @@ test("matches extension-defined actions only on the current item and platform", 
     expect(matchActionShortcut(enter, actions, "windows")).toBeUndefined();
     expect(matchActionShortcut(enter, actions, null)).toBeUndefined();
     expect(matchActionShortcut(enter, [], "macos")).toBeUndefined();
-    expect(matchActionShortcut({ ...enter, key: "k", code: "KeyK", keyCode: 75, shiftKey: true }, actions, "macos")?.id)
+    const inspect = { ...enter, key: "k", code: "KeyK", keyCode: 75, shiftKey: true };
+    expect(matchActionShortcut(inspect, actions, "macos")?.id)
         .toBe(
             "custom.inspect"
         );
-    expect(matchActionShortcut({ ...enter, key: "1", code: "Digit1", keyCode: 49, altKey: true }, actions, "macos"))
+    const disabledDigit = { ...enter, key: "1", code: "Digit1", keyCode: 49, altKey: true };
+    expect(matchActionShortcut(disabledDigit, actions, "macos"))
         .toBeUndefined();
     expect(matchActionShortcut({ ...enter, code: "NumpadEnter" }, actions, "macos")?.id).toBe("custom.reveal");
 });
@@ -120,7 +122,8 @@ test("extensions may deliberately bind native editing chords", () =>
         ...actions[0],
         shortcut: { key: { kind: "virtual", value: "C" }, modifiers: ["primary"] }
     };
-    expect(matchActionShortcut({ ...enter, key: "c", code: "KeyI", keyCode: 67 }, [copy], "macos")).toBe(copy);
+    const copyEvent = { ...enter, key: "c", code: "KeyI", keyCode: 67 };
+    expect(matchActionShortcut(copyEvent, [copy], "macos")).toBe(copy);
 });
 
 test("physical numpad Enter remains distinct in matching and display", () =>
@@ -141,7 +144,8 @@ test.each(["macos", "windows"] as const)("virtual digit labels name the virtual 
         Digit1: "&"
     });
     expect(resolved.keys).toEqual([platform === "macos" ? "⌘" : "Ctrl", "1"]);
-    expect(resolved.matches({ keyCode: 49, code: "Digit1", altKey: false, shiftKey: false })).toBe(true);
+    const event = { keyCode: 49, code: "Digit1", altKey: false, shiftKey: false };
+    expect(resolved.matches(event)).toBe(true);
 });
 
 test("Dvorak physical punctuation cannot relabel a virtual letter", () =>

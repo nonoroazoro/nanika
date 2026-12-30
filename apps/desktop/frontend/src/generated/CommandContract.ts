@@ -19,6 +19,8 @@ import type { PublishQueryRequest } from "./PublishQueryRequest";
 import type { ReadResultsRequest } from "./ReadResultsRequest";
 import type { ReadTextRequest } from "./ReadTextRequest";
 import type { RootSearchSnapshot } from "./RootSearchSnapshot";
+import type { RuntimeExtensionCommand } from "./RuntimeExtensionCommand";
+import type { SaveCommandPreferenceRequest } from "./SaveCommandPreferenceRequest";
 import type { SaveSettingsRequest } from "./SaveSettingsRequest";
 import type { SettingsActionRequest } from "./SettingsActionRequest";
 import type { SettingsApplicationUpdate } from "./SettingsApplicationUpdate";
@@ -51,7 +53,12 @@ export interface CommandContract
         result: void;
     };
     invoke_context_menu: {
-        args: { request: ContextMenuRequest; actionId: string; confirmed: boolean; };
+        args: {
+            request: ContextMenuRequest;
+            actionId: string;
+            confirmed: boolean;
+            disableConfirmation: boolean | null;
+        };
         result: ViewEventReceipt | null;
     };
     invoke_settings_action: { args: { request: SettingsActionRequest; }; result: void; };
@@ -73,6 +80,7 @@ export interface CommandContract
     read_startup: { args: Record<string, never>; result: StartupStatus; };
     read_startup_diagnostic: { args: { sessionId: number; }; result: LifecycleFailure; };
     read_text: { args: { request: ReadTextRequest; }; result: SourceChunk; };
+    save_command_preference: { args: { request: SaveCommandPreferenceRequest; }; result: RuntimeExtensionCommand; };
     save_host_settings: { args: { request: HostSettingsChange; }; result: SettingsWriteResult<LauncherPreferences>; };
     save_settings: { args: { request: SaveSettingsRequest; }; result: SettingsApplicationUpdate; };
     search_settings: { args: { query: string; results: CommandChannel<Array<SettingsSearchEntry>>; }; result: void; };

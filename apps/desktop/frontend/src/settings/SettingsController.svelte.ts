@@ -1,5 +1,5 @@
 import { tick } from "svelte";
-import { SvelteMap } from "svelte/reactivity";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
 import { settingsAnchor } from "./anchor";
 import { settingsFailure } from "./error-presentation";
@@ -60,6 +60,8 @@ export class SettingsController
     readonly startup: StartupSettings;
     readonly search: SettingsSearchState;
     readonly toggling = new SvelteMap<string, number>();
+    readonly busyCommands = new SvelteSet<string>();
+    readonly commandErrors = new SvelteMap<string, OperationError>();
 
     /**
      * Active extension settings descriptor matching the sidebar selection.
@@ -566,6 +568,105 @@ export class SettingsController
     }
 
     /**
+     * Persist a command visibility or confirmation override and update the local snapshot cleanly.
+     * @param extensionId Owning extension identifier
+     * @param command Declared command identifier
+     * @param patch Updated visibility or confirmation flag
+     */
+    async saveCommandPreference(
+        extensionId: string,
+        command: string,
+        patch: { enabled?: boolean; requireConfirmation?: boolean; }
+    ): Promise<void>
+    {
+        const mapKey = this._inlineActionKey(extensionId, command);
+        if (this.busyCommands.has(mapKey))
+        {
+            return;
+        }
+        this.busyCommands.add(mapKey);
+        this.commandErrors.delete(mapKey);
+        try
+        {
+            const updated = await this._serializeExtensionOp(extensionId, async () =>
+                _retryPendingOperation(
+                    async () => this._bridge.saveCommandPreference({ extensionId, command, ...patch }),
+                    this._retryAbort?.signal
+                ));
+            const snapshot = this._snapshot;
+            if (!this._disposed && snapshot)
+            {
+                this._snapshot = {
+                    ...snapshot,
+                    extensions: snapshot.extensions.map(extension =>
+                    {
+                        if (extension.id !== extensionId)
+                        {
+                            return extension;
+                        }
+                        return {
+                            ...extension,
+                            commands: extension.commands.map(item =>
+                            {
+                                return item.command === command ? updated : item;
+                            })
+                        };
+                    })
+                };
+            }
+        }
+        catch (error)
+        {
+            if (!this._disposed)
+            {
+                this.commandErrors.set(mapKey, operationFailure(error, "preferencesSaveFailed"));
+            }
+        }
+        finally
+        {
+            this.busyCommands.delete(mapKey);
+        }
+    }
+
+    /**
+     * Snapshot of busy command identifiers for the active extension page.
+     * @param extensionId Owning extension identifier
+     */
+    busyCommandsFor(extensionId: string): ReadonlySet<string>
+    {
+        const prefix = `${extensionId}\0`;
+        // eslint-disable-next-line svelte/prefer-svelte-reactivity
+        const keys = new Set<string>();
+        for (const entry of this.busyCommands)
+        {
+            if (entry.startsWith(prefix))
+            {
+                keys.add(entry.slice(prefix.length));
+            }
+        }
+        return keys;
+    }
+
+    /**
+     * Snapshot of save errors keyed by command identifier for the active extension page.
+     * @param extensionId Owning extension identifier
+     */
+    commandErrorsFor(extensionId: string): ReadonlyMap<string, OperationError>
+    {
+        const prefix = `${extensionId}\0`;
+        // eslint-disable-next-line svelte/prefer-svelte-reactivity
+        const map = new Map<string, OperationError>();
+        for (const [entry, error] of this.commandErrors)
+        {
+            if (entry.startsWith(prefix))
+            {
+                map.set(entry.slice(prefix.length), error);
+            }
+        }
+        return map;
+    }
+
+    /**
      * Read controller-owned inline property action state for an extension field.
      * @param extensionId Extension identifier
      * @param propertyKey Property schema key
@@ -927,7 +1028,8 @@ export class SettingsController
                     extension.name,
                     extension.resourceScope,
                     platform,
-                    extension.configuration?.contribution
+                    extension.configuration?.contribution,
+                    extension.commands
                 )
             )
             {
@@ -949,7 +1051,8 @@ export class SettingsController
                     extension.resourceScope,
                     bundle,
                     platform,
-                    extension.configuration?.contribution
+                    extension.configuration?.contribution,
+                    extension.commands
                 )
             );
         }

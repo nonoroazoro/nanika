@@ -108,6 +108,7 @@ export function createListFixture(state: LauncherFixtureState): {
                 const dialog = document.querySelector("[role=alertdialog]");
                 document.documentElement.dataset.confirmationAtInvoke = JSON.stringify({
                     confirmed: request.invocation === "confirmed",
+                    disableConfirmation: Boolean(request.disableConfirmation),
                     opacity: dialog ? Number(getComputedStyle(dialog).opacity) : 0
                 });
                 document.documentElement.dataset.invocationCount = String(

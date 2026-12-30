@@ -302,6 +302,7 @@ export class LauncherMenuController
         const action = (current.sections?.flatMap(section => section.items) ?? current.actions)
             .find(item => item.id === actionId);
         let confirmed = false;
+        let disableConfirmation = false;
         try
         {
             if (action?.confirmation_title)
@@ -313,7 +314,7 @@ export class LauncherMenuController
                 const fallbackIcon = current.extensionIconUrl
                     ? { kind: "image" as const, url: current.extensionIconUrl }
                     : null;
-                const invocation = await confirmActionInvocation({
+                const decision = await confirmActionInvocation({
                     action,
                     confirmationTitle: action.confirmation_title,
                     presentation: current.presentation,
@@ -321,11 +322,12 @@ export class LauncherMenuController
                     icon: action.icon ? { kind: "symbol", name: action.icon } : fallbackIcon,
                     authorize: () => !this._host.disposed
                 });
-                if (!invocation)
+                if (!decision)
                 {
                     return;
                 }
-                confirmed = invocation === "confirmed";
+                confirmed = decision.invocation === "confirmed";
+                disableConfirmation = decision.disableConfirmation;
             }
             if (current.request)
             {
@@ -336,7 +338,7 @@ export class LauncherMenuController
                 }
                 else
                 {
-                    await this._host.invokeCandidateFromMenu(request, actionId, confirmed);
+                    await this._host.invokeCandidateFromMenu(request, actionId, confirmed, disableConfirmation);
                 }
             }
             else if (current.configurationMenu && actionId !== "settings")

@@ -7,7 +7,8 @@ const harness = vi.hoisted(() =>
     let focused = true;
     const subscribers = new Set<(activity: { focused: boolean; visible: boolean; }) => void>();
     return {
-        confirmAction: vi.fn<() => Promise<boolean>>().mockResolvedValue(true),
+        confirmAction: vi.fn<() => Promise<{ confirmed: boolean; skipFutureConfirmation: boolean; }>>()
+            .mockResolvedValue({ confirmed: true, skipFutureConfirmation: false }),
         confirmationPending: vi.fn<() => boolean>().mockReturnValue(false),
         invalidate: vi.fn(),
         publishActivity(nextVisible: boolean, nextFocused = true): void
@@ -63,7 +64,7 @@ beforeEach(() =>
 {
     harness.resetActivity();
     harness.confirmAction.mockClear();
-    harness.confirmAction.mockResolvedValue(true);
+    harness.confirmAction.mockResolvedValue({ confirmed: true, skipFutureConfirmation: false });
     harness.invalidate.mockClear();
 });
 
@@ -498,6 +499,85 @@ test("rootPresentations and rootSearch.results stay synchronized across narrowin
         expect(session.rootSearch.results.map(item => item.entryId)).toEqual(["alpha-2"]);
         expect(session.rootPresentations.has("com.example.alpha")).toBe(true);
         expect(session.rootPresentations.has("com.example.beta")).toBe(false);
+    }
+    finally
+    {
+        dispose();
+    }
+});
+
+test("skippable confirmation sends disableConfirmation only when user opts out", async () =>
+{
+    let channel: ((snapshot: RootSearchSnapshot) => Promise<void> | void) | undefined;
+    const invokeCandidate = vi.fn().mockResolvedValue(2);
+    const bridge = _stubBridge({
+        openSession: vi.fn<NanikaBridge["openSession"]>(async listener =>
+        {
+            channel = listener;
+            return {
+                sessionId: 11,
+                version: "0.1.0",
+                localization: { preference: "en", locale: "en", revision: 1 },
+                platform: "macos",
+                maxQueryChars: 128,
+                resourceOrigin: "http://127.0.0.1"
+            };
+        }),
+        invokeCandidate
+    });
+
+    const session = new LauncherSession(bridge, {
+        onDeactivate: () =>
+        {},
+        onSearchCommitted: async () =>
+        {}
+    });
+    const dispose = session.mount();
+    try
+    {
+        await vi.waitFor(() =>
+        {
+            expect(session.application?.sessionId).toBe(11);
+        });
+        assert.ok(channel);
+        const result = _searchResult({
+            actions: [{
+                id: "execute",
+                title: "Empty Trash",
+                style: "destructive",
+                enabled: true,
+                allow_default_execution: false,
+                confirmation_title: "Empty Trash?",
+                confirmation_description: "Permanent action.",
+                confirmation_skippable: true,
+                group: null
+            }]
+        });
+        await session.publishQuery("trash");
+        await channel(_rootSnapshot({
+            sessionId: 11,
+            requestId: 1,
+            revision: 2,
+            resultRevision: 2,
+            query: "trash",
+            results: [result],
+            totalResults: 1
+        }));
+        harness.confirmAction.mockResolvedValueOnce({ confirmed: true, skipFutureConfirmation: true });
+        await session.invokeCandidate(result, "execute", "default", false);
+        expect(harness.confirmAction).toHaveBeenCalledWith(
+            expect.objectContaining({ skipOption: expect.objectContaining({ label: expect.any(Function) }) })
+        );
+        expect(invokeCandidate).toHaveBeenCalledWith({
+            sessionId: 11,
+            requestId: 1,
+            resultRevision: 2,
+            extensionId: "com.example.test",
+            entryId: "entry-1",
+            actionId: "execute",
+            invocation: "confirmed",
+            disableConfirmation: true
+        });
     }
     finally
     {

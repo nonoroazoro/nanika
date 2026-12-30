@@ -176,5 +176,6 @@ export const settingsBridge: SettingsHostBridge = {
     invokeAction: async request => invokeCommand("invoke_settings_action", { request }),
     save: async (request: SaveSettingsRequest): Promise<SettingsApplicationUpdate> =>
         invokeCommand("save_settings", { request }),
+    saveCommandPreference: async request => invokeCommand("save_command_preference", { request }),
     pickDirectory: async (extensionId, key) => invokeCommand("pick_settings_directory", { extensionId, key })
 };

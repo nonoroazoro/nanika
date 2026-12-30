@@ -1,6 +1,7 @@
 import { join } from "node:path";
 
 import { verifyChatSettings } from "./chat-settings.ts";
+import { verifyCommandsSection } from "./settings/commands.ts";
 import {
     verifyAboutSearch,
     verifyLanguageLayout,
@@ -341,4 +342,5 @@ export async function verifySettings(browser: BrowserCommand, output: string): P
     await verifyHostFailures(browser, output);
     await verifyPreferenceFailures(browser, output);
     await verifyResourceFailure(browser, output);
+    await verifyCommandsSection(browser, output);
 }

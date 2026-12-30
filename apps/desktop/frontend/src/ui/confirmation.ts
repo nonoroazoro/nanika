@@ -1,24 +1,25 @@
 import { readonly, writable } from "svelte/store";
 
+import type { ConfirmationOutcome } from "../types/ConfirmationOutcome";
 import type { ConfirmationRequest } from "../types/ConfirmationRequest";
 
 const request = writable<ConfirmationRequest | null>(null);
-let resolve: ((confirmed: boolean) => void) | null = null;
-let decision: boolean | null = null;
+let resolve: ((outcome: ConfirmationOutcome) => void) | null = null;
+let decision: ConfirmationOutcome | null = null;
 export const confirmation = readonly(request);
 
 /**
  * Request the shared modal. Concurrent activations never replace a reviewed target.
  * Callers retain and revalidate their invocation authority after this resolves.
- * @param details The question, consequences, action label and optional icon to display.
+ * @param details The question, consequences, action label, optional icon, and optional skip checkbox.
  */
-export async function confirmAction(details: ConfirmationRequest): Promise<boolean>
+export async function confirmAction(details: ConfirmationRequest): Promise<ConfirmationOutcome>
 {
     if (resolve)
     {
-        return Promise.resolve(false);
+        return Promise.resolve({ confirmed: false, skipFutureConfirmation: false });
     }
-    return new Promise<boolean>(complete =>
+    return new Promise<ConfirmationOutcome>(complete =>
     {
         resolve = complete;
         request.set(details);
@@ -37,21 +38,29 @@ export function confirmationPending(): boolean
  * Record the first decision and close the modal before releasing its caller.
  * The returned callback belongs to this request's completed exit only.
  * @param confirmed Whether the user accepted the displayed operation.
+ * @param skipFutureConfirmation Whether the user opted out of future confirmations (ignored on cancel).
  */
-export function closeConfirmation(confirmed: boolean): (() => void) | null
+export function closeConfirmation(
+    confirmed: boolean,
+    skipFutureConfirmation = false
+): (() => void) | null
 {
     if (!resolve || decision !== null)
     {
         return null;
     }
-    decision = confirmed;
+    const outcome: ConfirmationOutcome = {
+        confirmed,
+        skipFutureConfirmation: confirmed && skipFutureConfirmation
+    };
+    decision = outcome;
     const current = resolve;
     request.set(null);
     return () =>
     {
         if (resolve === current)
         {
-            _settle(confirmed);
+            _settle(outcome);
         }
     };
 }
@@ -62,14 +71,14 @@ export function closeConfirmation(confirmed: boolean): (() => void) | null
  */
 export function interruptConfirmation(): void
 {
-    _settle(decision ?? false);
+    _settle(decision ?? { confirmed: false, skipFutureConfirmation: false });
 }
 
-function _settle(confirmed: boolean): void
+function _settle(outcome: ConfirmationOutcome): void
 {
     const complete = resolve;
     resolve = null;
     decision = null;
     request.set(null);
-    complete?.(confirmed);
+    complete?.(outcome);
 }

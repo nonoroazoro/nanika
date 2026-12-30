@@ -25,6 +25,7 @@ pub(crate) struct ExtensionSettings {
     pub(crate) info: nanika_host::RuntimeExtensionInfo,
     pub(crate) icon_url: String,
     pub(crate) configuration: Option<nanika_host::RuntimeExtensionConfiguration>,
+    pub(crate) commands: Vec<nanika_host::RuntimeExtensionCommand>,
     pub(crate) application: Option<SettingsApplicationUpdate>
 }
 

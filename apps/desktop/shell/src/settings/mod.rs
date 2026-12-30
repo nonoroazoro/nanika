@@ -15,6 +15,8 @@ mod host_settings;
 mod host_settings_change;
 #[path = "HostSettingsFailure.rs"]
 mod host_settings_failure;
+#[path = "SaveCommandPreferenceRequest.rs"]
+mod save_command_preference_request;
 #[path = "SettingsActionRequest.rs"]
 mod settings_action_request;
 #[path = "SettingsApplications.rs"]
@@ -46,6 +48,7 @@ use host_preferences_state::HostPreferencesState;
 pub(crate) use host_settings::{HostSettings, native_theme};
 pub(crate) use host_settings_change::HostSettingsChange;
 pub(crate) use host_settings_failure::HostSettingsFailure;
+pub(crate) use save_command_preference_request::SaveCommandPreferenceRequest;
 pub(crate) use settings_action_request::SettingsActionRequest;
 use settings_applications::SettingsApplications;
 pub(crate) use settings_coordinator::SettingsCoordinator;

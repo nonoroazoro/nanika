@@ -17,7 +17,7 @@ export async function verifyProgress(browser: BrowserCommand, output: string): P
         "eval",
         `(() => {
         const bar = document.querySelector('[role=progressbar]');
-        if (!bar.getAttribute('aria-label').includes('Scanning application sources') || bar.getAttribute('aria-valuenow') !== '1'
+        if (!bar.getAttribute('aria-label').includes('Scanning for applications…') || bar.getAttribute('aria-valuenow') !== '1'
             || bar.getAttribute('aria-valuemax') !== '3') throw new Error('Progress snapshot was not restored');
         window.retainedProgress = { bar, field: document.querySelector('[aria-label="User applications"]'),
             reads: document.documentElement.dataset.localizationReads };
@@ -27,7 +27,7 @@ export async function verifyProgress(browser: BrowserCommand, output: string): P
     await browser(
         "wait",
         "--fn",
-        "document.querySelector('[role=progressbar]')?.getAttribute('aria-label').includes('正在扫描应用来源')"
+        "document.querySelector('[role=progressbar]')?.getAttribute('aria-label').includes('正在扫描应用…')"
     );
     await browser(
         "eval",
@@ -50,7 +50,7 @@ export async function verifyProgress(browser: BrowserCommand, output: string): P
         `(() => {
         const bar = document.querySelector('[role=progressbar]');
         if (bar !== window.retainedProgress.bar || bar.getAttribute('aria-valuenow') !== '1'
-            || !bar.getAttribute('aria-label').includes('正在扫描应用来源')) throw new Error('Invalid progress replaced the last complete presentation');
+            || !bar.getAttribute('aria-label').includes('正在扫描应用…')) throw new Error('Invalid progress replaced the last complete presentation');
         return true;
     })()`
     );
@@ -235,7 +235,7 @@ export async function verifyHostCopy(browser: BrowserCommand, output: string): P
     );
     await browser("find", "role", "button", "click", "--name", "General", "--exact");
     await browser("find", "role", "button", "click", "--name", "Open launcher shortcut", "--exact");
-    await browser("wait", "--text", "Press keys…");
+    await browser("wait", "--text", "Press a new shortcut…");
     await browser(
         "eval",
         `(() => {
@@ -243,7 +243,7 @@ export async function verifyHostCopy(browser: BrowserCommand, output: string): P
         return window.changeSettingsLanguage('zh-Hans');
     })()`
     );
-    await browser("wait", "--text", "请按快捷键…");
+    await browser("wait", "--text", "按下新的快捷键…");
     await browser(
         "eval",
         `(() => {
@@ -303,7 +303,7 @@ export async function verifyLifecycle(browser: BrowserCommand, output: string): 
     await browser(
         "eval",
         `(() => {
-        const input = document.querySelector('input[aria-label="Maximum history entries"]');
+        const input = document.querySelector('input[aria-label="Maximum entries"]');
         input.focus(); input.setSelectionRange(0, 1);
         const alert = document.querySelector('.lifecycle-error');
         alert.scrollTop = 80;
@@ -319,7 +319,7 @@ export async function verifyLifecycle(browser: BrowserCommand, output: string): 
         const kept = window.retainedLifecycle;
         if (document.activeElement !== kept.input || kept.input.value !== kept.value || kept.input.selectionStart !== 0 || kept.input.selectionEnd !== 1) throw new Error('Lifecycle localization lost edit state');
         if (document.querySelector('.lifecycle-error') !== kept.alert || kept.alert.scrollTop !== 80) throw new Error('Lifecycle localization reset diagnostics');
-        if (!kept.alert.textContent.includes('剪贴板历史设置无效') || !kept.alert.textContent.includes('stderr: original diagnostic 199')) throw new Error('Lifecycle cause or original output missing');
+        if (!kept.alert.textContent.includes('剪贴板历史尚未初始化') || !kept.alert.textContent.includes('stderr: original diagnostic 199')) throw new Error('Lifecycle cause or original output missing');
         if (!document.querySelector('section[aria-labelledby="extension-enabled-title"] [role=switch]').matches(':disabled')) throw new Error('Pending lifecycle control is not disabled');
         if (document.documentElement.dataset.localizationReads !== kept.reads || document.documentElement.dataset.settingsWrites !== kept.writes || document.documentElement.dataset.lifecycleChanges !== kept.changes) throw new Error('Lifecycle localization performed backend work');
         return window.publishLifecycleFailure('restartLimitReached');
@@ -346,9 +346,9 @@ export async function verifyLifecycle(browser: BrowserCommand, output: string): 
         window.finishLifecycleFailure(); return true;
     })()`
     );
-    await browser("wait", "--text", "Could not save the enabled state.");
+    await browser("wait", "--text", "The previous setting is still in effect.");
     await browser("eval", "window.changeSettingsLanguage('zh-Hans')");
-    await browser("wait", "--text", "启用设置保存失败");
+    await browser("wait", "--text", "仍使用原来的设置");
     await browser(
         "eval",
         `(() => {
@@ -380,15 +380,15 @@ export async function verifyConfigurationAdmission(browser: BrowserCommand, outp
 {
     for (const code of ["rejected", "unconfirmed"])
     {
-        await openSurface(browser, "?surface=settings", "input[aria-label='Maximum history entries']");
+        await openSurface(browser, "?surface=settings", "input[aria-label='Maximum entries']");
         await browser("eval", `window.failNextSettingsWrite('${code}'); true`);
-        await browser("fill", "input[aria-label='Maximum history entries']", "88");
-        await browser("click", "input[aria-label='Maximum age in days']");
-        await browser("wait", "--text", code === "rejected" ? "Change rejected" : "Could not confirm whether");
+        await browser("fill", "input[aria-label='Maximum entries']", "88");
+        await browser("click", "input[aria-label='Maximum age (days)']");
+        await browser("wait", "--text", code === "rejected" ? "This change was rejected" : "couldn’t confirm whether");
         await browser(
             "eval",
             `(() => {
-            const input = document.querySelector('input[aria-label="Maximum history entries"]');
+            const input = document.querySelector('input[aria-label="Maximum entries"]');
             if (input.value !== '88' || input.closest('fieldset').disabled) throw new Error('Failure discarded or disabled the draft');
             input.focus(); input.setSelectionRange(1, 2);
             window.retainedAdmission = { input, error: input.closest('.property').querySelector('.setting-error-indicator'), reads: document.documentElement.dataset.localizationReads };
@@ -396,7 +396,7 @@ export async function verifyConfigurationAdmission(browser: BrowserCommand, outp
             return window.changeSettingsLanguage('zh-Hans');
         })()`
         );
-        await browser("wait", "--text", code === "rejected" ? "更改被拒绝" : "更改是否保存或生效未确认");
+        await browser("wait", "--text", code === "rejected" ? "更改未被接受" : "无法确认更改是否已保存或生效");
         await browser(
             "eval",
             `(() => {
@@ -413,7 +413,7 @@ export async function verifyConfigurationAdmission(browser: BrowserCommand, outp
         );
         await browser("screenshot", join(output, `configuration-${code}-chinese.png`));
         await browser("eval", "window.changeSettingsLanguage('en')");
-        await browser("wait", "input[aria-label='Maximum history entries']");
+        await browser("wait", "input[aria-label='Maximum entries']");
         await browser(
             "eval",
             `(() => {
@@ -421,8 +421,8 @@ export async function verifyConfigurationAdmission(browser: BrowserCommand, outp
             return true;
         })()`
         );
-        await browser("fill", "input[aria-label='Maximum history entries']", "89");
-        await browser("click", "input[aria-label='Maximum age in days']");
+        await browser("fill", "input[aria-label='Maximum entries']", "89");
+        await browser("click", "input[aria-label='Maximum age (days)']");
         await browser("wait", "--fn", "document.documentElement.dataset.settingsWrites === '2'");
         await browser(
             "eval",

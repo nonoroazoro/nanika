@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { beforeEach, expect, test, vi } from "vitest";
 
 const confirmationMock = vi.hoisted(() => ({
-    confirmAction: vi.fn<() => Promise<boolean>>().mockResolvedValue(true)
+    confirmAction: vi.fn<() => Promise<{ confirmed: boolean; skipFutureConfirmation: boolean; }>>()
+        .mockResolvedValue({ confirmed: true, skipFutureConfirmation: false })
 }));
 
 vi.mock("../../../src/ui/confirmation", () => ({ confirmAction: confirmationMock.confirmAction }));
@@ -24,7 +25,7 @@ import type { ViewInteraction } from "../../../src/types/ViewInteraction";
 beforeEach(() =>
 {
     confirmationMock.confirmAction.mockClear();
-    confirmationMock.confirmAction.mockResolvedValue(true);
+    confirmationMock.confirmAction.mockResolvedValue({ confirmed: true, skipFutureConfirmation: false });
 });
 
 test("maintains O(1) indexed messages, streams chunks, and derives composer/error contracts", async () =>

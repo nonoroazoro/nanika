@@ -4,6 +4,7 @@ import { configurationProperty, configurationSchema } from "../../fixtures/confi
 
 import type { ConfigurationContribution } from "../../src/generated/ConfigurationContribution";
 import type { ExtensionSettings } from "../../src/generated/ExtensionSettings";
+import type { RuntimeExtensionCommand } from "../../src/generated/RuntimeExtensionCommand";
 import type { RuntimeExtensionConfiguration } from "../../src/generated/RuntimeExtensionConfiguration";
 import type { SettingsSnapshot } from "../../src/generated/SettingsSnapshot";
 
@@ -143,6 +144,60 @@ export const currentConfiguration: RuntimeExtensionConfiguration = {
     contribution: configuration
 };
 
+export const clipboardCommands: RuntimeExtensionCommand[] = [
+    {
+        command: "lock",
+        title: {
+            fallback: "Lock Screen",
+            translations: { en: "Lock Screen", "zh-Hans": "锁定屏幕" }
+        },
+        description: {
+            fallback: "Lock this computer",
+            translations: { en: "Lock this computer", "zh-Hans": "锁定这台电脑" }
+        },
+        icon: "lock-keyhole",
+        style: "primary",
+        confirmable: false,
+        enabled: true,
+        requireConfirmation: false
+    },
+    {
+        command: "trash.empty",
+        title: {
+            fallback: "Empty Trash",
+            translations: { en: "Empty Trash", "zh-Hans": "清倒废纸篓" }
+        },
+        description: {
+            fallback: "Permanently delete all items in the Trash",
+            translations: {
+                en: "Permanently delete all items in the Trash",
+                "zh-Hans": "永久删除废纸篓中的所有项目"
+            }
+        },
+        icon: "trash",
+        style: "destructive",
+        confirmable: true,
+        enabled: true,
+        requireConfirmation: true
+    },
+    {
+        command: "shutdown",
+        title: {
+            fallback: "Shut Down",
+            translations: { en: "Shut Down", "zh-Hans": "关机" }
+        },
+        description: {
+            fallback: "Shut down this computer",
+            translations: { en: "Shut down this computer", "zh-Hans": "关闭这台电脑" }
+        },
+        icon: "power",
+        style: "destructive",
+        confirmable: true,
+        enabled: false,
+        requireConfirmation: true
+    }
+];
+
 export const clipboard: ExtensionSettings = {
     id: "nanika.clipboard",
     name: { message: "extension-name" },
@@ -155,6 +210,7 @@ export const clipboard: ExtensionSettings = {
     instanceId: 1,
     lifecycleError: null,
     configurationError: null,
+    commands: new URLSearchParams(location.search).get("state") === "commands" ? clipboardCommands : [],
     application: null,
     configuration: currentConfiguration
 };

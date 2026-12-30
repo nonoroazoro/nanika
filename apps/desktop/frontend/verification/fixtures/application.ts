@@ -19,6 +19,7 @@ export const application: ExtensionSettings = {
     instanceId: 1,
     lifecycleError: null,
     configurationError: null,
+    commands: [],
     configuration: {
         extensionId: applicationScope.extensionId,
         revision: 1,

@@ -4,7 +4,8 @@ const harness = vi.hoisted(() =>
 {
     const subscribers = new Set<(activity: { focused: boolean; visible: boolean; }) => void>();
     return {
-        confirmAction: vi.fn<() => Promise<boolean>>().mockResolvedValue(true),
+        confirmAction: vi.fn<() => Promise<{ confirmed: boolean; skipFutureConfirmation: boolean; }>>()
+            .mockResolvedValue({ confirmed: true, skipFutureConfirmation: false }),
         uiActivity: {
             subscribe(listener: (activity: { focused: boolean; visible: boolean; }) => void): () => void
             {

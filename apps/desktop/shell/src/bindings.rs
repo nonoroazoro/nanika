@@ -95,6 +95,10 @@ fn export() {
         .expect("export SettingsActionRequest");
     crate::settings::SettingsOperationError::export_all(&config)
         .expect("export SettingsOperationError");
+    crate::settings::SaveCommandPreferenceRequest::export_all(&config)
+        .expect("export SaveCommandPreferenceRequest");
+    nanika_host::RuntimeExtensionCommand::export_all(&config)
+        .expect("export RuntimeExtensionCommand");
     crate::settings::SaveSettingsRequest::export_all(&config).expect("export SaveSettingsRequest");
     crate::window::SettingsWindowAction::export_all(&config).expect("export SettingsWindowAction");
     crate::settings::SettingsSearchEntry::export_all(&config).expect("export SettingsSearchEntry");
@@ -227,6 +231,8 @@ impl_dto_contract!(
     crate::launcher::ReadResultsRequest,
     crate::launcher::ReadTextRequest,
     crate::launcher::RootSearchSnapshot,
+    nanika_host::RuntimeExtensionCommand,
+    crate::settings::SaveCommandPreferenceRequest,
     crate::settings::SaveSettingsRequest,
     crate::settings::SettingsActionRequest,
     crate::settings::SettingsApplicationUpdate,
@@ -355,7 +361,8 @@ define_command_contracts!(
     async invoke_context_menu(
         request: crate::launcher::ContextMenuRequest => crate::launcher::ContextMenuRequest,
         action_id: String => String,
-        confirmed: bool => bool
+        confirmed: bool => bool,
+        disable_confirmation: Option<bool> => Option<bool>
     ) -> Result<Option<crate::launcher::ViewEventReceipt>, nanika_host::OperationError>,
     async invoke_settings_action(
         request: crate::settings::SettingsActionRequest => crate::settings::SettingsActionRequest
@@ -406,6 +413,9 @@ define_command_contracts!(
     async read_text(
         request: crate::launcher::ReadTextRequest => crate::launcher::ReadTextRequest
     ) -> Result<nanika_protocol::SourceChunk, nanika_host::OperationError>,
+    async save_command_preference(
+        request: crate::settings::SaveCommandPreferenceRequest => crate::settings::SaveCommandPreferenceRequest
+    ) -> Result<nanika_host::RuntimeExtensionCommand, nanika_host::OperationError>,
     async save_host_settings(
         request: crate::settings::HostSettingsChange => crate::settings::HostSettingsChange
     ) -> Result<crate::settings::SettingsWriteResult<nanika_config::LauncherPreferences>, crate::settings::HostSettingsFailure>,
@@ -636,6 +646,8 @@ import type { PublishQueryRequest } from \"./PublishQueryRequest\";\n\
 import type { ReadResultsRequest } from \"./ReadResultsRequest\";\n\
 import type { ReadTextRequest } from \"./ReadTextRequest\";\n\
 import type { RootSearchSnapshot } from \"./RootSearchSnapshot\";\n\
+import type { RuntimeExtensionCommand } from \"./RuntimeExtensionCommand\";\n\
+import type { SaveCommandPreferenceRequest } from \"./SaveCommandPreferenceRequest\";\n\
 import type { SaveSettingsRequest } from \"./SaveSettingsRequest\";\n\
 import type { SettingsActionRequest } from \"./SettingsActionRequest\";\n\
 import type { SettingsApplicationUpdate } from \"./SettingsApplicationUpdate\";\n\

@@ -7,5 +7,6 @@ export type SettingsSearchTarget =
     | { "kind": "page"; }
     | { "kind": "section"; key: string; }
     | { "kind": "field"; key: string; }
+    | { "kind": "command"; key: string; }
     | { "kind": "action"; key: string; }
     | { "kind": "enabled"; };

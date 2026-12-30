@@ -10,5 +10,8 @@ pub(crate) struct InvokeCandidateRequest {
     pub(crate) extension_id: String,
     pub(crate) entry_id: String,
     pub(crate) action_id: String,
-    pub(crate) invocation: nanika_protocol::ActionInvocation
+    pub(crate) invocation: nanika_protocol::ActionInvocation,
+    #[serde(default)]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional))]
+    pub(crate) disable_confirmation: bool
 }

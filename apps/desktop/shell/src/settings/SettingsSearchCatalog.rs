@@ -141,6 +141,47 @@ impl SettingsSearchCatalog {
             &[],
             "enabled disabled"
         );
+        if !extension.commands.is_empty() {
+            let group_title = nanika_protocol::message("settings-commands", []);
+            let resources =
+                crate::localization::host_resources::resources().expect("validated host resources");
+            let platform = nanika_platform::target_platform().as_str();
+            let mut group_tokens = Vec::new();
+            for locale in [
+                nanika_localization::SupportedLocale::English,
+                nanika_localization::SupportedLocale::SimplifiedChinese
+            ] {
+                if let Ok(formatted) = resources.format(locale, &group_title, platform, 128, false)
+                {
+                    group_tokens.push(normalize_query(&formatted));
+                }
+            }
+            for command in &extension.commands {
+                let mut search_values: Vec<TextValue> = command
+                    .search_values
+                    .iter()
+                    .map(|value| TextValue::new(normalize_query(value)))
+                    .collect();
+                for token in &group_tokens {
+                    search_values.push(TextValue::new(token.clone()));
+                }
+                for name in &info.name_search_values {
+                    search_values.push(TextValue::new(normalize_query(name)));
+                }
+                self.entries.push(SettingsSearchEntry {
+                    page_id: info.id.clone(),
+                    target: SettingsSearchTarget::Command {
+                        key: command.command.clone()
+                    },
+                    title: command.title.clone(),
+                    page_title: info.name.clone(),
+                    group_title: Some(group_title.clone()),
+                    title_resource_scope: info.resource_scope.clone(),
+                    page_resource_scope: info.resource_scope.clone(),
+                    search_values
+                });
+            }
+        }
         // An invalid configuration has no editable rows in the renderer.
         if info.configuration_error.is_some() {
             return;

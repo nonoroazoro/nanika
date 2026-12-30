@@ -155,6 +155,13 @@ export function createSettingsFixtureBridge(search = location.search): {
             const entries: SettingsSearchEntry[] = [
                 { ...base, target: { kind: "page" }, title: activeExtension.name, titleResourceScope: activeScope },
                 { ...base, target: { kind: "enabled" }, title: { message: "settings-enable-extension-title" } },
+                ...activeExtension.commands.map((command): SettingsSearchEntry => ({
+                    ...base,
+                    title: command.title,
+                    groupTitle: { message: "settings-commands" },
+                    titleResourceScope: activeScope,
+                    target: { kind: "command", key: command.command }
+                })),
                 ...Object.entries(activeContribution.properties).map(([key, property]): SettingsSearchEntry => ({
                     ...base,
                     title: property.title,
@@ -199,14 +206,18 @@ export function createSettingsFixtureBridge(search = location.search): {
                     }
                     else
                     {
-                        const owner = (entry.pageResourceScope ?? entry.titleResourceScope) ? resources : host;
+                        const owner =
+                            entry.target.kind !== "command" && (entry.pageResourceScope ?? entry.titleResourceScope)
+                                ? resources
+                                : host;
                         groupText = (["en", "zh-Hans"] as const)
                             .map(locale => owner.format(locale, groupTitle, "macos", 128))
                             .join(" ");
                     }
                 }
                 const prefix = variant === "chat" ? "Chat 对话" : "Clipboard History 剪贴板历史";
-                const text = entry.pageId === "about" ? title : `${prefix} ${groupText} ${title}`;
+                const commandKey = entry.target.kind === "command" ? ` ${entry.target.key}` : "";
+                const text = entry.pageId === "about" ? title : `${prefix} ${groupText} ${title}${commandKey}`;
                 return text.toLowerCase().includes(query.toLowerCase());
             });
         },
@@ -365,8 +376,8 @@ export function createSettingsFixtureBridge(search = location.search): {
                         error: {
                             code: "proxy_not_configured",
                             messages: {
-                                en: "No proxy is configured for this field.",
-                                "zh-Hans": "当前未配置代理。"
+                                en: "Enter a proxy address to test it.",
+                                "zh-Hans": "请先填写要测试的代理地址。"
                             }
                         }
                     });
@@ -379,8 +390,8 @@ export function createSettingsFixtureBridge(search = location.search): {
                         error: {
                             code: "proxy_unreachable",
                             messages: {
-                                en: "Could not reach the configured proxy.",
-                                "zh-Hans": "无法连接到配置的代理。"
+                                en: "Could not connect to the proxy. Check the address and make sure the proxy is running.",
+                                "zh-Hans": "无法连接到代理，请检查地址并确认代理正在运行。"
                             },
                             detail: "127.0.0.1:8888: Connection refused"
                         }
@@ -441,6 +452,28 @@ export function createSettingsFixtureBridge(search = location.search): {
                 key: request.key,
                 result: { status: "completed", revision, values, saved: values, effective: values, error: null }
             };
+        },
+        saveCommandPreference: async request =>
+        {
+            const target = settings.extensions
+                .flatMap(extension =>
+                {
+                    return extension.id === request.extensionId ? extension.commands : [];
+                })
+                .find(command => command.command === request.command);
+            if (!target)
+            {
+                throw new Error(`Unknown fixture command: ${request.command}`);
+            }
+            const next = {
+                ...target,
+                enabled: request.enabled ?? target.enabled,
+                requireConfirmation: target.confirmable
+                    ? (request.requireConfirmation ?? target.requireConfirmation)
+                    : false
+            };
+            Object.assign(target, next);
+            return structuredClone(next);
         },
         pickDirectory: async () =>
         {

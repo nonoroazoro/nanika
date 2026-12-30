@@ -30,7 +30,7 @@ async function _verifySidebarAndDetailScroll(browser: BrowserCommand): Promise<v
     await openVerifiedSurface(
         browser,
         "?surface=settings&state=scroll-layout",
-        "input[aria-label='Maximum history entries']"
+        "input[aria-label='Maximum entries']"
     );
     await browser("set", "viewport", "620", "460");
     await browser("fill", ".sidebar input", "Clipboard");
@@ -173,7 +173,7 @@ async function _verifyDefaultAndGeneralControls(browser: BrowserCommand): Promis
     await openVerifiedSurface(
         browser,
         "?surface=settings",
-        "input[aria-label='Maximum history entries']"
+        "input[aria-label='Maximum entries']"
     );
     await browser("set", "viewport", "920", "680");
 
@@ -187,12 +187,12 @@ async function _verifyDefaultAndGeneralControls(browser: BrowserCommand): Promis
                 "button",
                 "click",
                 "--name",
-                "\u2068Maximum history entries\u2069: Unlimited",
+                "\u2068Maximum entries\u2069: Unlimited",
                 "--exact"
             );
         },
-        waitForFn: "document.querySelector('input[aria-label=\"Maximum history entries\"]')?.readOnly === true",
-        lockedSelectors: [".sidebar", "input[aria-label='Maximum history entries']"],
+        waitForFn: "document.querySelector('input[aria-label=\"Maximum entries\"]')?.readOnly === true",
+        lockedSelectors: [".sidebar", "input[aria-label='Maximum entries']"],
         viewportWidthSelector: ".settings-detail .scroll-viewport"
     });
 
@@ -202,8 +202,8 @@ async function _verifyDefaultAndGeneralControls(browser: BrowserCommand): Promis
         {
             await browser("find", "role", "button", "click", "--name", "Use limit");
         },
-        waitForFn: "document.querySelector('input[aria-label=\"Maximum history entries\"]')?.readOnly === false",
-        lockedSelectors: [".sidebar", "input[aria-label='Maximum history entries']"],
+        waitForFn: "document.querySelector('input[aria-label=\"Maximum entries\"]')?.readOnly === false",
+        lockedSelectors: [".sidebar", "input[aria-label='Maximum entries']"],
         viewportWidthSelector: ".settings-detail .scroll-viewport"
     });
 
@@ -430,7 +430,7 @@ async function _verifyHostErrorDismissal(browser: BrowserCommand): Promise<void>
     await openVerifiedSurface(
         browser,
         "?surface=settings&state=invocation-error",
-        "input[aria-label='Maximum history entries']"
+        "input[aria-label='Maximum entries']"
     );
     await browser("set", "viewport", "920", "680");
     await browser("find", "role", "button", "click", "--name", "Clear", "--exact");

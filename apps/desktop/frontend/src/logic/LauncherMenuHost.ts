@@ -17,7 +17,12 @@ export interface LauncherMenuHost
     readonly disposed: boolean;
     readonly navigation: NavigationSnapshot;
     readonly viewPresentation: ExtensionPresentation | null;
-    invokeCandidateFromMenu(request: ContextMenuRequest, actionId: string, confirmed: boolean): Promise<void>;
+    invokeCandidateFromMenu(
+        request: ContextMenuRequest,
+        actionId: string,
+        confirmed: boolean,
+        disableConfirmation?: boolean
+    ): Promise<void>;
     invokeConfigurationMenuAction(
         request: Parameters<NanikaBridge["invokeConfigurationMenu"]>[0],
         operation: Parameters<NanikaBridge["invokeConfigurationMenu"]>[1]

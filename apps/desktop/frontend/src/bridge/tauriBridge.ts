@@ -31,8 +31,13 @@ export const tauriBridge: NanikaBridge = {
     },
     readKeyboardLayout: async () => invokeCommand("read_keyboard_layout"),
     readContextMenu: async request => invokeCommand("read_context_menu", { request }),
-    invokeContextMenu: async (request, actionId, confirmed) =>
-        invokeCommand("invoke_context_menu", { request, actionId, confirmed }),
+    invokeContextMenu: async (request, actionId, confirmed, disableConfirmation) =>
+        invokeCommand("invoke_context_menu", {
+            request,
+            actionId,
+            confirmed,
+            disableConfirmation: disableConfirmation ? true : null
+        }),
     openSession: async (listener, onError) =>
     {
         _rangeSequence = 0;

@@ -6,6 +6,7 @@ import type { ResourceSet } from "./ResourceSet";
 import type { ConfigurationContribution } from "../generated/ConfigurationContribution";
 import type { ExtensionResourceScope } from "../generated/ExtensionResourceScope";
 import type { LocalizedText } from "../generated/LocalizedText";
+import type { RuntimeExtensionCommand } from "../generated/RuntimeExtensionCommand";
 import type { SupportedLocale } from "../generated/SupportedLocale";
 import type { TargetPlatform } from "../generated/TargetPlatform";
 
@@ -29,7 +30,8 @@ export class ExtensionPresentation
         scope: ExtensionResourceScope | undefined,
         resources: ResourceSet | undefined,
         platform: TargetPlatform,
-        configuration?: ConfigurationContribution
+        configuration?: ConfigurationContribution,
+        commands?: RuntimeExtensionCommand[]
     )
     {
         if (
@@ -42,7 +44,8 @@ export class ExtensionPresentation
         this.resources = resources;
         this._nameKey = JSON.stringify(name);
         this._platform = platform;
-        this._key = JSON.stringify([extensionId, name, scope, platform, configuration]);
+        const commandKey = commands?.map(command => [command.command, command.title, command.description]);
+        this._key = JSON.stringify([extensionId, name, scope, platform, configuration, commandKey]);
         const names = { en: "", "zh-Hans": "" };
         for (const locale of ["en", "zh-Hans"] as const)
         {
@@ -93,6 +96,14 @@ export class ExtensionPresentation
             for (const group of configuration.quickMenu)
             {
                 this._prepare(group.title, 128);
+            }
+        }
+        if (commands)
+        {
+            for (const command of commands)
+            {
+                this._prepare(command.title, 128);
+                this._prepare(command.description, 512);
             }
         }
     }
@@ -149,10 +160,12 @@ export class ExtensionPresentation
         name: LocalizedText,
         scope: ExtensionResourceScope | undefined,
         platform: TargetPlatform,
-        configuration?: ConfigurationContribution
+        configuration?: ConfigurationContribution,
+        commands?: RuntimeExtensionCommand[]
     ): boolean
     {
-        return this._key === JSON.stringify([extensionId, name, scope, platform, configuration]);
+        const commandKey = commands?.map(command => [command.command, command.title, command.description]);
+        return this._key === JSON.stringify([extensionId, name, scope, platform, configuration, commandKey]);
     }
 
     private _prepare(text: LocalizedText, maximum: number): void

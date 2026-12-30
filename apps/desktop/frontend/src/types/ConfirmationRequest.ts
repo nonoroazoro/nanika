@@ -6,4 +6,5 @@ export interface ConfirmationRequest
     content: () => ConfirmationContent;
     destructive?: boolean;
     icon?: ResultIcon | null;
+    skipOption?: { label: () => string; };
 }

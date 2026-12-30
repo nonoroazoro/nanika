@@ -11,9 +11,9 @@ use crate::launcher::{
 };
 use crate::localization::{LocalizationResourceRequest, host_resources};
 use crate::settings::{
-    HostSettings, HostSettingsChange, HostSettingsFailure, SaveSettingsRequest,
-    SettingsActionRequest, SettingsApplicationUpdate, SettingsOperationError, SettingsSearchEntry,
-    SettingsSnapshot, SettingsWriteResult, validate_settings_request
+    HostSettings, HostSettingsChange, HostSettingsFailure, SaveCommandPreferenceRequest,
+    SaveSettingsRequest, SettingsActionRequest, SettingsApplicationUpdate, SettingsOperationError,
+    SettingsSearchEntry, SettingsSnapshot, SettingsWriteResult, validate_settings_request
 };
 use crate::window::{
     FilePicker, LauncherVisibilityAction, SettingsWindow, SettingsWindowAction, settings_window,
@@ -98,14 +98,20 @@ pub(crate) async fn invoke_context_menu(
     window: tauri::WebviewWindow,
     request: ContextMenuRequest,
     action_id: String,
-    confirmed: bool
+    confirmed: bool,
+    disable_confirmation: Option<bool>
 ) -> Result<Option<ViewEventReceipt>, OperationError> {
     authorize_launcher(&window)?;
     _run_op(Code::InvocationUnconfirmed, move || {
         window
             .state::<DesktopState>()
             .launcher()
-            .invoke_menu_action(&request, action_id, confirmed)
+            .invoke_menu_action(
+                &request,
+                action_id,
+                confirmed,
+                disable_confirmation.unwrap_or(false)
+            )
     })
     .await
 }
@@ -483,6 +489,21 @@ pub(crate) async fn pick_settings_directory(
             .settings()
             .validate_directory_value(&extension_id, &key, false, &path)?;
         Ok(Some(path))
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn save_command_preference(
+    window: tauri::WebviewWindow,
+    request: SaveCommandPreferenceRequest
+) -> Result<nanika_host::RuntimeExtensionCommand, OperationError> {
+    authorize_settings(&window)?;
+    let app = window.app_handle().clone();
+    _run_op(Code::PreferencesSaveFailed, move || {
+        app.state::<DesktopState>()
+            .settings()
+            .save_command_preference(request)
     })
     .await
 }

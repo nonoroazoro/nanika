@@ -3,6 +3,7 @@ import type { ExtensionResourceScope } from "./ExtensionResourceScope";
 import type { LifecycleError } from "./LifecycleError";
 import type { LocalizedText } from "./LocalizedText";
 import type { OperationError } from "./OperationError";
+import type { RuntimeExtensionCommand } from "./RuntimeExtensionCommand";
 import type { RuntimeExtensionConfiguration } from "./RuntimeExtensionConfiguration";
 import type { RuntimeExtensionState } from "./RuntimeExtensionState";
 
@@ -12,6 +13,7 @@ import type { RuntimeExtensionState } from "./RuntimeExtensionState";
 export type ExtensionLifecycle = {
     iconUrl: string;
     configuration: RuntimeExtensionConfiguration | null;
+    commands: Array<RuntimeExtensionCommand>;
     id: string;
     name: LocalizedText;
     resourceScope?: ExtensionResourceScope;

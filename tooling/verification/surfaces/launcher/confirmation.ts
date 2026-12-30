@@ -125,3 +125,84 @@ export async function verifyConfirmationInterruption(browser: BrowserCommand): P
         "(() => { if (document.body.inert || document.activeElement.matches('input')) throw new Error('Stale exit restored focus after interruption'); return true; })()"
     );
 }
+
+/**
+ * Verify the skippable confirmation checkbox ignores Escape and forwards opt-out only when confirmed.
+ * @param browser Headless browser command runner
+ */
+export async function verifyConfirmationSkipOption(browser: BrowserCommand): Promise<void>
+{
+    const search = "input[aria-label='Search for apps and commands']";
+    await browser("fill", search, "Empty");
+    await browser("wait", ".results[aria-busy=false] [role=option][aria-selected=true]");
+    await browser("press", "Enter");
+    await browser("wait", "[role=alertdialog] [role=checkbox]");
+    await browser(
+        "eval",
+        `(async () => {
+        const root = document.documentElement;
+        delete root.dataset.confirmationAtInvoke;
+        const checkbox = document.querySelector('[role=alertdialog] [role=checkbox]');
+        if (!checkbox || checkbox.getAttribute('aria-checked') !== 'false') {
+            throw new Error('Expected unchecked skip-confirmation checkbox');
+        }
+        const initialCount = Number(root.dataset.invocationCount ?? 0);
+        window.skipEscapeInitialCount = initialCount;
+        checkbox.click();
+        await new Promise(requestAnimationFrame);
+        if (checkbox.getAttribute('aria-checked') !== 'true') {
+            throw new Error('Skip-confirmation checkbox did not toggle on');
+        }
+        return true;
+    })()`
+    );
+    await browser("press", "Escape");
+    await browser("wait", "--fn", "!document.querySelector('[role=alertdialog]')");
+    await browser(
+        "eval",
+        `(() => {
+        const root = document.documentElement;
+        if (Number(root.dataset.invocationCount ?? 0) !== window.skipEscapeInitialCount) {
+            throw new Error('Escape after checking skip option must not invoke');
+        }
+        if (root.dataset.confirmationAtInvoke) {
+            throw new Error('Escape after checking skip option must not record confirmation');
+        }
+        return true;
+    })()`
+    );
+
+    await browser("press", "Enter");
+    await browser("wait", "[role=alertdialog] [role=checkbox]");
+    await browser(
+        "eval",
+        `(async () => {
+        const checkbox = document.querySelector('[role=alertdialog] [role=checkbox]');
+        if (checkbox.getAttribute('aria-checked') !== 'false') {
+            throw new Error('Reopening confirmation must reset skip checkbox');
+        }
+        checkbox.click();
+        await new Promise(requestAnimationFrame);
+        if (checkbox.getAttribute('aria-checked') !== 'true') {
+            throw new Error('Skip-confirmation checkbox did not toggle on before confirm');
+        }
+        const confirm = [...document.querySelectorAll('[role=alertdialog] button')]
+            .find(button => button.textContent?.trim() === 'Empty Trash');
+        if (!confirm) throw new Error('Missing Empty Trash confirm button');
+        confirm.click();
+        return true;
+    })()`
+    );
+    await browser("wait", "--fn", "!document.querySelector('[role=alertdialog]')");
+    await browser(
+        "eval",
+        `(() => {
+        const raw = document.documentElement.dataset.confirmationAtInvoke;
+        const receipt = raw ? JSON.parse(raw) : null;
+        if (!receipt?.confirmed || !receipt?.disableConfirmation) {
+            throw new Error('Confirming with skip checked must pass disableConfirmation: true, got ' + raw);
+        }
+        return true;
+    })()`
+    );
+}

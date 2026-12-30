@@ -6,6 +6,7 @@ import { onDestroy } from "svelte";
 import ActionSymbol from "../extensions/ActionSymbol.svelte";
 import ExtensionIcon from "../extensions/ExtensionIcon.svelte";
 import Button from "./Button.svelte";
+import Checkbox from "./Checkbox.svelte";
 import { closeConfirmation, confirmation, interruptConfirmation } from "../../ui/confirmation";
 import type { ConfirmationRequest } from "../../types/ConfirmationRequest";
 import type { ConfirmationContent } from "../../types/ConfirmationContent";
@@ -14,8 +15,10 @@ let displayed = $state<
     (ConfirmationContent & Pick<ConfirmationRequest, "icon" | "destructive"> & {
         cancelLabel: string;
         fallbackLabel: string;
+        skipLabel: string | null;
     }) | null
 >(null);
+let skipFutureConfirmation = $state(false);
 let activeRequest: ConfirmationRequest | null = null;
 let confirmButton = $state<HTMLButtonElement>();
 let returnFocus: HTMLElement | null = null;
@@ -28,6 +31,7 @@ $effect(() =>
         if (activeRequest !== $confirmation)
         {
             activeRequest = $confirmation;
+            skipFutureConfirmation = false;
             returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         }
         // A decision clears the request; its captured presentation remains through exit.
@@ -36,7 +40,8 @@ $effect(() =>
             icon: $confirmation.icon,
             destructive: $confirmation.destructive,
             cancelLabel: localization.text({ message: "action-cancel" }),
-            fallbackLabel: localization.text({ message: "action-confirm" })
+            fallbackLabel: localization.text({ message: "action-confirm" }),
+            skipLabel: $confirmation.skipOption?.label() ?? null
         };
     }
     else
@@ -48,7 +53,7 @@ onDestroy(_interrupt);
 
 function _close(confirmed: boolean): void
 {
-    const complete = closeConfirmation(confirmed);
+    const complete = closeConfirmation(confirmed, confirmed && skipFutureConfirmation);
     if (!complete)
     {
         return;
@@ -165,6 +170,20 @@ function _keydown(event: KeyboardEvent): void
                             displayed.message
                         }</AlertDialog.Description>
                     {/if}
+                    {#if displayed?.skipLabel}
+                        <label class="confirmation-skip" for="confirmation-skip-checkbox">
+                            <Checkbox
+                                id="confirmation-skip-checkbox"
+                                checked={skipFutureConfirmation}
+                                label={displayed.skipLabel}
+                                onChange={checked =>
+                                {
+                                    skipFutureConfirmation = checked;
+                                }}
+                            />
+                            <span>{displayed.skipLabel}</span>
+                        </label>
+                    {/if}
                 </div>
             </div>
             <div class="confirmation-actions">
@@ -199,5 +218,6 @@ function _keydown(event: KeyboardEvent): void
 
 .confirmation-content { display: flex; align-items: flex-start; gap: var(--space-4); padding: var(--space-6) var(--space-5); }
 .confirmation-copy { min-width: 0; flex: 1; }
+.confirmation-skip { display: inline-flex; align-items: center; gap: 6px; margin-top: var(--space-3); margin-inline-start: -4px; color: var(--text-secondary); font-size: var(--font-control); line-height: 1.35; cursor: pointer; -webkit-user-select: none; user-select: none; }
 .confirmation-icon { --icon-size: 2rem; --action-symbol-size: 1.375rem; display: grid; place-items: center; width: 2rem; height: 2rem; flex-shrink: 0; }
 </style>

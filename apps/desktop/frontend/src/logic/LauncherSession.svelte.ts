@@ -420,13 +420,14 @@ export class LauncherSession implements LauncherMenuHost
             };
             const prepared = this._rootPresentations.get(result.extensionId)?.presentation;
             let confirmedInvocation: "confirmed" | "default" | "explicit" | null;
+            let disableConfirmation = false;
             if (action.confirmation_title)
             {
                 if (!prepared)
                 {
                     return;
                 }
-                confirmedInvocation = await confirmActionInvocation({
+                const decision = await confirmActionInvocation({
                     action,
                     confirmationTitle: action.confirmation_title,
                     presentation: prepared,
@@ -438,6 +439,8 @@ export class LauncherSession implements LauncherMenuHost
                         && this.rootSearch.resultRevision === request.resultRevision
                         && this._application?.sessionId === request.sessionId
                 });
+                confirmedInvocation = decision?.invocation ?? null;
+                disableConfirmation = decision?.disableConfirmation ?? false;
             }
             else
             {
@@ -449,7 +452,8 @@ export class LauncherSession implements LauncherMenuHost
             }
             const revision = await this._bridge.invokeCandidate({
                 ...request,
-                invocation: confirmedInvocation
+                invocation: confirmedInvocation,
+                ...(disableConfirmation ? { disableConfirmation: true } : {})
             });
             if (this._navigation.revision < revision)
             {
@@ -476,7 +480,8 @@ export class LauncherSession implements LauncherMenuHost
     async invokeCandidateFromMenu(
         request: ContextMenuRequest,
         actionId: string,
-        confirmed: boolean
+        confirmed: boolean,
+        disableConfirmation = false
     ): Promise<void>
     {
         if (this._invoking || this._pendingInvocationRevision !== null)
@@ -487,7 +492,7 @@ export class LauncherSession implements LauncherMenuHost
         this._operationFailure = null;
         try
         {
-            const receipt = await this._bridge.invokeContextMenu(request, actionId, confirmed);
+            const receipt = await this._bridge.invokeContextMenu(request, actionId, confirmed, disableConfirmation);
             if (receipt && this._navigation.revision < receipt.navigationRevision)
             {
                 this._pendingInvocationRevision = Math.max(

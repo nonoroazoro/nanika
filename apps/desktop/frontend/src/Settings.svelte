@@ -51,6 +51,10 @@ onMount(() =>
 
 function _revealAnchor(_page: string, target: SettingsSearchTarget, anchor: string): boolean
 {
+    if (target.kind === "command" && extensionPage?.clearCommandFilter())
+    {
+        flushSync();
+    }
     const element = document.getElementById(anchor);
     if (!element || !detailViewport?.contains(element))
     {
@@ -116,7 +120,7 @@ function _searchKeydown(event: KeyboardEvent): void
 
 <svelte:window onkeydown={_searchKeydown} />
 
-<div class="settings-window" class:maximized={controller.maximized} class:native-controls={!controller.customControls}>
+<div class={["settings-window", { maximized: controller.maximized, "native-controls": !controller.customControls }]}>
     {#if controller.customControls}
         <SettingsTitleBar
             maximized={controller.maximized}
@@ -260,18 +264,22 @@ function _searchKeydown(event: KeyboardEvent): void
                         {:else if controller.selection === "about" && controller.snapshot}
                             <AboutSettings version={controller.snapshot.version} />
                         {:else if controller.selected}
-                            {@const selectedExtension = controller.selected}
+                            {const selectedExtension = $derived(controller.selected)}
                             <ExtensionSettingsPage
                                 bind:this={extensionPage}
                                 extension={selectedExtension}
                                 resourceOrigin={controller.snapshot?.resourceOrigin ?? ""}
+                                platform={controller.snapshot?.platform ?? null}
                                 state={controller.selectedState}
                                 presentation={controller.presentations.get(selectedExtension.id)!}
                                 toggling={controller.toggling.has(selectedExtension.id)}
                                 togglingStartedAt={controller.toggling.get(selectedExtension.id)}
                                 groups={controller.groups}
                                 text={(value, scope) => controller.text(value, scope)}
+                                busyCommands={controller.busyCommandsFor(selectedExtension.id)}
+                                commandErrors={controller.commandErrorsFor(selectedExtension.id)}
                                 onToggleEnabled={(id, enabled) => controller.setEnabled(id, enabled)}
+                                onSaveCommand={(command, patch) => controller.saveCommandPreference(selectedExtension.id, command, patch)}
                                 onPickDirectory={(extensionId, key) => controller.pickDirectory(extensionId, key)}
                                 onInvokeAction={(extensionId, instanceId, actionId, confirmed) =>
                                 controller.invokeAction({

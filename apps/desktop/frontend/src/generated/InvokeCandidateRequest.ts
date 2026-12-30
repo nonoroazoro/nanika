@@ -9,4 +9,5 @@ export type InvokeCandidateRequest = {
     entryId: string;
     actionId: string;
     invocation: ActionInvocation;
+    disableConfirmation?: boolean;
 };

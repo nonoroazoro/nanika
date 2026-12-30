@@ -69,6 +69,7 @@ export const chat: ExtensionSettings = {
     instanceId: 1,
     lifecycleError: null,
     configurationError: null,
+    commands: [],
     application: null,
     configuration: {
         extensionId: chatScope.extensionId,

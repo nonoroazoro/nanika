@@ -40,7 +40,8 @@ export interface NanikaBridge
     invokeContextMenu(
         request: ContextMenuRequest,
         actionId: string,
-        confirmed: boolean
+        confirmed: boolean,
+        disableConfirmation?: boolean
     ): Promise<ViewEventReceipt | null>;
     openSession(
         listener: (snapshot: RootSearchSnapshot) => Promise<void> | void,

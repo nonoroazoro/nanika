@@ -52,7 +52,7 @@ async function _invoke(item: SettingsAction): Promise<void>
     try
     {
         const prepared = presentation;
-        const confirmed = item.action.confirmation_title
+        const outcome = item.action.confirmation_title
             ? await confirmAction({
                 content: () => ({
                     title: prepared.actions.text(item.action.confirmation_title!, localization.locale),
@@ -64,15 +64,15 @@ async function _invoke(item: SettingsAction): Promise<void>
                 destructive: item.action.style === "destructive",
                 icon: item.action.icon ? { kind: "symbol", name: item.action.icon } : { kind: "image", url: iconUrl }
             })
-            : false;
+            : { confirmed: false, skipFutureConfirmation: false };
         if (
             !alive || disabled || !actions.includes(item) || !item.action.enabled
-            || (item.action.confirmation_title && !confirmed)
+            || (item.action.confirmation_title && !outcome.confirmed)
         )
         {
             return;
         }
-        await onInvoke(item.action.id, confirmed);
+        await onInvoke(item.action.id, outcome.confirmed);
     }
     catch (error)
     {
@@ -101,7 +101,7 @@ async function _invoke(item: SettingsAction): Promise<void>
         </h2>
         <div class="fields">
             {#each group.entries as item (item.action.id)}
-                {@const actionTitle = presentation.actions.text(item.action.title, localization.locale)}
+                {const actionTitle = $derived(presentation.actions.text(item.action.title, localization.locale))}
                 <section
                     class="property scalar settings-search-target"
                     id={settingsAnchor(extensionId, { kind: "action", key: item.action.id })}

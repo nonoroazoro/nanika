@@ -193,7 +193,7 @@ fn descriptions_do_not_admit_unrelated_fuzzy_matches() {
         .properties
         .get_mut("folders")
         .unwrap()
-        .description = Some("Search these folders in addition to your system applications.".into());
+        .description = Some("Also search these folders for applications.".into());
     let results = SettingsSearchCatalog::new(&[extension]).search("them");
     assert_eq!(results.len(), 1);
     assert_eq!(_text(&results[0].title), "Theme");
@@ -268,7 +268,8 @@ fn _extension() -> ExtensionLifecycle {
             values: BTreeMap::from([("folders".into(), serde_json::json!("private-secret"))]),
             saved: BTreeMap::new(),
             effective: None
-        })
+        }),
+        commands: Vec::new()
     }
 }
 
@@ -576,4 +577,43 @@ fn advanced_fields_sort_last_within_group_and_inline_actions_stay_excluded_from_
             )
         ]
     );
+}
+
+#[test]
+fn extension_commands_are_indexed_without_leaking_search_values() {
+    let mut extension = _extension();
+    let command = nanika_host::RuntimeExtensionCommand {
+        command: "trash.empty".into(),
+        title: "Empty Trash".into(),
+        description: "Permanently remove items".into(),
+        icon: Some(nanika_protocol::ActionIcon::Trash),
+        package_icon: None,
+        style: nanika_protocol::ActionStyle::Destructive,
+        confirmable: true,
+        enabled: false,
+        require_confirmation: true,
+        search_values: vec![
+            "Empty Trash".into(),
+            "清倒废纸篓".into(),
+            "trash.empty".into(),
+        ]
+    };
+    let serialized = serde_json::to_value(&command).expect("serialize command");
+    assert!(serialized.get("searchValues").is_none());
+    extension.commands.push(command);
+
+    let catalog = SettingsSearchCatalog::new(&[extension]);
+    for query in ["trash", "废纸篓", "commands", "命令"] {
+        let results = catalog.search(query);
+        assert!(
+            results.iter().any(|entry| {
+                entry.target
+                    == SettingsSearchTarget::Command {
+                        key: "trash.empty".into()
+                    }
+                    && entry.group_title == Some(nanika_protocol::message("settings-commands", []))
+            }),
+            "expected trash.empty command for query {query:?}, got {results:?}"
+        );
+    }
 }

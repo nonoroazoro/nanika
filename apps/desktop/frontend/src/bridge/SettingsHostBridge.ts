@@ -3,6 +3,8 @@ import type { HostSettingsChange } from "../generated/HostSettingsChange";
 import type { LauncherPreferences } from "../generated/LauncherPreferences";
 import type { LocalizationResourceRequest } from "../generated/LocalizationResourceRequest";
 import type { PreparedResources } from "../generated/PreparedResources";
+import type { RuntimeExtensionCommand } from "../generated/RuntimeExtensionCommand";
+import type { SaveCommandPreferenceRequest } from "../generated/SaveCommandPreferenceRequest";
 import type { SaveSettingsRequest } from "../generated/SaveSettingsRequest";
 import type { SettingsActionRequest } from "../generated/SettingsActionRequest";
 import type { SettingsApplicationUpdate } from "../generated/SettingsApplicationUpdate";
@@ -30,5 +32,6 @@ export interface SettingsHostBridge
     setEnabled(extensionId: string, enabled: boolean): Promise<void>;
     invokeAction(request: SettingsActionRequest): Promise<void>;
     save(request: SaveSettingsRequest): Promise<SettingsApplicationUpdate>;
+    saveCommandPreference(request: SaveCommandPreferenceRequest): Promise<RuntimeExtensionCommand>;
     pickDirectory(extensionId: string, key: string): Promise<string | null>;
 }

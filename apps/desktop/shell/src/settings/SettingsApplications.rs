@@ -47,6 +47,7 @@ impl SettingsApplications {
             .into_iter()
             .map(|configuration| (configuration.extension_id.clone(), configuration))
             .collect::<BTreeMap<_, _>>();
+        let mut commands = runtime.extension_commands();
         let current = infos
             .into_iter()
             .map(|info| ExtensionLifecycle {
@@ -56,6 +57,7 @@ impl SettingsApplications {
                     info.icon_hash.as_deref()
                 ),
                 configuration: configurations.remove(&info.id),
+                commands: commands.remove(&info.id).unwrap_or_default(),
                 info
             })
             .collect::<Vec<_>>();

@@ -20,26 +20,25 @@ test("concurrent requests cannot replace the reviewed operation", async () =>
         content: () => ({ title: "Clear history?", label: "Clear", message: "Cannot be undone." })
     });
     expect(confirmationPending()).toBe(true);
-    expect(await confirmAction({ content: () => ({ title: "Shut down?", label: "Shut down", message: "" }) })).toBe(
-        false
-    );
+    expect(await confirmAction({ content: () => ({ title: "Shut down?", label: "Shut down", message: "" }) }))
+        .toEqual({ confirmed: false, skipFutureConfirmation: false });
     expect(get(confirmation)?.content().title).toBe("Clear history?");
-    closeConfirmation(true)?.();
+    closeConfirmation(true, true)?.();
     interruptConfirmation();
-    expect(await first).toBe(true);
+    expect(await first).toEqual({ confirmed: true, skipFutureConfirmation: true });
     expect(confirmationPending()).toBe(false);
     expect(get(confirmation)).toBeNull();
 });
 
-test("cancellation releases the slot and never confirms a later request", async () =>
+test("cancellation releases the slot, clears skip opt-out, and never confirms a later request", async () =>
 {
     const first = confirmAction({ content: () => ({ title: "Clear?", label: "Clear", message: "" }) });
-    closeConfirmation(false)?.();
-    expect(await first).toBe(false);
+    closeConfirmation(false, true)?.();
+    expect(await first).toEqual({ confirmed: false, skipFutureConfirmation: false });
     const second = confirmAction({ content: () => ({ title: "Reset?", label: "Reset", message: "" }) });
     expect(get(confirmation)?.content().title).toBe("Reset?");
     closeConfirmation(false)?.();
-    expect(await second).toBe(false);
+    expect(await second).toEqual({ confirmed: false, skipFutureConfirmation: false });
 });
 
 test.each([true, false])("decision %s stays pending and immutable until the exit completes", async decision =>
@@ -56,11 +55,12 @@ test.each([true, false])("decision %s stays pending and immutable until the exit
     expect(confirmationPending()).toBe(true);
     expect(closeConfirmation(!decision)).toBeNull();
     expect(closeConfirmation(decision)).toBeNull();
-    expect(await confirmAction({ content: () => ({ title: "Reset?", label: "Reset", message: "" }) })).toBe(false);
+    expect(await confirmAction({ content: () => ({ title: "Reset?", label: "Reset", message: "" }) }))
+        .toEqual({ confirmed: false, skipFutureConfirmation: false });
     expect(completed).toBe(false);
     finishExit?.();
     finishExit?.();
-    expect(await first).toBe(decision);
+    expect(await first).toEqual({ confirmed: decision, skipFutureConfirmation: false });
     expect(confirmationPending()).toBe(false);
 });
 
@@ -69,20 +69,20 @@ test.each([true, false])("interruption preserves decision %s without affecting a
     const first = confirmAction({ content: () => ({ title: "Clear?", label: "Clear", message: "" }) });
     const finishExit = closeConfirmation(decision);
     interruptConfirmation();
-    expect(await first).toBe(decision);
+    expect(await first).toEqual({ confirmed: decision, skipFutureConfirmation: false });
     const second = confirmAction({ content: () => ({ title: "Reset?", label: "Reset", message: "" }) });
     finishExit?.();
     expect(confirmationPending()).toBe(true);
     expect(get(confirmation)?.content().title).toBe("Reset?");
     interruptConfirmation();
-    expect(await second).toBe(false);
+    expect(await second).toEqual({ confirmed: false, skipFutureConfirmation: false });
 });
 
 test("interrupting an unanswered modal cancels it and releases the slot", async () =>
 {
     const pending = confirmAction({ content: () => ({ title: "Clear?", label: "Clear", message: "" }) });
     interruptConfirmation();
-    expect(await pending).toBe(false);
+    expect(await pending).toEqual({ confirmed: false, skipFutureConfirmation: false });
     expect(confirmationPending()).toBe(false);
     expect(get(confirmation)).toBeNull();
     expect(closeConfirmation(true)).toBeNull();

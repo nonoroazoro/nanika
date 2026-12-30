@@ -10,6 +10,7 @@ import { localization } from "../localization/state.svelte";
 import { settingsAnchor } from "./anchor";
 import DirectoryList from "./DirectoryList.svelte";
 import { settingsErrorText } from "./error-presentation";
+import ExtensionCommandsSection from "./ExtensionCommandsSection.svelte";
 import ExtensionStatus from "./ExtensionStatus.svelte";
 import InlinePropertyAction from "./InlinePropertyAction.svelte";
 import { propertyGroups } from "./properties";
@@ -23,7 +24,9 @@ import type { ConfigurationProperty } from "../generated/ConfigurationProperty";
 import type { ExtensionResourceScope } from "../generated/ExtensionResourceScope";
 import type { ExtensionSettings } from "../generated/ExtensionSettings";
 import type { LocalizedText } from "../generated/LocalizedText";
+import type { OperationError } from "../generated/OperationError";
 import type { SettingsAction } from "../generated/SettingsAction";
+import type { TargetPlatform } from "../generated/TargetPlatform";
 import type { ExtensionPresentation } from "../localization/ExtensionPresentation";
 import type { ExtensionSettingsState } from "./ExtensionSettingsState.svelte";
 import type { InlinePropertyActionState } from "./SettingsController.svelte";
@@ -32,6 +35,7 @@ import type { SettingsError } from "./SettingsError";
 const {
     extension,
     resourceOrigin = "",
+    platform = null,
     state,
     presentation,
     toggling,
@@ -39,7 +43,10 @@ const {
     groups,
     text,
     inlineActionState,
+    busyCommands,
+    commandErrors,
     onToggleEnabled,
+    onSaveCommand,
     onPickDirectory,
     onInvokeAction,
     onInvokeInlineAction,
@@ -49,6 +56,7 @@ const {
 }: {
     extension: ExtensionSettings;
     resourceOrigin?: string;
+    platform?: TargetPlatform | null;
     state: ExtensionSettingsState | undefined;
     presentation: ExtensionPresentation;
     toggling: boolean;
@@ -56,7 +64,13 @@ const {
     groups: ReturnType<typeof propertyGroups>;
     text: (value: LocalizedText, scope?: ExtensionResourceScope) => string;
     inlineActionState?: (key: string) => InlinePropertyActionState | undefined;
+    busyCommands?: ReadonlySet<string>;
+    commandErrors?: ReadonlyMap<string, OperationError>;
     onToggleEnabled: (id: string, enabled: boolean) => Promise<void>;
+    onSaveCommand?: (
+        command: string,
+        patch: { enabled?: boolean; requireConfirmation?: boolean; }
+    ) => Promise<void>;
     onPickDirectory: (extensionId: string, key: string) => Promise<string | null>;
     onInvokeAction: (extensionId: string, instanceId: number, actionId: string, confirmed: boolean) => Promise<void>;
     onInvokeInlineAction?: (key: string, actionId: string) => Promise<void>;
@@ -69,6 +83,7 @@ const values = $derived(state?.values ?? {});
 const savedValues = $derived(state?.saved ?? {});
 const openGroups = new SvelteSet<string>();
 const instantGroups = new SvelteSet<string>();
+const _commandsSection: { current?: ReturnType<typeof ExtensionCommandsSection>; } = {};
 // eslint-disable-next-line svelte/prefer-svelte-reactivity
 const _seenErrors = new Map<string, unknown>();
 let _trackedExtensionId = "";
@@ -163,6 +178,12 @@ export function openAdvancedForKey(key: string): boolean
     return false;
 }
 
+/** Clears the commands filter so sidebar search can reveal a filtered command row. */
+export function clearCommandFilter(): boolean
+{
+    return Boolean(_commandsSection.current?.clearFilter());
+}
+
 function _toggleGroup(groupId: string): void
 {
     instantGroups.delete(groupId);
@@ -216,10 +237,10 @@ function _customizedCount(entries: Array<[string, ConfigurationProperty]>): numb
     accessibleLabel: string,
     clearActionStatus: boolean
 )}
-    {@const isDirectory = property.type === "array" && property.items?.format === "directory"}
-    {@const rawTitle = text(property.title, extension.resourceScope)}
-    {@const inlineState = inlineActionState?.(key)}
-    {@const hasInlineError = inlineState?.phase === "error" && inlineState.error !== null}
+    {const isDirectory = $derived(property.type === "array" && property.items?.format === "directory")}
+    {const rawTitle = $derived(text(property.title, extension.resourceScope))}
+    {const inlineState = $derived(inlineActionState?.(key))}
+    {const hasInlineError = $derived(inlineState?.phase === "error" && inlineState.error !== null)}
     <SettingsField
         busy={state?.phase.get(key) !== undefined}
         label={accessibleLabel}
@@ -272,22 +293,27 @@ function _customizedCount(entries: Array<[string, ConfigurationProperty]>): numb
 {/snippet}
 
 {#snippet propertyRow(key: string, property: ConfigurationProperty, groupTitle: string)}
-    {@const isDirectory = property.type === "array" && property.items?.format === "directory"}
-    {@const isScalar = property.type === "boolean"
-        || property.type === "integer"
-        || property.type === "integerLimit"
-        || property.type === "string"}
-    {@const rawTitle = text(property.title, extension.resourceScope)}
-    {@const accessibleLabel = _controlLabel(rawTitle, groupTitle)}
-    {@const inlineAction = propertyActions.get(key)}
-    {@const fieldError = state?.errors.get(key)}
-    {@const actionStatus = inlineActionState?.(key)}
+    {const isDirectory = $derived(property.type === "array" && property.items?.format === "directory")}
+    {
+        const isScalar = $derived(
+            property.type === "boolean"
+                || property.type === "integer"
+                || property.type === "integerLimit"
+                || property.type === "string"
+        )
+    }
+    {const rawTitle = $derived(text(property.title, extension.resourceScope))}
+    {const accessibleLabel = $derived(_controlLabel(rawTitle, groupTitle))}
+    {const inlineAction = $derived(propertyActions.get(key))}
+    {const fieldError = $derived(state?.errors.get(key))}
+    {const actionStatus = $derived(inlineActionState?.(key))}
     <section
-        class="property settings-search-target"
+        class={["property settings-search-target", {
+            directory: isDirectory,
+            scalar: isScalar,
+            "string-field": property.type === "string"
+        }]}
         id={settingsAnchor(extension.id, { kind: "field", key })}
-        class:directory={isDirectory}
-        class:scalar={isScalar}
-        class:string-field={property.type === "string"}
         aria-labelledby={`title-${key}`}
     >
         {#if !isDirectory}<div class="property-copy">
@@ -322,8 +348,10 @@ function _customizedCount(entries: Array<[string, ConfigurationProperty]>): numb
             </div>{/if}
         <div class="property-control">
             {#if inlineAction}
-                {@const inlineTitle = presentation.actions.text(inlineAction.action.title, localization.locale)}
-                {@const overlayInline = property.type === "string"}
+                {
+                    const inlineTitle = $derived(presentation.actions.text(inlineAction.action.title, localization.locale))
+                }
+                {const overlayInline = $derived(property.type === "string")}
                 <div class={overlayInline ? "property-input-row" : "property-inline-row"}>
                     {@render propertyField(key, property, accessibleLabel, overlayInline)}
                     <span class="inline-action-slot">
@@ -407,27 +435,47 @@ function _customizedCount(entries: Array<[string, ConfigurationProperty]>): numb
                     </div>
                 </section>
             </div>
+            {#if extension.commands.length > 0 && onSaveCommand}
+                <ExtensionCommandsSection
+                    bind:this={_commandsSection.current}
+                    extensionId={extension.id}
+                    {resourceOrigin}
+                    {platform}
+                    commands={extension.commands}
+                    {presentation}
+                    disabled={extension.pending}
+                    busyCommands={busyCommands ?? new Set()}
+                    commandErrors={commandErrors ?? new Map()}
+                    {onSaveCommand}
+                />
+            {/if}
             {#if !extension.configurationError && groups.length > 0}
                 {#each groups as [group, properties] (group.id)}
-                    {@const primary = properties.filter(([, property]) => !property.advanced)}
-                    {@const advanced = properties.filter(([, property]) => property.advanced)}
-                    {@const customized = _customizedCount(advanced)}
-                    {@const groupTitle = text(group.title, extension.resourceScope)}
-                    {@const isOpen = openGroups.has(group.id)}
-                    {@const isInstant = instantGroups.has(group.id)}
-                    {@const panelId = `advanced-panel-${group.id}`}
-                    {@const badgeId = `advanced-badge-${group.id}`}
-                    {@const advancedLabel = localization.text({ message: "settings-advanced" })}
-                    {@const advancedAriaLabel = advancedGroupCount > 1 ? `${groupTitle} ${advancedLabel}` : undefined}
-                    {@const resolvedAdvancedAriaLabel = advancedAriaLabel ?? (customized > 0 ? advancedLabel : undefined)}
-                    {@const hasGroupIcon = Boolean(
-                        group.icon && (typeof group.icon === "string" || (extension.id && resourceOrigin))
-                    )}
+                    {const primary = $derived(properties.filter(([, property]) => !property.advanced))}
+                    {const advanced = $derived(properties.filter(([, property]) => property.advanced))}
+                    {const customized = $derived(_customizedCount(advanced))}
+                    {const groupTitle = $derived(text(group.title, extension.resourceScope))}
+                    {const isOpen = $derived(openGroups.has(group.id))}
+                    {const isInstant = $derived(instantGroups.has(group.id))}
+                    {const panelId = $derived(`advanced-panel-${group.id}`)}
+                    {const badgeId = $derived(`advanced-badge-${group.id}`)}
+                    {const advancedLabel = $derived(localization.text({ message: "settings-advanced" }))}
+                    {
+                        const advancedAriaLabel = $derived(advancedGroupCount > 1 ? `${groupTitle} ${advancedLabel}` : undefined)
+                    }
+                    {
+                        const resolvedAdvancedAriaLabel = $derived(advancedAriaLabel ?? (customized > 0 ? advancedLabel : undefined))
+                    }
+                    {
+                        const hasGroupIcon = $derived(Boolean(
+                            group.icon && (typeof group.icon === "string" || (extension.id && resourceOrigin))
+                        ))
+                    }
                     <section
                         class="configuration-group"
                         aria-label={groupTitle}
                     >
-                        <h2 class:has-icon={hasGroupIcon}>
+                        <h2 class={{ "has-icon": hasGroupIcon }}>
                             {#if hasGroupIcon && group.icon}
                                 <span class="group-icon" aria-hidden="true">
                                     <ViewItemIcon
@@ -444,12 +492,7 @@ function _customizedCount(entries: Array<[string, ConfigurationProperty]>): numb
                                 {@render propertyRow(key, property, groupTitle)}
                             {/each}
                             {#if advanced.length > 0}
-                                <div
-                                    class="advanced-disclosure"
-                                    class:open={isOpen}
-                                    class:instant={isInstant}
-                                    class:after-primary={primary.length > 0}
-                                >
+                                <div class={["advanced-disclosure", { open: isOpen, instant: isInstant, "after-primary": primary.length > 0 }]}>
                                     <button
                                         type="button"
                                         class="advanced-summary"
@@ -527,7 +570,7 @@ function _customizedCount(entries: Array<[string, ConfigurationProperty]>): numb
 .configuration-group > h2.has-icon { display: inline-flex; align-items: center; gap: 7px; color: var(--text-primary); }
 .group-icon { --icon-size: 16px; display: inline-grid; place-items: center; flex-shrink: 0; }
 .advanced-disclosure.after-primary, .advanced-body > :global(.property) { border-top: 1px solid var(--border-subtle); }
-.advanced-summary { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: 10px var(--space-4); border: 0; border-radius: 0; background: transparent; font: inherit; text-align: start; cursor: pointer; user-select: none; font-size: var(--settings-description-size); line-height: var(--settings-description-line-height); color: var(--text-secondary); font-weight: 500; transition: color var(--motion-control) var(--motion-ease), background-color var(--motion-control) var(--motion-ease); }
+.advanced-summary { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: 10px var(--space-4); border: 0; border-radius: 0; background: transparent; font: inherit; text-align: start; cursor: pointer; user-select: none; font-size: var(--settings-description-size); line-height: 1.125rem; color: var(--text-secondary); font-weight: 500; transition: color var(--motion-control) var(--motion-ease), background-color var(--motion-control) var(--motion-ease); }
 .advanced-summary:focus-visible { outline: none; background: var(--surface-selected); color: var(--text-primary); }
 .advanced-disclosure:not(.open) > .advanced-summary { border-bottom-left-radius: calc(var(--radius-row) - 1px); border-bottom-right-radius: calc(var(--radius-row) - 1px); }
 .advanced-disclosure:not(.after-primary) > .advanced-summary { border-top-left-radius: calc(var(--radius-row) - 1px); border-top-right-radius: calc(var(--radius-row) - 1px); }
@@ -544,7 +587,7 @@ function _customizedCount(entries: Array<[string, ConfigurationProperty]>): numb
 .advanced-clip { min-height: 0; overflow: hidden; }
 .advanced-body > :global(.settings-search-target:first-child) { border-top-left-radius: 0; border-top-right-radius: 0; }
 :global(:root[data-ui-active="false"]) :is(.advanced-summary, .advanced-chevron, .advanced-panel) { transition: none; }
-.advanced-badge { margin-inline-start: auto; padding: 1px 8px; border-radius: 999px; font-size: 11px; line-height: 16px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.advanced-badge { margin-inline-start: auto; padding-inline: 8px; border-radius: 999px; font-size: 11px; white-space: nowrap; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .extension-heading { display: flex; align-items: center; gap: 12px; }
 .heading-icon { --icon-size: 48px; display: block; flex-shrink: 0; }
 .extension-page { max-width: 52rem; margin: 0 auto; padding: var(--space-4) var(--space-6) var(--space-6); }

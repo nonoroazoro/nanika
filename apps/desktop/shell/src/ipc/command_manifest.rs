@@ -25,6 +25,7 @@ macro_rules! for_each_shell_command {
             read_startup,
             read_startup_diagnostic,
             read_text,
+            save_command_preference,
             save_host_settings,
             save_settings,
             search_settings,

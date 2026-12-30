@@ -602,7 +602,7 @@ export class ConversationController
         }
         const view = this._host.view();
         const admittedRevision = this._host.revision();
-        const confirmed = action.confirmation_title
+        const decision = action.confirmation_title
             ? await confirmActionInvocation({
                 action,
                 confirmationTitle: action.confirmation_title,
@@ -612,7 +612,8 @@ export class ConversationController
                     !this._disposed && this._host.view().actions.includes(action)
                     && this._host.revision() === admittedRevision
             })
-            : "explicit";
+            : null;
+        const confirmed = action.confirmation_title ? decision?.invocation ?? null : "explicit";
         if (!confirmed)
         {
             return null;

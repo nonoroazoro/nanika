@@ -12,10 +12,10 @@ use nanika_protocol::OperationProgress;
 
 use super::settings_delivery::{SettingsDelivery, deliver, run_delivery};
 use super::{
-    ExtensionSettings, HostPreferencesState, SaveSettingsRequest, SettingsActionRequest,
-    SettingsApplicationUpdate, SettingsApplications, SettingsEvent, SettingsNavigation,
-    SettingsOperationError, SettingsSaveResult, SettingsSearchEntry, SettingsSnapshot,
-    general_settings, validate_settings_request
+    ExtensionSettings, HostPreferencesState, SaveCommandPreferenceRequest, SaveSettingsRequest,
+    SettingsActionRequest, SettingsApplicationUpdate, SettingsApplications, SettingsEvent,
+    SettingsNavigation, SettingsOperationError, SettingsSaveResult, SettingsSearchEntry,
+    SettingsSnapshot, general_settings, validate_settings_request
 };
 use crate::{OperationGuard, OperationKind, ShellLifecycle};
 
@@ -143,6 +143,7 @@ impl SettingsCoordinator {
             .map(|entry| ExtensionSettings {
                 icon_url: entry.icon_url.clone(),
                 configuration: entry.configuration.clone(),
+                commands: entry.commands.clone(),
                 info: entry.info.clone(),
                 application: applications.latest.get(&entry.info.id).cloned()
             })
@@ -297,6 +298,35 @@ impl SettingsCoordinator {
             }
         )?;
         Ok((update, receipt, operation))
+    }
+
+    pub(crate) fn save_command_preference(
+        &self,
+        request: SaveCommandPreferenceRequest
+    ) -> Result<nanika_host::RuntimeExtensionCommand, OperationError> {
+        let _operation =
+            OperationGuard::acquire(&self._lifecycle, OperationKind::ConfigurationSave)?;
+        if !nanika_foundation::is_valid_extension_id(&request.extension_id)
+            || request.command.is_empty()
+            || request.command.len() > 128
+            || (request.enabled.is_none() && request.require_confirmation.is_none())
+        {
+            return Err(OperationError::new(Code::InvalidConfiguration));
+        }
+        let runtime = self
+            ._runtime
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+            .ok_or_else(|| OperationError::new(Code::RuntimeUnavailable))?;
+        let updated = runtime.save_command_preference(
+            &request.extension_id,
+            &request.command,
+            request.enabled,
+            request.require_confirmation
+        )?;
+        self.wake();
+        Ok(updated)
     }
 
     /// Shared save transaction initializer across Settings, configuration menus, and directory pickers.

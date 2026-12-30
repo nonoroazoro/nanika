@@ -262,7 +262,7 @@ async function invokeAction(actionId: string): Promise<void>
     confirmationError = null;
     try
     {
-        const invocation = action.confirmation_title
+        const decision = action.confirmation_title
             ? await confirmActionInvocation({
                 action,
                 confirmationTitle: action.confirmation_title,
@@ -275,7 +275,8 @@ async function invokeAction(actionId: string): Promise<void>
                     alive && snapshot.routeId === current.routeId && snapshot.instanceId === current.instanceId
                     && snapshot.revision === current.revision && itemId === (listState.selected?.id ?? null)
             })
-            : "explicit";
+            : null;
+        const invocation = action.confirmation_title ? decision?.invocation ?? null : "explicit";
         if (!invocation)
         {
             return;
@@ -374,7 +375,7 @@ function _openContextMenu(itemId: string | null, event: MouseEvent): void
     aria-label={list ? presentation.text(list.title, localization.locale) : detailTitle ?? localization.text({ message: "view-label" })}
     oncontextmenu={list ? undefined : event => _openContextMenu(null, event)}
 >
-    <header class="collection-header" class:has-filter={Boolean(list?.filter)}>
+    <header class={["collection-header", { "has-filter": Boolean(list?.filter) }]}>
         <BackButton onclick={onBack} />
         {#if list}
             <Input
@@ -460,7 +461,7 @@ function _openContextMenu(itemId: string | null, event: MouseEvent): void
             {error ?? confirmationErrorText}
         </div>
     {/if}
-    <div class="content" class:split={listState.showSplit} aria-busy={busy}>
+    <div class={["content", { split: listState.showSplit }]} aria-busy={busy}>
         {#if list}
             <ExtensionListPane
                 {list}

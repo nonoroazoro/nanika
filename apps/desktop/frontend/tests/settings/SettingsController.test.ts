@@ -64,6 +64,7 @@ test("controller loads session, tracks progress/localization updates, and maps e
             instanceId: 1,
             lifecycleError: null,
             configurationError: null,
+            commands: [],
             configuration: null,
             application: null
         }]
@@ -88,6 +89,7 @@ test("controller loads session, tracks progress/localization updates, and maps e
         setEnabled,
         invokeAction: vi.fn().mockResolvedValue(undefined),
         save: vi.fn(),
+        saveCommandPreference: vi.fn(),
         pickDirectory: vi.fn().mockResolvedValue(null)
     };
 
@@ -135,7 +137,8 @@ test("controller loads session, tracks progress/localization updates, and maps e
             state: "disabled",
             instanceId: null,
             lifecycleError: null,
-            configurationError: null
+            configurationError: null,
+            commands: []
         }]);
         expect(controller.selected?.name).toBe("Renamed Example");
         expect(controller.selected?.enabled).toBe(false);
@@ -166,6 +169,7 @@ test("failed load skips post-load selection/search refresh and unmount cancels p
         setEnabled: vi.fn().mockResolvedValue(undefined),
         invokeAction: vi.fn().mockResolvedValue(undefined),
         save: vi.fn(),
+        saveCommandPreference: vi.fn(),
         pickDirectory: vi.fn().mockResolvedValue(null)
     };
 
@@ -205,6 +209,7 @@ test("ignores late load resolution or rejection after controller disposal", asyn
         setEnabled: vi.fn().mockResolvedValue(undefined),
         invokeAction: vi.fn().mockResolvedValue(undefined),
         save: vi.fn(),
+        saveCommandPreference: vi.fn(),
         pickDirectory: vi.fn().mockResolvedValue(null)
     };
 
@@ -276,6 +281,7 @@ test("field save errors stay inline without setting notification banner, and tra
             instanceId: 1,
             lifecycleError: null,
             configurationError: null,
+            commands: [],
             configuration: savedConfiguration,
             application: null
         }]
@@ -342,6 +348,7 @@ test("field save errors stay inline without setting notification banner, and tra
                 }
             };
         }),
+        saveCommandPreference: vi.fn(),
         pickDirectory: vi.fn().mockResolvedValue(null)
     };
 
@@ -420,6 +427,7 @@ test("controller serializes extension save and action per extension and aborts r
                 instanceId: 1,
                 lifecycleError: null,
                 configurationError: null,
+                commands: [],
                 application: null,
                 configuration: {
                     revision: 1,
@@ -481,6 +489,7 @@ test("controller serializes extension save and action per extension and aborts r
                 }
             };
         }),
+        saveCommandPreference: vi.fn(),
         pickDirectory: vi.fn().mockResolvedValue(null)
     };
 
@@ -559,6 +568,7 @@ test("inline property action state survives page navigation and drops stale comp
                     instanceId: 1,
                     lifecycleError: null,
                     configurationError: null,
+                    commands: [],
                     application: null,
                     configuration: {
                         extensionId: "com.example.ext",
@@ -600,6 +610,7 @@ test("inline property action state survives page navigation and drops stale comp
             await actionGate.promise;
         }),
         save: vi.fn(),
+        saveCommandPreference: vi.fn(),
         pickDirectory: vi.fn().mockResolvedValue(null)
     };
 
@@ -628,6 +639,7 @@ test("inline property action state survives page navigation and drops stale comp
         instanceId: 2,
         lifecycleError: null,
         configurationError: null,
+        commands: [],
         configuration: null
     }]);
     actionGate.resolve(undefined);
@@ -676,6 +688,7 @@ test("resumed in-flight configuration application serializes before subsequent i
                     instanceId: 1,
                     lifecycleError: null,
                     configurationError: null,
+                    commands: [],
                     application: {
                         extensionId: "com.example.ext",
                         requestId: 10,
@@ -725,6 +738,7 @@ test("resumed in-flight configuration application serializes before subsequent i
             order.push("action");
         }),
         save: vi.fn(),
+        saveCommandPreference: vi.fn(),
         pickDirectory: vi.fn().mockResolvedValue(null)
     };
 
@@ -760,4 +774,109 @@ test("resumed in-flight configuration application serializes before subsequent i
     await actionPromise;
     expect(order).toEqual(["resume:complete", "action"]);
     dispose();
+});
+
+test("saveCommandPreference updates the matching command and records inline errors on failure", async () =>
+{
+    const initialCommand = {
+        command: "trash.empty",
+        title: "Empty Trash",
+        description: "Delete items in Trash",
+        style: "destructive" as const,
+        confirmable: true,
+        enabled: true,
+        requireConfirmation: true
+    };
+    const updatedCommand = { ...initialCommand, requireConfirmation: false };
+    const saveCommandPreference = vi
+        .fn()
+        .mockResolvedValueOnce(updatedCommand)
+        .mockRejectedValueOnce({ kind: "host", code: "preferencesSaveFailed" });
+    const bridge: SettingsHostBridge = {
+        readResources: vi.fn(),
+        read: vi.fn(async () => ({
+            sessionId: 77,
+            platform: "macos" as const,
+            localization: { preference: "en" as const, locale: "en" as const, revision: 1 },
+            navigation: { revision: 1, extensionId: "com.example.system" },
+            lifecycleRevision: 1,
+            maximized: false,
+            version: "0.1.0",
+            resourceOrigin: "http://localhost",
+            general: {
+                formatVersion: 1 as const,
+                launcherShortcut: "Alt+Space",
+                theme: "system" as const,
+                language: "en" as const,
+                hideOnBlur: true
+            },
+            generalSections: [],
+            extensions: [{
+                id: "com.example.system",
+                name: "System",
+                icon: "puzzle",
+                iconUrl: "icon.png",
+                enabled: true,
+                pending: false,
+                state: "ready" as const,
+                instanceId: 1,
+                lifecycleError: null,
+                configurationError: null,
+                commands: [initialCommand],
+                configuration: null,
+                application: null
+            }]
+        })),
+        search: vi.fn().mockResolvedValue([]),
+        ready: vi.fn().mockResolvedValue(true),
+        windowAction: vi.fn().mockResolvedValue(undefined),
+        saveHost: vi.fn(),
+        recordShortcut: vi.fn().mockResolvedValue(true),
+        listenShortcut: vi.fn(() => () =>
+        {}),
+        readStartup: vi.fn().mockResolvedValue("disabled"),
+        setStartup: vi.fn().mockResolvedValue("enabled"),
+        setEnabled: vi.fn().mockResolvedValue(undefined),
+        invokeAction: vi.fn().mockResolvedValue(undefined),
+        save: vi.fn(),
+        saveCommandPreference,
+        pickDirectory: vi.fn().mockResolvedValue(null)
+    };
+
+    const controller = new SettingsController(bridge);
+    const dispose = controller.mount();
+    try
+    {
+        await vi.waitFor(() =>
+        {
+            expect(controller.loading).toBe(false);
+        });
+
+        await controller.saveCommandPreference("com.example.system", "trash.empty", {
+            requireConfirmation: false
+        });
+        expect(saveCommandPreference).toHaveBeenCalledWith({
+            extensionId: "com.example.system",
+            command: "trash.empty",
+            requireConfirmation: false
+        });
+        expect(controller.selected?.commands[0]).toEqual(updatedCommand);
+        expect(controller.busyCommandsFor("com.example.system").size).toBe(0);
+        expect(controller.commandErrorsFor("com.example.system").size).toBe(0);
+
+        await controller.saveCommandPreference("com.example.system", "trash.empty", {
+            enabled: false
+        });
+        expect(controller.selected?.commands[0]).toEqual(updatedCommand);
+        expect(controller.commandErrorsFor("com.example.system").get("trash.empty")).toMatchObject({
+            kind: "host",
+            code: "preferencesSaveFailed"
+        });
+        expect(controller.busyCommandsFor("com.example.system").size).toBe(0);
+        expect(controller.notification).toBeNull();
+    }
+    finally
+    {
+        dispose();
+    }
 });
