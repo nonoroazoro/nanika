@@ -112,7 +112,7 @@ fn _enable_shutdown_privilege() -> Result<(), String> {
 
 fn _power(action: SystemAction) -> Result<(), String> {
     match action {
-        SystemAction::Sleep => _bool(unsafe { SetSuspendState(false, false, false) }, "Sleep"),
+        SystemAction::Sleep => _bool(unsafe { SetSuspendState(0, 0, 0) } != 0, "Sleep"),
         SystemAction::Restart | SystemAction::ShutDown => {
             let flags = if action == SystemAction::Restart {
                 EWX_REBOOT
