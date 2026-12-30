@@ -35,6 +35,13 @@ const chrome = process.env.CHROME_BIN || (process.platform === "darwin"
     : "google-chrome");
 const mime = { ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".mp3": "audio/mpeg" };
 const result = Promise.withResolvers();
+let scenario;
+let startedAt;
+
+// Each probe navigates to the next scenario only after its assertions pass.
+function scenarioTiming() {
+    return `${scenario} (${Math.round(performance.now() - startedAt)} ms)`;
+}
 
 // Serve the actual Pages tree under a project prefix. Probes never enter the deployment artifact.
 const server = createServer(async (req, res) => {
@@ -43,7 +50,10 @@ const server = createServer(async (req, res) => {
         res.end();
         const error = url.searchParams.get("error");
         if (error) result.reject(new Error(error));
-        else result.resolve();
+        else {
+            console.log(`Website smoke: passed ${scenarioTiming()}`);
+            result.resolve();
+        }
         return;
     }
     const path = url.pathname.slice("/nanika/".length);
@@ -52,6 +62,10 @@ const server = createServer(async (req, res) => {
         return;
     }
     if (!path) {
+        if (scenario) console.log(`Website smoke: passed ${scenarioTiming()}`);
+        scenario = url.search.slice(1) || "normal";
+        startedAt = performance.now();
+        console.log(`Website smoke: ${scenario} started`);
         res.setHeader("Content-Type", "text/html");
         res.end(html.replace("<head>", '<head><script src="probe.js"></script>'));
         return;
@@ -85,7 +99,12 @@ const exited = new Promise(resolve => browser.once("close", (code, signal) => {
     resolve(signal || "code " + code);
 }));
 exited.then(reason => result.reject(new Error(`${chrome} exited early (${reason})\n${diagnostics}`)));
-const timer = setTimeout(() => result.reject(new Error("Website smoke test timed out\n" + diagnostics)), 60000);
+// Allow for variable SwiftShader rendering times across all three scenarios on CI.
+const timeoutSeconds = 120;
+const timer = setTimeout(() => {
+    const phase = scenario ? scenarioTiming() : "Chrome startup";
+    result.reject(new Error(`Website smoke test timed out after ${timeoutSeconds} s during ${phase}\n${diagnostics}`));
+}, timeoutSeconds * 1000);
 try {
     await result.promise;
     console.log("Website smoke passed");
