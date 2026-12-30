@@ -271,9 +271,13 @@ mod tests {
         assert!(ok.is_ok());
 
         drop(listener);
-        let closed = TcpListener::bind("127.0.0.1:0").unwrap();
-        let closed_addr = closed.local_addr().unwrap();
-        drop(closed);
+        // Reserve the port without listening so parallel tests cannot claim it.
+        let closed =
+            socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+        closed
+            .bind(&SocketAddr::from(([127, 0, 0, 1], 0)).into())
+            .unwrap();
+        let closed_addr = closed.local_addr().unwrap().as_socket().unwrap();
         let err = probe_proxy(&format!("http://{closed_addr}"), Duration::from_millis(400));
         assert!(err.is_err());
     }

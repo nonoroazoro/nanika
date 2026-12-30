@@ -9,7 +9,7 @@
         "module.sortImportDeclarations": "maintain",
         "nextControlFlowPosition": "nextLine",
         "quoteStyle": "preferDouble",
-        "semiColons": "always",
+        "semicolons": "always",
         "singleBodyPosition": "nextLine",
         "trailingCommas": "never"
     },
@@ -38,9 +38,9 @@
         "apps/desktop/frontend/src/syntax/grammars/**"
     ],
     "plugins": [
-        "npm:dprint-plugin-markup@0.27.5",
-        "npm:@dprint/json@0.25.2",
-        "npm:@dprint/markdown@0.26.0",
-        "npm:@dprint/typescript@0.96.1"
+        "npm:dprint-plugin-markup@0.28.0",
+        "npm:@dprint/json@0.28.3",
+        "npm:@dprint/markdown@0.31.1",
+        "npm:@dprint/typescript@0.104.2"
     ]
 }

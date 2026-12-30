@@ -90,7 +90,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## vscode-textmate 9.3.2
+## vscode-textmate 9.4.1
 
 The MIT License (MIT)
 
@@ -1310,7 +1310,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## ICU4X locale components 2.3.0
+## ICU4X locale components 2.4.1
 
 UNICODE LICENSE V3
 
@@ -1359,7 +1359,7 @@ SPDX-License-Identifier: Unicode-3.0
 Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
-## remend 1.4.0
+## remend 1.5.3
 
 Apache License, Version 2.0
 
@@ -1377,7 +1377,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-## mdast-util-from-markdown 2.1.0, mdast-util-gfm 3.1.0, mdast-util-to-hast 13.2.2, mdast-util-find-and-replace 3.0.4, micromark-extension-gfm 3.0.0, and decode-named-character-reference 1.3.0
+## mdast-util-from-markdown 2.1.0, mdast-util-gfm 3.1.0, mdast-util-to-hast 13.2.2, mdast-util-find-and-replace 3.0.5, micromark-extension-gfm 3.0.0, and decode-named-character-reference 1.3.0
 
 (The MIT License)
 
@@ -1402,7 +1402,7 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-## micromark-extension-cjk-friendly 2.0.2
+## micromark-extension-cjk-friendly 2.0.4
 
 MIT License
 
@@ -1430,7 +1430,7 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-## @preact/signals-core 1.14.5
+## @preact/signals-core 1.15.0
 
 The MIT License (MIT)
 

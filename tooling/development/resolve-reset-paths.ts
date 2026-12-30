@@ -1,6 +1,6 @@
 import { posix, win32 } from "node:path";
 
-import type { PlatformPath } from "node:path";
+type PlatformPath = typeof posix;
 
 /**
  * Resolves Nanika-owned directories under the user's home directory (`~/.nanika`)

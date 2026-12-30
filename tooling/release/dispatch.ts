@@ -102,7 +102,7 @@ function _runCommand(command: string[], cwd: string): { exitCode: number; stderr
 {
     const result = Bun.spawnSync(command, { cwd, stderr: "pipe", stdout: "pipe", windowsHide: true });
     return {
-        exitCode: result.exitCode,
+        exitCode: result.exitCode ?? 1,
         stderr: result.stderr.toString(),
         stdout: result.stdout.toString()
     };

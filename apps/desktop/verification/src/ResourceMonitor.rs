@@ -12,11 +12,11 @@ pub struct ResourceMonitor {
 }
 
 impl ResourceMonitor {
-    pub fn new() -> Self {
-        Self {
-            system: System::new(),
+    pub fn new() -> Result<Self, sysinfo::Error> {
+        Ok(Self {
+            system: System::new()?,
             started: Instant::now()
-        }
+        })
     }
 
     pub fn snapshot(&mut self) -> ResourceSnapshot {

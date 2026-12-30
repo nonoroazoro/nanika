@@ -1,8 +1,8 @@
 # Dependency patches
 
-## @preact/signals-core 1.14.5
+## @preact/signals-core 1.15.0
 
-Lexical 0.53.0 uses this transitive dependency. Tauri freezes `Object.prototype`
+Lexical 0.54.0 uses this transitive dependency. Tauri freezes `Object.prototype`
 before loading the application. Assigning `Signal.prototype.toString` or
 `valueOf` with `=` then fails because the inherited properties are non-writable.
 The library does not need to modify `Object.prototype`.

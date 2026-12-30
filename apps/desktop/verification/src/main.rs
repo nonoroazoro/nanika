@@ -59,7 +59,7 @@ fn verification_report(
     object.insert("nativeEnvironment".to_owned(), serde_json::json!({
         "os": std::env::consts::OS,
         "architecture": std::env::consts::ARCH,
-        "osVersion": sysinfo::System::os_version(),
+        "osVersion": sysinfo::System::os_version().ok(),
         "webviewVersion": tauri::webview_version().ok(),
         "monitor": window.current_monitor().ok().flatten(),
         "build": if cfg!(debug_assertions) { "debug" } else { "release" },
@@ -137,7 +137,7 @@ fn _run() -> Result<(), Box<dyn std::error::Error>> {
     let url = format!("index.html?syntax=on&surface={surface}&native=1&scenario={scenario}{state}");
     tauri::Builder::default()
         .manage(Arc::new(Mutex::new(
-            resource_monitor::ResourceMonitor::new()
+            resource_monitor::ResourceMonitor::new()?
         )))
         .manage(VerificationRun {
             output: directory.join("report.json"),

@@ -10,7 +10,11 @@ export default [
             parserOptions: {
                 extraFileExtensions: [".svelte"],
                 projectService: {
-                    allowDefaultProject: ["apps/desktop/frontend/svelte.config.js"]
+                    allowDefaultProject: [
+                        "apps/desktop/frontend/svelte.config.js",
+                        "tooling/website/*.mjs",
+                        "tooling/website/*.js"
+                    ]
                 },
                 tsconfigRootDir: import.meta.dirname
             }
@@ -36,6 +40,7 @@ export default [
     {
         files: [
             "tooling/**/*.ts",
+            "tooling/website/*.mjs",
             "*.config.ts",
             "apps/desktop/frontend/vite.config.ts"
         ],
