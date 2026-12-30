@@ -249,7 +249,7 @@ export const settings: SettingsSnapshot = {
     resourceOrigin: location.origin,
     general: {
         formatVersion: 1,
-        launcherShortcut: "Control+Space",
+        launcherShortcut: "Alt+Space",
         theme: "system",
         hideOnBlur: true,
         language: "system"

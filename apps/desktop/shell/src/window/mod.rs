@@ -12,6 +12,10 @@ mod icon_request;
 mod launcher_layout;
 #[path = "LauncherVisibilityAction.rs"]
 mod launcher_visibility_action;
+pub(crate) mod onboarding;
+#[path = "OnboardingSnapshot.rs"]
+mod onboarding_snapshot;
+pub(crate) use onboarding_snapshot::OnboardingSnapshot;
 pub(crate) mod quit;
 #[path = "ResizeSpring.rs"]
 mod resize_spring;

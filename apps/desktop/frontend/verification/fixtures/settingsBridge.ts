@@ -67,6 +67,10 @@ export function createSettingsFixtureBridge(search = location.search): {
         settings.localization = { preference: "zh-Hans", locale: "zh-Hans", revision: 1 };
     }
     let rejectLifecycleChange = false;
+    if (variant === "preference-errors")
+    {
+        settings.shortcutError = { kind: "host", code: "shortcutRegistrationFailed" };
+    }
     let rejectShortcutRecording = variant === "preference-errors";
     let rejectDirectoryPick = variant === "preference-errors";
     let rejectStartupRead = variant === "host-errors";
@@ -278,6 +282,10 @@ export function createSettingsFixtureBridge(search = location.search): {
                     setTimeout(resolve, 120);
                 });
             }
+            if (request.key === "launcherShortcut")
+            {
+                delete settings.shortcutError;
+            }
             settings.general = { ...settings.general, [request.key]: request.value };
             if (request.key === "language")
             {
@@ -290,7 +298,12 @@ export function createSettingsFixtureBridge(search = location.search): {
                 };
                 localize?.(settings.sessionId, settings.localization);
             }
-            return { values: settings.general, saved: settings.general, effective: settings.general, error: null };
+            return {
+                values: settings.general,
+                saved: settings.general,
+                effective: settings.shortcutError ? null : settings.general,
+                error: null
+            };
         },
         recordShortcut: async enabled =>
         {

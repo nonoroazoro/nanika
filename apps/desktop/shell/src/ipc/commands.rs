@@ -282,6 +282,35 @@ pub(crate) async fn open_settings(
 }
 
 #[tauri::command]
+pub(crate) fn read_onboarding(
+    window: tauri::WebviewWindow
+) -> Result<crate::window::OnboardingSnapshot, OperationError> {
+    authorize_onboarding(&window)?;
+    let host = window.state::<HostSettings>().snapshot();
+    Ok(crate::window::OnboardingSnapshot {
+        shortcut: nanika_config::LauncherPreferences::DEFAULT_SHORTCUT.to_owned(),
+        platform: nanika_platform::target_platform(),
+        localization: host.localization
+    })
+}
+
+#[tauri::command]
+pub(crate) fn set_onboarding_visible(
+    window: tauri::WebviewWindow,
+    visible: bool
+) -> Result<(), OperationError> {
+    authorize_onboarding(&window)?;
+    if visible {
+        crate::window::onboarding::present(&window)
+            .map_err(|detail| OperationError::with_detail(Code::SettingsReadyFailed, detail))
+    } else {
+        window.close().map_err(|error| {
+            OperationError::with_detail(Code::WindowCloseFailed, error.to_string())
+        })
+    }
+}
+
+#[tauri::command]
 pub(crate) fn settings_ready(window: tauri::WebviewWindow) -> Result<bool, OperationError> {
     authorize_settings(&window)?;
     settings_window::ready(&window)
@@ -513,7 +542,11 @@ pub(crate) async fn save_host_settings(
     window: tauri::WebviewWindow,
     request: HostSettingsChange
 ) -> Result<SettingsWriteResult<nanika_config::LauncherPreferences>, HostSettingsFailure> {
-    authorize_settings(&window)?;
+    if matches!(request, HostSettingsChange::LauncherShortcut(_)) {
+        authorize_settings(&window).or_else(|_| authorize_onboarding(&window))?;
+    } else {
+        authorize_settings(&window)?;
+    }
     let app = window.app_handle().clone();
     _run_blocking(
         |detail| OperationError::with_detail(Code::PreferencesUnconfirmed, detail).into(),
@@ -731,6 +764,19 @@ async fn _run_blocking<T: Send + 'static, E: Send + 'static>(
 
 fn authorize_launcher(window: &tauri::WebviewWindow) -> Result<(), OperationError> {
     if window.label() == "launcher" && window.app_handle().get_webview_window("launcher").is_some()
+    {
+        Ok(())
+    } else {
+        Err(OperationError::new(Code::SessionUnavailable))
+    }
+}
+
+fn authorize_onboarding(window: &tauri::WebviewWindow) -> Result<(), OperationError> {
+    if window.label() == "onboarding"
+        && window
+            .app_handle()
+            .get_webview_window("onboarding")
+            .is_some()
     {
         Ok(())
     } else {

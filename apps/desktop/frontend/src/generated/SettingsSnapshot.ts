@@ -3,6 +3,7 @@ import type { ExtensionSettings } from "./ExtensionSettings";
 import type { GeneralSettingsSection } from "./GeneralSettingsSection";
 import type { LauncherPreferences } from "./LauncherPreferences";
 import type { LocalizationSnapshot } from "./LocalizationSnapshot";
+import type { OperationError } from "./OperationError";
 import type { SettingsNavigation } from "./SettingsNavigation";
 import type { TargetPlatform } from "./TargetPlatform";
 
@@ -16,6 +17,7 @@ export type SettingsSnapshot = {
     version: string;
     resourceOrigin: string;
     general: LauncherPreferences;
+    shortcutError?: OperationError;
     generalSections: Array<GeneralSettingsSection>;
     extensions: Array<ExtensionSettings>;
 };

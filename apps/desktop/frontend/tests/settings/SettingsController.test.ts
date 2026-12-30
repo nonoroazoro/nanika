@@ -52,6 +52,7 @@ test("controller loads session, tracks progress/localization updates, and maps e
             language: "en",
             hideOnBlur: true
         },
+        shortcutError: { kind: "host", code: "shortcutRegistrationFailed" },
         generalSections: [],
         extensions: [{
             id: "com.example.ext",
@@ -80,7 +81,12 @@ test("controller loads session, tracks progress/localization updates, and maps e
         search: vi.fn().mockResolvedValue([]),
         ready: vi.fn().mockResolvedValue(true),
         windowAction,
-        saveHost: vi.fn(),
+        saveHost: vi.fn().mockResolvedValue({
+            values: snapshot.general,
+            saved: snapshot.general,
+            effective: snapshot.general,
+            error: null
+        }),
         recordShortcut: vi.fn().mockResolvedValue(true),
         listenShortcut: vi.fn(() => () =>
         {}),
@@ -103,6 +109,13 @@ test("controller loads session, tracks progress/localization updates, and maps e
             expect(controller.loading).toBe(false);
             expect(controller.customControls).toBe(true);
         });
+        expect(controller.host?.errors.get("launcherShortcut")).toEqual(snapshot.shortcutError);
+        expect(controller.host?.effective).toBeNull();
+        expect(bridge.saveHost).not.toHaveBeenCalled();
+        await controller.host?.change("launcherShortcut", "Alt+Space");
+        expect(bridge.saveHost).toHaveBeenCalledWith({ key: "launcherShortcut", value: "Alt+Space" });
+        expect(controller.host?.errors.has("launcherShortcut")).toBe(false);
+        expect(controller.host?.effective).toEqual(snapshot.general);
         expect(controller.maximized).toBe(true);
         expect(controller.searchShortcut).toBe("Control+F");
         expect(controller.selection).toBe("com.example.ext");

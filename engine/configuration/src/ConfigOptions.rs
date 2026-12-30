@@ -36,6 +36,10 @@ impl ConfigOptions {
         }
     }
 
+    pub(crate) fn contains(&self, key: &str) -> bool {
+        self._values.contains_key(key)
+    }
+
     pub fn get<T: DeserializeOwned>(&self, key: &str, default: T) -> T {
         self.get_validated(key, default, |_| Ok(()))
     }

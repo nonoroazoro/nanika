@@ -168,9 +168,10 @@ fn read_settings_and_directory_property_and_consolidated_save_work_end_to_end() 
         })
     );
     let host = HostPreferencesState {
+        shortcut_error: None,
         preferences: nanika_config::LauncherPreferences {
             format_version: 1,
-            launcher_shortcut: "Ctrl+Space".into(),
+            launcher_shortcut: nanika_config::LauncherShortcut::Bound("Alt+Space".into()),
             theme: nanika_config::ThemePreference::System,
             language: LanguagePreference::English,
             hide_on_blur: true

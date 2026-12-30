@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-onboarding"
+description = "Enables the read_onboarding command without any pre-configured scope."
+commands.allow = ["read_onboarding"]
+
+[[permission]]
+identifier = "deny-read-onboarding"
+description = "Denies the read_onboarding command without any pre-configured scope."
+commands.deny = ["read_onboarding"]

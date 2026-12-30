@@ -1,4 +1,4 @@
-import { mount } from "svelte";
+import { mount, unmount } from "svelte";
 
 import { readComposerText } from "./composer-text";
 import ConfirmationDialog from "../src/components/ui/ConfirmationDialog.svelte";
@@ -25,7 +25,7 @@ if (!target)
 }
 const params = new URLSearchParams(location.search);
 const surface = params.get("surface") ?? "syntax";
-document.documentElement.dataset.surface = surface === "settings" ? "settings" : "launcher";
+document.documentElement.dataset.surface = surface === "settings" || surface === "onboarding" ? surface : "launcher";
 uiActivity.subscribe(activity =>
 {
     document.documentElement.dataset.uiActive = String(activity.visible && activity.focused);
@@ -40,6 +40,41 @@ else if (surface === "syntax")
 {
     const { default: SyntaxSurface } = await import("./syntax/SyntaxSurface.svelte");
     mount(SyntaxSurface, { target });
+}
+else if (surface === "onboarding")
+{
+    const { default: Onboarding } = await import("../src/Onboarding.svelte");
+    const locale = params.get("locale") === "zh-Hans" ? "zh-Hans" : "en";
+    const setup = mount(Onboarding, {
+        target,
+        props: {
+            bridge: {
+                read: async () => ({
+                    platform: "macos",
+                    localization: { preference: locale, locale, revision: 1 },
+                    shortcut: "Alt+Space"
+                }),
+                show: async (visible: boolean) =>
+                {
+                    if (!visible)
+                    {
+                        await unmount(setup);
+                    }
+                },
+                save: async (value: string | null) =>
+                {
+                    if (params.get("state") === "shortcut-conflict" && value === "Alt+Space")
+                    {
+                        throw Object.assign(new Error("Shortcut unavailable"), {
+                            kind: "host",
+                            code: "shortcutRegistrationFailed"
+                        });
+                    }
+                    document.documentElement.dataset.hostShortcutWrite = value ?? "disabled";
+                }
+            }
+        }
+    });
 }
 else if (surface === "settings")
 {

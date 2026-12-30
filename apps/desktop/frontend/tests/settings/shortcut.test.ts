@@ -20,7 +20,9 @@ test("shortcut recording preserves physical keys and every modifier", () =>
     assert.equal(shortcutFromKey(key), "Ctrl+KeyK");
     assert.equal(shortcutFromKey({ ...key, altKey: true, shiftKey: true, metaKey: true }), "Ctrl+Alt+Shift+Super+KeyK");
     assert.equal(shortcutFromKey({ ...key, key: " ", code: "Space" }), "Ctrl+Space");
+    assert.equal(shortcutFromKey({ ...key, ctrlKey: false, altKey: true, key: " ", code: "Space" }), "Alt+Space");
     assert.equal(shortcutFromKey({ ...key, key: "Escape", code: "Escape" }), "Ctrl+Escape");
+    assert.deepEqual(shortcutKeys("Alt+Space"), ["Alt", "Space"]);
     assert.deepEqual(shortcutKeys("Ctrl+Alt+Digit1"), ["Ctrl", "Alt", "1"]);
 });
 

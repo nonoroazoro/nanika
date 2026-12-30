@@ -13,6 +13,9 @@ pub(crate) struct SettingsSnapshot {
     pub(crate) version: &'static str,
     pub(crate) resource_origin: String,
     pub(crate) general: nanika_config::LauncherPreferences,
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) shortcut_error: Option<nanika_host::OperationError>,
     pub(crate) general_sections: Vec<super::GeneralSettingsSection>,
     pub(crate) extensions: Vec<ExtensionSettings>
 }

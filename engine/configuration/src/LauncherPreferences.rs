@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::ConfigStore;
+use crate::{ConfigStore, LauncherShortcut};
 
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -8,7 +8,9 @@ use crate::ConfigStore;
 pub struct LauncherPreferences {
     #[cfg_attr(feature = "typescript", ts(type = "1"))]
     pub format_version: u32,
-    pub launcher_shortcut: String,
+    #[serde(default, skip_serializing_if = "LauncherShortcut::is_unconfigured")]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<String>", optional = nullable))]
+    pub launcher_shortcut: LauncherShortcut,
     pub theme: ThemePreference,
     #[serde(default)]
     pub language: nanika_localization::LanguagePreference,
@@ -25,24 +27,21 @@ pub enum ThemePreference {
 }
 
 impl LauncherPreferences {
-    pub fn load(store: &ConfigStore, default_shortcut: &str) -> Result<Self, String> {
+    pub const DEFAULT_SHORTCUT: &str = "Alt+Space";
+
+    pub fn load(store: &ConfigStore) -> Result<Self, String> {
         let options = store
             .options(store.config_file())
             .map_err(|error| error.to_string())?;
         Ok(Self {
             format_version: crate::CONFIG_FORMAT_VERSION,
-            launcher_shortcut: options.get_validated(
-                "launcherShortcut",
-                default_shortcut.to_owned(),
-                |value: &String| {
-                    if value.is_empty() || value.len() > 128 || value.chars().any(char::is_control)
-                    {
-                        Err("Invalid launcher shortcut.".into())
-                    } else {
-                        Ok(())
-                    }
-                }
-            ),
+            launcher_shortcut: if options.contains("launcherShortcut") {
+                options.get_validated("launcherShortcut", LauncherShortcut::Disabled, |value| {
+                    _validate_shortcut(value.binding())
+                })
+            } else {
+                LauncherShortcut::Unconfigured
+            },
             theme: options.get("theme", ThemePreference::System),
             language: options.get("language", nanika_localization::LanguagePreference::System),
             hide_on_blur: options.get("hideOnBlur", true)
@@ -50,14 +49,10 @@ impl LauncherPreferences {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        if self.format_version != crate::CONFIG_FORMAT_VERSION
-            || self.launcher_shortcut.is_empty()
-            || self.launcher_shortcut.len() > 128
-            || self.launcher_shortcut.chars().any(char::is_control)
-        {
+        if self.format_version != crate::CONFIG_FORMAT_VERSION {
             return Err("Invalid launcher preferences.".to_owned());
         }
-        Ok(())
+        _validate_shortcut(self.launcher_shortcut.binding())
     }
 
     pub fn save(&self, store: &ConfigStore) -> Result<(), String> {
@@ -80,4 +75,13 @@ impl LauncherPreferences {
             .map(|_| ())
             .map_err(|error| error.to_string())
     }
+}
+
+fn _validate_shortcut(value: Option<&str>) -> Result<(), String> {
+    if value.is_some_and(|value| {
+        value.is_empty() || value.len() > 128 || value.chars().any(char::is_control)
+    }) {
+        return Err("Invalid launcher shortcut.".into());
+    }
+    Ok(())
 }

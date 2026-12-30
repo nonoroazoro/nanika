@@ -21,7 +21,8 @@ import {
     verifyHostFailures,
     verifyInvocationFailure,
     verifyPreferenceFailures,
-    verifyResourceFailure
+    verifyResourceFailure,
+    verifyShortcutSetup
 } from "./settings/failures.ts";
 
 import type { BrowserCommand } from "../BrowserCommand.ts";
@@ -34,6 +35,7 @@ import type { BrowserCommand } from "../BrowserCommand.ts";
  */
 export async function verifySettings(browser: BrowserCommand, output: string): Promise<void>
 {
+    await verifyShortcutSetup(browser, output);
     await verifyChatSettings(browser, output);
     await verifyScrollLayout(browser, output);
     await verifyLanguageLayout(browser, output);

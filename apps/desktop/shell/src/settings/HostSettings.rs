@@ -3,7 +3,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering}
 };
 
-use nanika_config::{ConfigStore, LauncherPreferences};
+use nanika_config::{ConfigStore, LauncherPreferences, LauncherShortcut};
 use nanika_host::{OperationError, OperationErrorCode as Code};
 use nanika_localization::LocalizationSnapshot;
 use tauri::Manager;
@@ -11,11 +11,6 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use super::{HostPreferencesState, HostSettingsChange, HostSettingsFailure, SettingsWriteResult};
 use crate::worker::{CoalescedMode, CoalescedWorker};
-
-#[cfg(target_os = "macos")]
-const DEFAULT_HOTKEY: &str = "Ctrl+Space";
-#[cfg(target_os = "windows")]
-const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Space";
 
 type ShortcutCallback = Arc<dyn Fn(&tauri::AppHandle, bool) + Send + Sync>;
 
@@ -38,10 +33,12 @@ impl HostSettings {
     ) -> Result<Self, String> {
         let store = ConfigStore::open(paths.config_root(), paths.config_backups_dir())
             .map_err(|error| error.to_string())?;
-        let mut preferences = LauncherPreferences::load(&store, DEFAULT_HOTKEY)?;
-        if let Err(error) = parse(&preferences.launcher_shortcut) {
-            tracing::warn!(%error, "invalid launcher shortcut; using default");
-            preferences.launcher_shortcut = DEFAULT_HOTKEY.to_owned();
+        let mut preferences = LauncherPreferences::load(&store)?;
+        if let Some(value) = preferences.launcher_shortcut.binding()
+            && let Err(error) = parse(value)
+        {
+            tracing::warn!(%error, "invalid launcher shortcut; leaving unbound");
+            preferences.launcher_shortcut = LauncherShortcut::Disabled;
         }
         let hide_on_blur = AtomicBool::new(preferences.hide_on_blur);
         let executable = std::env::current_exe().map_err(|error| error.to_string())?;
@@ -51,6 +48,7 @@ impl HostSettings {
             store,
             _save_lock: Mutex::new(()),
             preferences: Mutex::new(HostPreferencesState {
+                shortcut_error: None,
                 localization: LocalizationSnapshot::new(
                     preferences.language,
                     nanika_platform::preferred_ui_languages().as_deref()
@@ -122,8 +120,23 @@ impl HostSettings {
         }
     }
 
-    pub(crate) fn register_shortcut(
+    /// Record the initial result before the settings WebView reads its first snapshot.
+    pub(crate) fn initialize_shortcut(
         &self,
+        register: impl FnOnce(&str) -> Result<(), OperationError>
+    ) {
+        if let Some(value) = self.current().launcher_shortcut.binding()
+            && let Err(error) = register(value)
+        {
+            tracing::warn!(%error, "launcher shortcut unavailable");
+            self.preferences
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .shortcut_error = Some(error);
+        }
+    }
+
+    pub(crate) fn register_shortcut(
         app: &tauri::AppHandle,
         value: &str
     ) -> Result<(), OperationError> {
@@ -158,8 +171,12 @@ impl HostSettings {
             .map_err(|_| OperationError::new(Code::OperationPending))?;
         let current = self.snapshot();
         let mut updated = current.preferences.clone();
+        let shortcut_edit = matches!(request, HostSettingsChange::LauncherShortcut(_));
         match request {
-            HostSettingsChange::LauncherShortcut(value) => updated.launcher_shortcut = value,
+            HostSettingsChange::LauncherShortcut(value) => {
+                updated.launcher_shortcut =
+                    value.map_or(LauncherShortcut::Disabled, LauncherShortcut::Bound)
+            }
             HostSettingsChange::Theme(value) => updated.theme = value,
             HostSettingsChange::Language(value) => updated.language = value,
             HostSettingsChange::HideOnBlur(value) => updated.hide_on_blur = value
@@ -177,19 +194,20 @@ impl HostSettings {
                     OperationError::with_detail(Code::LanguageUpdateFailed, detail)
                 })?;
         }
-        let result = self._save(app, updated.clone(), &current.preferences);
+        let result = self._save(app, updated, &current, shortcut_edit);
         let outcome = self._commit_and_confirm(
-            updated,
+            shortcut_edit,
             language_changed,
             languages.as_deref(),
             result,
             on_localization,
-            |store| LauncherPreferences::load(store, DEFAULT_HOTKEY)
+            LauncherPreferences::load
         );
         drop(_save);
         let (mut outcome, applied_localization) = outcome?;
         // Native menu calls may wait for the event loop. Never hold preferences or save locks here.
-        if outcome.error.is_none()
+        if language_changed
+            && outcome.error.is_none()
             && let Err(error) = app
                 .state::<crate::localization::NativeLocalization>()
                 .apply(app, applied_localization)
@@ -208,7 +226,7 @@ impl HostSettings {
 
     fn _commit_and_confirm(
         &self,
-        updated: LauncherPreferences,
+        shortcut_edit: bool,
         language_changed: bool,
         languages: Option<&[String]>,
         result: Result<LauncherPreferences, HostSettingsFailure>,
@@ -221,18 +239,15 @@ impl HostSettings {
         ),
         HostSettingsFailure
     > {
-        let commit = self._commit_save(updated, language_changed, languages, result.is_ok());
-        let (values, localization_to_publish, applied_localization, commit_error) = match commit {
-            Ok((values, published, applied)) => (values, published, applied, None),
-            Err(error) => {
-                let current_state = self.snapshot();
-                (
-                    current_state.preferences,
-                    None,
-                    current_state.localization,
-                    Some(error)
-                )
-            }
+        let commit = self._commit_save(
+            result.as_ref().ok(),
+            language_changed,
+            languages,
+            shortcut_edit
+        );
+        let (state, localization_to_publish, commit_error) = match commit {
+            Ok((state, published)) => (state, published, None),
+            Err(error) => (self.snapshot(), None, Some(error))
         };
         if let Some(published) = localization_to_publish {
             on_localization(published);
@@ -241,7 +256,7 @@ impl HostSettings {
             HostSettingsFailure::confirmation_failed(result.as_ref().err(), error)
         })?;
         let effective = match (&result, &commit_error) {
-            (Ok(saved_prefs), None) => Some(saved_prefs.clone()),
+            (Ok(saved_prefs), None) if state.shortcut_error.is_none() => Some(saved_prefs.clone()),
             _ => None
         };
         let error = match (result.err(), commit_error) {
@@ -251,12 +266,12 @@ impl HostSettings {
         };
         Ok((
             SettingsWriteResult {
-                values,
+                values: state.preferences,
                 saved,
                 effective,
                 error
             },
-            applied_localization
+            state.localization
         ))
     }
 
@@ -363,24 +378,17 @@ impl HostSettings {
 
     fn _commit_save(
         &self,
-        updated: LauncherPreferences,
+        updated: Option<&LauncherPreferences>,
         language_changed: bool,
         languages: Option<&[String]>,
-        saved_ok: bool
-    ) -> Result<
-        (
-            LauncherPreferences,
-            Option<LocalizationSnapshot>,
-            LocalizationSnapshot
-        ),
-        OperationError
-    > {
+        shortcut_edit: bool
+    ) -> Result<(HostPreferencesState, Option<LocalizationSnapshot>), OperationError> {
         let mut prefs = self
             .preferences
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         let mut published = None;
-        if saved_ok {
+        if let Some(updated) = updated {
             if language_changed {
                 let next = prefs
                     .localization
@@ -393,22 +401,27 @@ impl HostSettings {
                     published = Some(next);
                 }
             }
-            prefs.preferences = updated;
+            if shortcut_edit {
+                prefs.shortcut_error = None;
+            }
+            prefs.preferences = updated.clone();
         }
-        Ok((prefs.preferences.clone(), published, prefs.localization))
+        Ok((prefs.clone(), published))
     }
 
     fn _save(
         &self,
         app: &tauri::AppHandle,
         updated: LauncherPreferences,
-        current: &LauncherPreferences
+        current: &HostPreferencesState,
+        shortcut_edit: bool
     ) -> Result<LauncherPreferences, HostSettingsFailure> {
         _persist_preferences(
             &updated,
-            current,
+            &current.preferences,
+            shortcut_edit && current.shortcut_error.is_some(),
             |preferences| preferences.save(&self.store),
-            |shortcut| self.register_shortcut(app, shortcut),
+            |shortcut| Self::register_shortcut(app, shortcut),
             |shortcut| {
                 app.global_shortcut()
                     .unregister(shortcut)
@@ -416,7 +429,7 @@ impl HostSettings {
             }
         )?;
         // Unrelated preference writes must not repaint every native window.
-        if updated.theme != current.theme {
+        if updated.theme != current.preferences.theme {
             app.set_theme(native_theme(updated.theme));
         }
         self.hide_on_blur
@@ -454,6 +467,7 @@ fn parse(value: &str) -> Result<Shortcut, OperationError> {
 fn _persist_preferences(
     updated: &LauncherPreferences,
     current: &LauncherPreferences,
+    recovering_shortcut: bool,
     mut persist: impl FnMut(&LauncherPreferences) -> Result<(), String>,
     register: impl FnOnce(&str) -> Result<(), OperationError>,
     mut unregister: impl FnMut(Shortcut) -> Result<(), String>
@@ -461,19 +475,23 @@ fn _persist_preferences(
     updated
         .validate()
         .map_err(|detail| OperationError::with_detail(Code::InvalidHostPreferences, detail))?;
-    let next = parse(&updated.launcher_shortcut)?;
-    let previous = parse(&current.launcher_shortcut)?;
+    let next = updated.launcher_shortcut.binding().map(parse).transpose()?;
+    // A failed startup registration owns no chord, even on a same-key retry.
+    let previous = if recovering_shortcut {
+        None
+    } else {
+        current.launcher_shortcut.binding().map(parse).transpose()?
+    };
     let changed = next != previous;
-    // Reserve the new chord before writing so a conflict preserves the old shortcut.
-    if changed {
-        register(&updated.launcher_shortcut)?;
+    if changed && let Some(value) = updated.launcher_shortcut.binding() {
+        register(value)?;
     }
     if let Err(detail) = persist(updated) {
         let mut failure = HostSettingsFailure::from(OperationError::with_detail(
             Code::PreferencesSaveFailed,
             detail
         ));
-        if changed {
+        if changed && let Some(next) = next {
             failure.cleanup = unregister(next).err().map(|detail| {
                 Box::new(OperationError::with_detail(
                     Code::ShortcutCleanupFailed,
@@ -483,7 +501,10 @@ fn _persist_preferences(
         }
         return Err(failure);
     }
-    if changed && let Err(detail) = unregister(previous) {
+    if changed
+        && let Some(previous) = previous
+        && let Err(detail) = unregister(previous)
+    {
         let mut failure = HostSettingsFailure::from(OperationError::with_detail(
             Code::ShortcutReleaseFailed,
             detail
@@ -494,7 +515,7 @@ fn _persist_preferences(
                 detail
             ))
         });
-        failure.cleanup = unregister(next).err().map(|detail| {
+        failure.cleanup = next.and_then(|key| unregister(key).err()).map(|detail| {
             Box::new(OperationError::with_detail(
                 Code::ShortcutCleanupFailed,
                 detail

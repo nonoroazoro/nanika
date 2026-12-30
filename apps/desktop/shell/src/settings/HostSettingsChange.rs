@@ -9,7 +9,7 @@ use serde::Deserialize;
     deny_unknown_fields
 )]
 pub(crate) enum HostSettingsChange {
-    LauncherShortcut(String),
+    LauncherShortcut(Option<String>),
     Theme(nanika_config::ThemePreference),
     Language(nanika_localization::LanguagePreference),
     HideOnBlur(bool)

@@ -4,13 +4,161 @@ use nanika_host::{OperationError, OperationErrorCode as Code};
 use std::cell::RefCell;
 
 #[test]
+fn explicit_tray_only_choice_survives_restart_without_registering_or_reopening_setup() {
+    let dir = std::env::temp_dir().join(format!("nanika-tray-only-{}", std::process::id()));
+    let paths = nanika_storage::NanikaPaths::from_home(&dir);
+    let settings = super::HostSettings::open(&paths, std::sync::Arc::new(|_, _| {})).unwrap();
+    let current = settings.current();
+    assert!(settings.snapshot().needs_shortcut_setup());
+    settings.initialize_shortcut(|_| panic!("No shortcut before Get started"));
+    let mut cleared = current.clone();
+    cleared.launcher_shortcut = nanika_config::LauncherShortcut::Disabled;
+    _persist_preferences(
+        &cleared,
+        &current,
+        false,
+        |value| value.save(&settings.store),
+        |_| panic!("Clearing must not register the suggestion"),
+        |_| panic!("There was no previous binding")
+    )
+    .unwrap();
+    settings.shutdown();
+    let reopened = super::HostSettings::open(&paths, std::sync::Arc::new(|_, _| {})).unwrap();
+    assert!(!reopened.snapshot().needs_shortcut_setup());
+    assert_eq!(
+        reopened.current().launcher_shortcut,
+        nanika_config::LauncherShortcut::Disabled
+    );
+    reopened.initialize_shortcut(|_| panic!("Tray-only mode must remain unbound"));
+    reopened.shutdown();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn accepting_the_suggestion_registers_it_once_and_clearing_releases_it() {
+    let chosen = _preferences("Alt+Space");
+    let mut pending = chosen.clone();
+    pending.launcher_shortcut = nanika_config::LauncherShortcut::Unconfigured;
+    let mut registered = false;
+    _persist_preferences(
+        &chosen,
+        &pending,
+        false,
+        |_| Ok(()),
+        |key| {
+            assert_eq!(key, "Alt+Space");
+            registered = true;
+            Ok(())
+        },
+        |_| panic!("The suggestion was never active")
+    )
+    .unwrap();
+    assert!(registered);
+    let mut cleared = chosen.clone();
+    cleared.launcher_shortcut = nanika_config::LauncherShortcut::Disabled;
+    let mut released = Vec::new();
+    _persist_preferences(
+        &cleared,
+        &chosen,
+        false,
+        |_| Ok(()),
+        |_| panic!("No replacement"),
+        |key| {
+            released.push(key);
+            Ok(())
+        }
+    )
+    .unwrap();
+    assert_eq!(released, [parse("Alt+Space").unwrap()]);
+}
+
+#[test]
+fn unavailable_startup_shortcut_can_be_retried_or_replaced_without_releasing_it() {
+    let dir = std::env::temp_dir().join(format!(
+        "nanika-shortcut-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    let paths = nanika_storage::NanikaPaths::from_home(&dir);
+    let settings = super::HostSettings::open(&paths, std::sync::Arc::new(|_, _| {})).unwrap();
+    assert!(settings.snapshot().needs_shortcut_setup());
+    settings.initialize_shortcut(|_| panic!("No shortcut before onboarding"));
+    settings.preferences.lock().unwrap().preferences = _preferences("Alt+Space");
+    for shortcut in ["Alt+Space", "Ctrl+KeyK"] {
+        let conflict = OperationError::new(Code::ShortcutRegistrationFailed);
+        settings.initialize_shortcut(|_| Err(conflict.clone()));
+        assert_eq!(settings.snapshot().shortcut_error, Some(conflict));
+        assert!(!settings.snapshot().needs_shortcut_setup());
+
+        let mut current = settings.current();
+        current.theme = ThemePreference::Dark;
+        let (outcome, _) = settings
+            ._commit_and_confirm(
+                false,
+                false,
+                None,
+                Ok(current.clone()),
+                |_| {},
+                |_| Ok(current.clone())
+            )
+            .unwrap();
+        assert!(outcome.effective.is_none());
+        assert!(settings.snapshot().shortcut_error.is_some());
+
+        let mut updated = current.clone();
+        updated.launcher_shortcut = nanika_config::LauncherShortcut::Bound(shortcut.into());
+        let mut registered = false;
+        _persist_preferences(
+            &updated,
+            &current,
+            true,
+            |preferences| preferences.save(&settings.store),
+            |value| {
+                assert_eq!(value, shortcut);
+                registered = true;
+                Ok(())
+            },
+            |_| panic!("No previous shortcut was registered")
+        )
+        .unwrap();
+        assert!(registered);
+
+        let (outcome, _) = settings
+            ._commit_and_confirm(
+                true,
+                false,
+                None,
+                Ok(updated),
+                |_| {},
+                LauncherPreferences::load
+            )
+            .unwrap();
+        assert_eq!(outcome.saved.launcher_shortcut.binding(), Some(shortcut));
+        assert_eq!(
+            outcome.effective.unwrap().launcher_shortcut.binding(),
+            Some(shortcut)
+        );
+        assert!(!settings.snapshot().needs_shortcut_setup());
+    }
+    settings.shutdown();
+    let reopened = super::HostSettings::open(&paths, std::sync::Arc::new(|_, _| {})).unwrap();
+    assert!(!reopened.snapshot().needs_shortcut_setup());
+    reopened.shutdown();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn invalid_or_conflicting_shortcuts_do_not_persist_or_release_the_current_shortcut() {
-    let current = _preferences("Ctrl+Space");
+    let current = _preferences("Alt+Space");
     for shortcut in ["KeyA", "invalid shortcut", "Ctrl+KeyK"] {
         let updated = _preferences(shortcut);
         let failure = _persist_preferences(
             &updated,
             &current,
+            false,
             |_| panic!("Rejected shortcuts cannot write preferences"),
             |_| {
                 Err(OperationError::with_detail(
@@ -34,12 +182,13 @@ fn invalid_or_conflicting_shortcuts_do_not_persist_or_release_the_current_shortc
 
 #[test]
 fn failed_save_releases_only_the_new_shortcut_and_retains_cleanup_failure() {
-    let current = _preferences("Ctrl+Space");
+    let current = _preferences("Alt+Space");
     let updated = _preferences("Ctrl+KeyK");
     let calls = RefCell::new(Vec::new());
     let failure = _persist_preferences(
         &updated,
         &current,
+        false,
         |_| {
             calls.borrow_mut().push("save");
             Err("disk full".into())
@@ -49,7 +198,10 @@ fn failed_save_releases_only_the_new_shortcut_and_retains_cleanup_failure() {
             Ok(())
         },
         |shortcut| {
-            assert_eq!(shortcut, parse(&updated.launcher_shortcut).unwrap());
+            assert_eq!(
+                shortcut,
+                parse(updated.launcher_shortcut.binding().unwrap()).unwrap()
+            );
             calls.borrow_mut().push("cleanup");
             Err("release denied".into())
         }
@@ -72,7 +224,7 @@ fn failed_save_releases_only_the_new_shortcut_and_retains_cleanup_failure() {
 
 #[test]
 fn release_failure_keeps_all_recovery_causes_and_runs_both_recovery_steps() {
-    let current = _preferences("Ctrl+Space");
+    let current = _preferences("Alt+Space");
     let updated = _preferences("Ctrl+KeyK");
     for rollback_fails in [false, true] {
         for cleanup_fails in [false, true] {
@@ -80,6 +232,7 @@ fn release_failure_keeps_all_recovery_causes_and_runs_both_recovery_steps() {
             let failure = _persist_preferences(
                 &updated,
                 &current,
+                false,
                 |value| {
                     if value.launcher_shortcut == updated.launcher_shortcut {
                         calls.borrow_mut().push("save");
@@ -98,7 +251,7 @@ fn release_failure_keeps_all_recovery_causes_and_runs_both_recovery_steps() {
                     Ok(())
                 },
                 |shortcut| {
-                    if shortcut == parse(&current.launcher_shortcut).unwrap() {
+                    if shortcut == parse(current.launcher_shortcut.binding().unwrap()).unwrap() {
                         calls.borrow_mut().push("release old");
                         Err("old shortcut remains active".into())
                     } else {
@@ -151,13 +304,14 @@ fn release_failure_keeps_all_recovery_causes_and_runs_both_recovery_steps() {
 
 #[test]
 fn preference_only_changes_do_not_touch_shortcut_registration() {
-    let current = _preferences("Ctrl+Space");
+    let current = _preferences("Alt+Space");
     let mut updated = current.clone();
     updated.language = nanika_localization::LanguagePreference::SimplifiedChinese;
     let mut saved = false;
     _persist_preferences(
         &updated,
         &current,
+        false,
         |value| {
             assert_eq!(value.language, updated.language);
             saved = true;
@@ -181,6 +335,10 @@ fn commit_save_preserves_concurrent_language_refresh_and_keeps_revisions_monoton
     ));
     let paths = nanika_storage::NanikaPaths::from_home(&dir);
     let settings = super::HostSettings::open(&paths, std::sync::Arc::new(|_, _| {})).unwrap();
+    assert_eq!(
+        settings.current().launcher_shortcut,
+        nanika_config::LauncherShortcut::Unconfigured
+    );
 
     // Simulate System -> SimplifiedChinese pushed by background refresh_language.
     let refreshed = {
@@ -199,25 +357,25 @@ fn commit_save_preserves_concurrent_language_refresh_and_keeps_revisions_monoton
     // Saving an unrelated host setting (Theme) while System stays active must not regress revision or locale.
     let mut theme_only = settings.current();
     theme_only.theme = nanika_config::ThemePreference::Dark;
-    let (_, published, applied) = settings
-        ._commit_save(theme_only, false, None, true)
+    let (applied, published) = settings
+        ._commit_save(Some(&theme_only), false, None, false)
         .unwrap();
     assert!(published.is_none());
-    assert_eq!(applied, refreshed);
+    assert_eq!(applied.localization, refreshed);
     assert_eq!(settings.snapshot().localization, refreshed);
 
     // Explicitly switching language after concurrent refresh_language must advance revision strictly.
     let mut explicit_en = settings.current();
     explicit_en.language = nanika_localization::LanguagePreference::English;
-    let (_, published, applied) = settings
-        ._commit_save(explicit_en, true, None, true)
+    let (applied, published) = settings
+        ._commit_save(Some(&explicit_en), true, None, false)
         .unwrap();
     assert_eq!(
-        applied.locale,
+        applied.localization.locale,
         nanika_localization::SupportedLocale::English
     );
-    assert!(applied.revision > refreshed.revision);
-    assert_eq!(published, Some(applied));
+    assert!(applied.localization.revision > refreshed.revision);
+    assert_eq!(published, Some(applied.localization));
 
     settings.shutdown();
     let _ = std::fs::remove_dir_all(dir);
@@ -233,13 +391,25 @@ fn confirmation_read_failure_preserves_committed_preferences_and_localization() 
             .as_nanos()
     ));
     let paths = nanika_storage::NanikaPaths::from_home(&dir);
+    let store =
+        nanika_config::ConfigStore::open(paths.config_root(), paths.config_backups_dir()).unwrap();
+    std::fs::write(
+        store.config_file(),
+        r#"{"formatVersion":1,"launcherShortcut":"KeyA","theme":"system","hideOnBlur":true}"#
+    )
+    .unwrap();
     let settings = super::HostSettings::open(&paths, std::sync::Arc::new(|_, _| {})).unwrap();
+    assert_eq!(
+        settings.current().launcher_shortcut,
+        nanika_config::LauncherShortcut::Disabled
+    );
 
+    assert!(!settings.snapshot().needs_shortcut_setup());
     let mut updated = settings.current();
     updated.language = nanika_localization::LanguagePreference::SimplifiedChinese;
     let mut published = Vec::new();
     let Err(err) = settings._commit_and_confirm(
-        updated.clone(),
+        false,
         true,
         None,
         Ok(updated.clone()),
@@ -270,7 +440,7 @@ fn confirmation_read_failure_preserves_committed_preferences_and_localization() 
 fn _preferences(shortcut: &str) -> LauncherPreferences {
     LauncherPreferences {
         format_version: 1,
-        launcher_shortcut: shortcut.into(),
+        launcher_shortcut: nanika_config::LauncherShortcut::Bound(shortcut.into()),
         theme: ThemePreference::System,
         language: nanika_localization::LanguagePreference::English,
         hide_on_blur: true

@@ -19,15 +19,16 @@ const helpMotion = styleMotion({
     duration: "--motion-enter"
 });
 
-const { value, registeredValue, describedBy, onChange, onRecordShortcut, onListenShortcut }: {
-    value: string;
-    registeredValue: string;
-    describedBy?: string;
-    onChange: (value: string) => void;
-    onRecordShortcut: SettingsHostBridge["recordShortcut"];
-    onListenShortcut: SettingsHostBridge["listenShortcut"];
-} = $props();
-let recording = $state(false);
+let { value, registeredValue, describedBy, onChange, onRecordShortcut, onListenShortcut, recording = $bindable(false) }:
+    {
+        recording?: boolean;
+        value: string | null | undefined;
+        registeredValue?: string | null | undefined;
+        describedBy?: string;
+        onChange: (value: string) => void;
+        onRecordShortcut?: SettingsHostBridge["recordShortcut"];
+        onListenShortcut?: SettingsHostBridge["listenShortcut"];
+    } = $props();
 let preview = $state<string[]>([]);
 let confirmed = $state(false);
 let error = $state<LocalizedMessage | OperationError | null>(null);
@@ -46,9 +47,9 @@ let active = true;
 let pending = Promise.resolve();
 let session = 0;
 let confirmationTimer: ReturnType<typeof setTimeout> | undefined;
-const stopListening = untrack(() => onListenShortcut)(() =>
+const stopListening = untrack(() => onListenShortcut)?.(() =>
 {
-    if (recording)
+    if (recording && registeredValue)
     {
         onChange(registeredValue);
         setRecording(false);
@@ -66,6 +67,10 @@ function setRecording(enabled: boolean): void
     recording = enabled;
     preview = [];
     error = null;
+    if (!onRecordShortcut)
+    {
+        return;
+    }
     pending = pending.then(async () =>
     {
         const accepted = await onRecordShortcut(enabled && active && recording);
@@ -174,15 +179,34 @@ onDestroy(() =>
 {
     active = false;
     clearConfirmation();
-    stopListening();
+    stopListening?.();
     cancel();
 });
+
+// Fit long chords inside the same control without resizing the settings row.
+function _fitKeys(frame: HTMLElement): () => void
+{
+    const keys = frame.querySelector<HTMLElement>(".shortcut-keys");
+    if (!keys)
+    {
+        throw new Error("Shortcut keys are missing");
+    }
+    const observer = new ResizeObserver(() =>
+    {
+        const scale = Math.min(1, frame.clientWidth / Math.max(1, keys.offsetWidth));
+        keys.style.transform = scale < 1 ? `scale(${scale})` : "";
+    });
+    observer.observe(frame);
+    observer.observe(keys);
+    return () => observer.disconnect();
+}
 </script>
 
 <svelte:window onblur={cancel} />
 <div class="recorder">
     <Button
         variant="outline"
+        pressFeedback={false}
         bind:ref={recorderButton}
         class={{ recording }}
         aria-label={localization.text({ message: "settings-shortcut-label" })}
@@ -196,10 +220,13 @@ onDestroy(() =>
         {#if recording && preview.length === 0}<span class="recording-prompt">{
                 localization.text({ message: "settings-shortcut-recording" })
             }</span>
-        {:else}<ShortcutKeys
-                keys={recording ? preview : shortcutKeys(value)}
-                success={confirmed}
-            />{/if}
+        {:else if !recording && !value}
+            <span class="recording-prompt">{localization.text({ message: "settings-shortcut-empty" })}</span>
+        {:else}
+            <span class="key-frame" {@attach _fitKeys}>
+                <ShortcutKeys keys={value && !recording ? shortcutKeys(value) : preview} success={confirmed} />
+            </span>
+        {/if}
     </Button>
     {#if error}
         <div class="help" id="shortcut-help" role="alert" {@attach helpMotion}>{errorText}</div>
@@ -209,7 +236,9 @@ onDestroy(() =>
 <style>
 .recorder { position: relative; flex-shrink: 0; }
 .recording-prompt { color: var(--text-secondary); }
-.recorder :global(button) { min-width: 160px; gap: var(--space-1); }
+.key-frame { display: flex; justify-content: center; width: 100%; min-width: 0; }
+.key-frame :global(.shortcut-keys) { width: max-content; }
+.recorder :global(button) { width: 160px; gap: var(--space-1); }
 .help { position: absolute; z-index: 1; top: calc(100% + 8px); right: 0; width: max-content; max-width: 260px; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-window); border-radius: var(--control-radius); background: var(--surface-form); color: var(--text-secondary); font-size: var(--settings-description-size); line-height: var(--settings-description-line-height); box-shadow: var(--shadow-popup); transform-origin: top right; }
 .help[role="alert"] { color: var(--text-danger); overflow-wrap: anywhere; white-space: pre-wrap; max-height: 30vh; overflow: auto; }
 .recorder :global(button.recording), .recorder :global(button.recording:hover), .recorder :global(button.recording:focus-visible) { border-color: var(--accent); background: var(--surface-accent); }

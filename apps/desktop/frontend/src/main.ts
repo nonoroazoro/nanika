@@ -11,8 +11,10 @@ const stopActivity = uiActivity.subscribe(activity =>
 });
 import.meta.hot?.dispose(stopActivity);
 
-const isSettings = new URLSearchParams(window.location.search).get("surface") === "settings";
-document.documentElement.dataset.surface = isSettings ? "settings" : "launcher";
+const surface = new URLSearchParams(window.location.search).get("surface");
+const isSettings = surface === "settings";
+const isOnboarding = surface === "onboarding";
+document.documentElement.dataset.surface = isSettings || isOnboarding ? surface : "launcher";
 
 const target = document.getElementById("app");
 
@@ -24,7 +26,11 @@ if (!target)
 mount(ConfirmationDialog, { target });
 
 // Load only the requested surface to keep Settings out of the launcher search session.
-if (isSettings)
+if (isOnboarding)
+{
+    void import("./Onboarding.svelte").then(({ default: Onboarding }) => mount(Onboarding, { target }));
+}
+else if (isSettings)
 {
     void import("./Settings.svelte").then(({ default: Settings }) => mount(Settings, { target }));
 }
@@ -33,7 +39,7 @@ else
     void import("./App.svelte").then(({ default: App }) => mount(App, { target }));
 }
 
-if (import.meta.env.DEV && !isSettings)
+if (import.meta.env.DEV && !isSettings && !isOnboarding)
 {
     void import("./development/mount").then(({ mountPerformanceMonitor }) =>
     {

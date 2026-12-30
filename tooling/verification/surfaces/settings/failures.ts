@@ -5,6 +5,126 @@ import { openSurface } from "../../browser-assertions.ts";
 import type { BrowserCommand } from "../../BrowserCommand.ts";
 
 /**
+ * Only Get started commits a shortcut or an explicit tray-only choice.
+ * @param browser Owned headless session
+ * @param output Screenshot directory
+ */
+export async function verifyShortcutSetup(browser: BrowserCommand, output: string): Promise<void>
+{
+    await openSurface(browser, "?surface=onboarding&state=shortcut-setup", "#shortcut-heading");
+    await browser("screenshot", join(output, "onboarding-shortcut-setup.png"));
+    await browser("find", "role", "button", "click", "--name", "Open launcher shortcut", "--exact");
+    await browser("wait", "--text", "Press a new shortcut…");
+    await browser("press", "Escape");
+    await browser(
+        "wait",
+        "--fn",
+        "document.querySelector('#shortcut-heading') && !document.documentElement.dataset.hostShortcutWrite"
+    );
+    await browser("press", "Escape");
+    await browser(
+        "wait",
+        "--fn",
+        "!document.querySelector('#shortcut-heading') && !document.documentElement.dataset.hostShortcutWrite"
+    );
+    await openSurface(browser, "?surface=onboarding&state=shortcut-setup", "#shortcut-heading");
+    await browser("find", "role", "button", "click", "--name", "Get started", "--exact");
+    await browser(
+        "wait",
+        "--fn",
+        "!document.querySelector('#shortcut-heading') && document.documentElement.dataset.hostShortcutWrite === 'Alt+Space'"
+    );
+    await openSurface(browser, "?surface=onboarding&state=shortcut-conflict", "#shortcut-heading");
+    await browser("find", "role", "button", "click", "--name", "Get started", "--exact");
+    await browser("wait", "--text", "Shortcut unavailable");
+    await browser("screenshot", join(output, "onboarding-shortcut-conflict.png"));
+    await browser("find", "role", "button", "click", "--name", "Open launcher shortcut", "--exact");
+    await browser("wait", "--text", "Press a new shortcut…");
+    await browser("wait", "--text", "Press Esc to cancel.");
+    await browser("press", "Control+k");
+    await browser(
+        "wait",
+        "--fn",
+        "document.querySelector('.setup .recorder').innerText.includes('K') && !document.documentElement.dataset.hostShortcutWrite"
+    );
+    await browser("find", "role", "button", "click", "--name", "Get started", "--exact");
+    await browser("wait", "--fn", "document.documentElement.dataset.hostShortcutWrite === 'Ctrl+KeyK'");
+    await openSurface(browser, "?surface=onboarding&state=shortcut-setup&locale=zh-Hans", "#shortcut-heading");
+    await browser(
+        "eval",
+        `(() => {
+        const nodes = [...document.querySelectorAll(".setup .recorder button, .shortcut-toggle, .shortcut-toggle svg, .setup footer button")];
+        if (nodes.length !== 4) throw new Error("Unexpected setup controls");
+        const bounds = () => JSON.stringify(nodes.map(node => node.getBoundingClientRect()));
+        const initial = bounds();
+        window.setupStable = true;
+        const measure = () => {
+            if (bounds() !== initial) window.setupStable = false;
+            if (nodes[0].isConnected) window.setupFrame = requestAnimationFrame(measure);
+        };
+        measure();
+    })()`
+    );
+    await browser("find", "role", "button", "click", "--name", "打开启动器的快捷键", "--exact");
+    await browser("wait", "--text", "按下新的快捷键…");
+    await browser("wait", "--text", "按 Esc 取消录制");
+    await browser("press", "Control+Alt+Shift+ArrowRight");
+    await browser("wait", "--fn", "document.querySelector('.recorder').innerText.includes('ArrowRight')");
+    await browser(
+        "eval",
+        `(() => {
+        const button = document.querySelector(".shortcut-toggle");
+        if (button.title || !button.querySelector("svg")) throw new Error("Expected an icon-only clear button");
+        window.shortcutGlyph = button.querySelector("svg").innerHTML;
+        window.shortcutStroke = () => parseFloat(getComputedStyle(button.querySelector("path")).strokeWidth);
+        window.restingStroke = window.shortcutStroke();
+        window.shortcutColor = getComputedStyle(button).color;
+        window.shortcutToggle = button;
+        window.shortcutBounds = JSON.stringify([button.offsetTop, button.offsetLeft, button.offsetWidth, button.offsetHeight]);
+    })()`
+    );
+    await browser("hover", ".shortcut-toggle");
+    await browser("wait", "--fn", "window.shortcutStroke() > window.restingStroke");
+    await browser("find", "role", "button", "click", "--name", "清空快捷键", "--exact");
+    await browser("wait", "--text", "未设置快捷键");
+    await browser("wait", "--text", "菜单栏中的 Nanika 图标");
+    await browser(
+        "wait",
+        "--fn",
+        "window.shortcutToggle.querySelector('svg').innerHTML !== window.shortcutGlyph && getComputedStyle(window.shortcutToggle).color !== window.shortcutColor"
+    );
+
+    await browser("hover", "#shortcut-heading");
+    await browser("wait", "--fn", "window.shortcutStroke() === window.restingStroke");
+    await browser("hover", ".shortcut-toggle");
+    await browser("wait", "--fn", "window.shortcutStroke() > window.restingStroke");
+    await browser("find", "role", "button", "click", "--name", "恢复快捷键", "--exact");
+    await browser("wait", "--fn", "document.querySelector('.recorder').innerText.includes('ArrowRight')");
+    await browser(
+        "eval",
+        `(() => {
+        const button = document.querySelector(".shortcut-toggle");
+        if (button !== window.shortcutToggle || window.shortcutBounds !== JSON.stringify([button.offsetTop, button.offsetLeft, button.offsetWidth, button.offsetHeight])) {
+            throw new Error("Clearing the shortcut moved or replaced the morph button");
+        }
+    })()`
+    );
+    await browser("find", "role", "button", "click", "--name", "清空快捷键", "--exact");
+    await browser("wait", "--text", "未设置快捷键");
+    await browser("wait", "--fn", "!document.documentElement.dataset.hostShortcutWrite");
+    await browser(
+        "eval",
+        "cancelAnimationFrame(window.setupFrame); if (!window.setupStable) throw new Error('Setup controls moved'); true"
+    );
+    await browser("find", "role", "button", "click", "--name", "开始吧", "--exact");
+    await browser(
+        "wait",
+        "--fn",
+        "!document.querySelector('#shortcut-heading') && document.documentElement.dataset.hostShortcutWrite === 'disabled'"
+    );
+}
+
+/**
  * Verifies localized resource read failure banners and retry behavior.
  *
  * @param browser Owned headless session
@@ -13,7 +133,7 @@ import type { BrowserCommand } from "../../BrowserCommand.ts";
 export async function verifyResourceFailure(browser: BrowserCommand, output: string): Promise<void>
 {
     await openSurface(browser, "?surface=settings&state=resource-error");
-    await browser("wait", "--text", "正在加载的翻译过多");
+    await browser("wait", "--text", "正在加载翻译");
     await browser(
         "eval",
         `(() => {
@@ -27,7 +147,7 @@ export async function verifyResourceFailure(browser: BrowserCommand, output: str
     );
     await browser("screenshot", join(output, "settings-initial-resource-error-chinese.png"));
     await browser("eval", "window.changeSettingsLanguage('en')");
-    await browser("wait", "--text", "Too many translations loading.");
+    await browser("wait", "--text", "Translations are still loading.");
     await browser(
         "eval",
         `(() => {
@@ -37,7 +157,7 @@ export async function verifyResourceFailure(browser: BrowserCommand, output: str
     })()`
     );
     await browser("find", "role", "button", "click", "--name", "Try again", "--exact");
-    await browser("wait", "input[aria-label='Maximum history entries']");
+    await browser("wait", "input[aria-label='Maximum entries']");
     await browser(
         "eval",
         `(() => {
@@ -60,7 +180,7 @@ export async function verifyPreferenceFailures(browser: BrowserCommand, output: 
     await openSurface(
         browser,
         "?surface=settings&state=preference-errors",
-        "input[aria-label='Maximum history entries']"
+        "input[aria-label='Maximum entries']"
     );
     await browser("find", "role", "button", "click", "--name", "Add folder", "--exact");
     await browser("wait", "--text", "Selected folder unavailable.");
@@ -86,8 +206,10 @@ export async function verifyPreferenceFailures(browser: BrowserCommand, output: 
     await browser("find", "role", "button", "click", "--name", "添加文件夹", "--exact");
     await browser("wait", "--text", "/Example/Added folder");
     await browser("find", "role", "button", "click", "--name", "通用", "--exact");
+    await browser("hover", '[id="settings/general/field/launcherShortcut"] button.setting-error-trigger');
+    await browser("wait", "--text", "此快捷键不可用，可能已被其他应用占用");
     await browser("find", "role", "button", "click", "--name", "打开启动器的快捷键", "--exact");
-    await browser("wait", "--text", "快捷键录制状态更新失败");
+    await browser("wait", "--text", "无法切换快捷键录制状态");
     await browser(
         "eval",
         `(() => {
@@ -96,7 +218,7 @@ export async function verifyPreferenceFailures(browser: BrowserCommand, output: 
         return window.changeSettingsLanguage('en');
     })()`
     );
-    await browser("wait", "--text", "Could not update shortcut recording.");
+    await browser("wait", "--text", "Could not update shortcut recording. Try again.");
     await browser(
         "eval",
         `(() => {
@@ -108,7 +230,7 @@ export async function verifyPreferenceFailures(browser: BrowserCommand, output: 
     })()`
     );
     await browser("find", "role", "button", "click", "--name", "Open launcher shortcut", "--exact");
-    await browser("wait", "--text", "Press keys…");
+    await browser("wait", "--text", "Press a new shortcut…");
     await browser("press", "Control+k");
     await browser("wait", "--text", "Original confirmation <diagnostic>");
     await browser(
@@ -123,7 +245,7 @@ export async function verifyPreferenceFailures(browser: BrowserCommand, output: 
         return window.changeSettingsLanguage('zh-Hans');
     })()`
     );
-    await browser("wait", "--text", "原快捷键释放失败");
+    await browser("wait", "--text", "原来的快捷键可能仍然有效");
     await browser(
         "eval",
         `(() => {
@@ -143,7 +265,7 @@ export async function verifyPreferenceFailures(browser: BrowserCommand, output: 
         "eval",
         `(() => {
         const tip = document.querySelector('.setting-tooltip.is-error');
-        if (!tip || !tip.textContent?.includes('原快捷键释放失败')) throw new Error('Expected error tooltip text on hover');
+        if (!tip || !tip.textContent?.includes('原来的快捷键可能仍然有效')) throw new Error('Expected error tooltip text on hover');
         const box = tip.getBoundingClientRect();
         if (box.right > innerWidth || box.left < 0) throw new Error('Error tooltip clipped horizontally');
         const detail = document.querySelector('[id="settings/general/field/launcherShortcut"] .setting-error-indicator');
@@ -153,7 +275,7 @@ export async function verifyPreferenceFailures(browser: BrowserCommand, output: 
     );
     await browser("screenshot", join(output, "settings-preferences-recovery-detail-chinese.png"));
     await browser("find", "role", "button", "click", "--name", "打开启动器的快捷键", "--exact");
-    await browser("wait", "--text", "请按快捷键…");
+    await browser("wait", "--text", "按下新的快捷键…");
     await browser("press", "Control+k");
     await browser("wait", "--fn", "document.documentElement.dataset.hostShortcutWrite === '2'");
     await browser(
@@ -179,14 +301,14 @@ export async function verifyInvocationFailure(browser: BrowserCommand, output: s
     await openSurface(
         browser,
         "?surface=settings&state=invocation-error",
-        "input[aria-label='Maximum history entries']"
+        "input[aria-label='Maximum entries']"
     );
     await browser("find", "role", "button", "click", "--name", "Clear", "--exact");
     await browser("wait", "[role=alertdialog]");
     await browser("find", "role", "button", "click", "--name", "Clear history", "--exact");
     await browser("wait", "--fn", "document.documentElement.dataset.actionAttempts === '1'");
     await browser("eval", "window.changeSettingsLanguage('zh-Hans')");
-    await browser("wait", "input[aria-label='最多保留条目']");
+    await browser("wait", "input[aria-label='最多保留条数']");
     await browser("eval", "window.finishInvocationFailure(); true");
     await browser("wait", "--text", "无法清空剪贴板历史");
     await browser(
@@ -213,9 +335,9 @@ export async function verifyInvocationFailure(browser: BrowserCommand, output: s
     await browser("wait", "--text", "无法清空剪贴板历史");
     await browser("screenshot", join(output, "settings-action-error-chinese.png"));
     await browser("find", "role", "button", "click", "--name", "关闭通知", "--exact");
-    await browser("find", "role", "button", "click", "--name", "清除", "--exact");
+    await browser("find", "role", "button", "click", "--name", "清空", "--exact");
     await browser("wait", "[role=alertdialog]");
-    await browser("find", "role", "button", "click", "--name", "清除历史记录", "--exact");
+    await browser("find", "role", "button", "click", "--name", "清空历史记录", "--exact");
     await browser(
         "wait",
         "--fn",
@@ -247,13 +369,13 @@ export async function verifyConfigurationFailure(browser: BrowserCommand, output
     await browser(
         "wait",
         "--fn",
-        "document.querySelector('[role=progressbar]')?.getAttribute('aria-label').includes('正在扫描应用来源')"
+        "document.querySelector('[role=progressbar]')?.getAttribute('aria-label').includes('正在扫描应用…')"
     );
     await browser("eval", "window.changeSettingsLanguage('en')");
     await browser(
         "wait",
         "--fn",
-        "document.querySelector('[role=progressbar]')?.getAttribute('aria-label').includes('Scanning application sources')"
+        "document.querySelector('[role=progressbar]')?.getAttribute('aria-label').includes('Scanning for applications…')"
     );
     await browser(
         "eval",
@@ -268,7 +390,7 @@ export async function verifyConfigurationFailure(browser: BrowserCommand, output
         "eval",
         "window.finishSettingsProgress('applicationFailure')"
     );
-    await browser("wait", "--text", "The change was saved but could not be applied.");
+    await browser("wait", "--text", "Your change was saved but didn’t take effect.");
     await browser("wait", "--text", "Could not apply application settings.");
     await browser("wait", "--fn", "!document.querySelector('[role=progressbar]')");
     await browser(
@@ -284,7 +406,7 @@ export async function verifyConfigurationFailure(browser: BrowserCommand, output
         return window.changeSettingsLanguage('zh-Hans');
     })()`
     );
-    await browser("wait", "--text", "更改已保存，但无法应用。");
+    await browser("wait", "--text", "更改已保存，但未生效。");
     await browser("wait", "--text", "无法更新应用设置。");
     await browser(
         "eval",
@@ -341,7 +463,7 @@ export async function verifyHostFailures(browser: BrowserCommand, output: string
         return window.changeSettingsLanguage('zh-Hans');
     })()`
     );
-    await browser("wait", "--text", "无法读取登录启动状态");
+    await browser("wait", "--text", "无法读取「登录时启动」的状态");
     await browser(
         "eval",
         `(() => {

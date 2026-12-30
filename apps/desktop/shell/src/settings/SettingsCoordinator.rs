@@ -158,6 +158,7 @@ impl SettingsCoordinator {
             platform: nanika_platform::target_platform(),
             localization: host.localization,
             general: host.preferences,
+            shortcut_error: host.shortcut_error,
             general_sections: general_settings::sections(),
             extensions
         })

@@ -387,11 +387,12 @@ pub(super) fn write(output: &Path, config: &Config) {
         resource_origin: crate::resource_protocol::origin().to_owned(),
         general: nanika_config::LauncherPreferences {
             format_version: 1,
-            launcher_shortcut: "Alt+Space".into(),
+            launcher_shortcut: nanika_config::LauncherShortcut::Bound("Alt+Space".into()),
             theme: nanika_config::ThemePreference::System,
             language: nanika_localization::LanguagePreference::System,
             hide_on_blur: true
         },
+        shortcut_error: None,
         general_sections: Vec::new(),
         extensions: Vec::new()
     };

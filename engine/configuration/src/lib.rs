@@ -37,6 +37,9 @@ pub use extension_registry_config::*;
 #[path = "LauncherPreferences.rs"]
 mod launcher_preferences;
 pub use launcher_preferences::*;
+#[path = "LauncherShortcut.rs"]
+mod launcher_shortcut;
+pub use launcher_shortcut::*;
 
 pub const CONFIG_FORMAT_VERSION: u32 = 1;
 

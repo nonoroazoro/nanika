@@ -33,10 +33,10 @@ tauri-plugin-global-shortcut.workspace = true
 tauri-plugin-dialog.workspace = true
 tracing.workspace = true
 tauri-plugin-opener.workspace = true
+png.workspace = true
 
 [dev-dependencies]
 icu_locale.workspace = true
-png.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging"] }

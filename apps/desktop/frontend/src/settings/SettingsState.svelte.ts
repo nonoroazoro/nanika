@@ -27,7 +27,7 @@ export class SettingsState<T extends object>
     private _pending = Promise.resolve();
     private readonly _uncommitted = new SvelteSet<keyof T>();
     private readonly _drafts = new SvelteSet<keyof T>();
-    private readonly _failed = new SvelteSet<keyof T>();
+    private readonly _needsConfirmation = new SvelteSet<keyof T>();
     private _confirmed: T;
     private _observation: (() => SettingsResult<T>) | undefined;
     private _refreshing: Promise<void> | undefined;
@@ -44,13 +44,28 @@ export class SettingsState<T extends object>
         {
             for (const key of Object.keys(initial.values) as Array<keyof T>)
             {
-                this._failed.add(key);
+                this._needsConfirmation.add(key);
             }
         }
         this.saved = structuredClone(initial.saved);
         this.effective = structuredClone(initial.effective);
         this._write = write;
         this._prepare = prepare;
+    }
+
+    /**
+     * A suggested or failed value still needs a write when the user explicitly accepts it.
+     * @param key Affected field
+     * @param error Retained application failure
+     */
+    requireConfirmation(key: keyof T, error?: SettingsError): void
+    {
+        this._needsConfirmation.add(key);
+        if (error)
+        {
+            this.effective = null;
+            this.errors.set(key, error);
+        }
     }
 
     edit<K extends keyof T>(key: K, value: T[K]): void
@@ -61,7 +76,7 @@ export class SettingsState<T extends object>
         this.errors.delete(key);
     }
 
-    async change<K extends keyof T>(key: K, value: T[K]): Promise<void>
+    async change<K extends keyof T>(key: K, value: Required<T>[K]): Promise<void>
     {
         this.edit(key, value);
         await this.commit(key);
@@ -89,7 +104,7 @@ export class SettingsState<T extends object>
         if (
             JSON.stringify(value) === JSON.stringify(this.saved[key])
             && JSON.stringify(value) === JSON.stringify(this._confirmed[key])
-            && !this._failed.has(key)
+            && !this._needsConfirmation.has(key)
             && !this._refreshing
         )
         {
@@ -201,10 +216,10 @@ export class SettingsState<T extends object>
         {
             const result = await write();
             this._reconcile(result, key);
-            this._failed.delete(key);
+            this._needsConfirmation.delete(key);
             if (result.error)
             {
-                this._failed.add(key);
+                this._needsConfirmation.add(key);
                 if (!this._uncommitted.has(key))
                 {
                     this._failure(key, result.error);
@@ -222,7 +237,7 @@ export class SettingsState<T extends object>
                 // A lost completion provides no evidence of application or rollback.
                 this.effective = null;
             }
-            this._failed.add(key);
+            this._needsConfirmation.add(key);
             if (!this._uncommitted.has(key))
             {
                 this._failure(key, failure);

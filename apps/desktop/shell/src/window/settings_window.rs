@@ -11,6 +11,9 @@ pub(crate) fn show_settings(
     app: &tauri::AppHandle,
     extension_id: Option<String>
 ) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("onboarding") {
+        return super::onboarding::present(&window);
+    }
     prepare_settings(app)?;
     let owner = app.clone();
     app.run_on_main_thread(move || {

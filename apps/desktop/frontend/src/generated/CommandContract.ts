@@ -12,6 +12,7 @@ import type { InvokeCandidateRequest } from "./InvokeCandidateRequest";
 import type { LauncherPreferences } from "./LauncherPreferences";
 import type { LifecycleFailure } from "./LifecycleFailure";
 import type { LocalizationResourceRequest } from "./LocalizationResourceRequest";
+import type { OnboardingSnapshot } from "./OnboardingSnapshot";
 import type { OpenLocalFileRequest } from "./OpenLocalFileRequest";
 import type { PickComposerFilesRequest } from "./PickComposerFilesRequest";
 import type { PreparedResources } from "./PreparedResources";
@@ -75,6 +76,7 @@ export interface CommandContract
     read_context_menu: { args: { request: ContextMenuRequest; }; result: Array<Action>; };
     read_keyboard_layout: { args: Record<string, never>; result: Record<string, string>; };
     read_localization_resources: { args: { request: LocalizationResourceRequest; }; result: PreparedResources; };
+    read_onboarding: { args: Record<string, never>; result: OnboardingSnapshot; };
     read_results: { args: { request: ReadResultsRequest; }; result: void; };
     read_settings: { args: { updates: CommandChannel<SettingsEvent> | null; }; result: SettingsSnapshot; };
     read_startup: { args: Record<string, never>; result: StartupStatus; };
@@ -85,6 +87,7 @@ export interface CommandContract
     save_settings: { args: { request: SaveSettingsRequest; }; result: SettingsApplicationUpdate; };
     search_settings: { args: { query: string; results: CommandChannel<Array<SettingsSearchEntry>>; }; result: void; };
     set_extension_enabled: { args: { extensionId: string; enabled: boolean; }; result: void; };
+    set_onboarding_visible: { args: { visible: boolean; }; result: void; };
     set_shortcut_recording: { args: { recording: boolean; }; result: boolean; };
     set_startup: { args: { enabled: boolean; }; result: StartupStatus; };
     settings_ready: { args: Record<string, never>; result: boolean; };

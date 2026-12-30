@@ -3,7 +3,7 @@ import type { LanguagePreference } from "./LanguagePreference";
 import type { ThemePreference } from "./ThemePreference";
 
 export type HostSettingsChange =
-    | { "key": "launcherShortcut"; "value": string; }
+    | { "key": "launcherShortcut"; "value": string | null; }
     | { "key": "theme"; "value": ThemePreference; }
     | { "key": "language"; "value": LanguagePreference; }
     | { "key": "hideOnBlur"; "value": boolean; };

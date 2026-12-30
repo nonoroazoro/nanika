@@ -4,7 +4,7 @@ import type { ThemePreference } from "./ThemePreference";
 
 export type LauncherPreferences = {
     formatVersion: 1;
-    launcherShortcut: string;
+    launcherShortcut?: string | null;
     theme: ThemePreference;
     language: LanguagePreference;
     hideOnBlur: boolean;

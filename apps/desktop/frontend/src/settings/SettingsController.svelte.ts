@@ -292,6 +292,10 @@ export class SettingsController
                 { values: loaded.general, saved: loaded.general, effective: loaded.general, error: null },
                 async request => this._bridge.saveHost(request)
             );
+            if (loaded.shortcutError)
+            {
+                this._host.requireConfirmation("launcherShortcut", loaded.shortcutError);
+            }
             // Snapshot replies and Channel updates share the same ordering rules.
             // A delayed progress message must not replace a terminal result during loading.
             for (const extension of this._snapshot.extensions)

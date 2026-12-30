@@ -108,10 +108,13 @@ test("Markdown URL opener crosses isolation without admitting file or executable
         expect(hook(message)).toBe(message);
     }
     for (
-        const payload of [null, {}, { url: "file:///tmp/test" }, { url: "javascript:alert(1)" }, {
-            url: "https://example.com",
-            with: "sh"
-        }]
+        const payload of [
+            null,
+            {},
+            { url: "file:///tmp/test" },
+            { url: "javascript:alert(1)" },
+            { url: "https://example.com", with: "sh" }
+        ]
     )
     {
         expect(() => hook({ cmd: "plugin:opener|open_url", payload })).toThrow();
@@ -140,4 +143,35 @@ test("raw Tauri event subscriptions and arbitrary file reads are blocked by isol
     expect(() => hook({ cmd: "read_composer_files", payload: { paths: ["/etc/hosts"] } })).toThrow(
         "Blocked IPC command"
     );
+});
+
+test("onboarding has a dedicated window with only shortcut setup capabilities", () =>
+{
+    const shell = new URL("../../", import.meta.url);
+    const capability = JSON.parse(readFileSync(new URL("capabilities/onboarding.json", shell), "utf8")) as {
+        permissions: string[];
+        windows: string[];
+    };
+    expect(capability.windows).toEqual(["onboarding"]);
+    expect(capability.permissions.toSorted()).toEqual([
+        "allow-read-onboarding",
+        "allow-save-host-settings",
+        "allow-set-onboarding-visible"
+    ]);
+    const config = JSON.parse(readFileSync(new URL("tauri.conf.json", shell), "utf8")) as {
+        app: { windows: Array<{ create: boolean; label: string; url: string; visible: boolean; }>; };
+    };
+    for (const window of config.app.windows)
+    {
+        expect(window).toMatchObject({ skipTaskbar: window.label !== "onboarding" });
+    }
+    expect(config.app.windows.find(window => window.label === "onboarding")).toMatchObject({
+        url: "index.html?surface=onboarding",
+        create: false,
+        alwaysOnTop: false,
+        visibleOnAllWorkspaces: true,
+        minimizable: false,
+        closable: true,
+        visible: false
+    });
 });

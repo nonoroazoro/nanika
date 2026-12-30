@@ -70,6 +70,13 @@ fn _update_visibility(
     app: &tauri::AppHandle,
     action: LauncherVisibilityAction
 ) -> Result<(), String> {
+    if matches!(
+        action,
+        LauncherVisibilityAction::Show | LauncherVisibilityAction::Toggle
+    ) && let Some(setup) = app.get_webview_window("onboarding")
+    {
+        return super::onboarding::present(&setup);
+    }
     let window = app
         .get_webview_window("launcher")
         .ok_or_else(|| "launcher window is unavailable".to_owned())?;
@@ -109,12 +116,24 @@ fn _update_visibility(
 }
 
 pub(crate) fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
+    // Both native close and successful setup destroy the onboarding window.
+    #[cfg(target_os = "macos")]
+    if window.label() == "onboarding"
+        && matches!(event, WindowEvent::Destroyed)
+        && let Err(error) = window
+            .app_handle()
+            .set_activation_policy(tauri::ActivationPolicy::Accessory)
+    {
+        tracing::warn!(%error, "could not remove Nanika from the Dock after onboarding");
+    }
     if matches!(event, WindowEvent::Focused(true)) {
         window
             .state::<crate::settings::HostSettings>()
             .wake_language_refresh();
     }
-    if window.label() == "settings" && matches!(event, WindowEvent::Focused(false)) {
+    if window.label() == "settings"
+        && matches!(event, WindowEvent::Focused(false) | WindowEvent::Destroyed)
+    {
         window
             .state::<crate::settings::HostSettings>()
             .recording

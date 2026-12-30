@@ -89,6 +89,7 @@ fn export() {
     crate::launcher::PickComposerFilesRequest::export_all(&config)
         .expect("export PickComposerFilesRequest");
     crate::launcher::ComposerDropEvent::export_all(&config).expect("export ComposerDropEvent");
+    crate::window::OnboardingSnapshot::export_all(&config).expect("export OnboardingSnapshot");
     crate::settings::SettingsSnapshot::export_all(&config).expect("export SettingsSnapshot");
     crate::settings::SettingsEvent::export_all(&config).expect("export SettingsEvent");
     crate::settings::SettingsActionRequest::export_all(&config)
@@ -237,6 +238,7 @@ impl_dto_contract!(
     crate::settings::SettingsActionRequest,
     crate::settings::SettingsApplicationUpdate,
     crate::settings::SettingsSearchEntry,
+    crate::window::OnboardingSnapshot,
     crate::settings::SettingsSnapshot,
     crate::window::SettingsWindowAction,
     crate::settings::SettingsWriteResult<nanika_config::LauncherPreferences>,
@@ -399,6 +401,7 @@ define_command_contracts!(
     async read_localization_resources(
         request: crate::localization::LocalizationResourceRequest => crate::localization::LocalizationResourceRequest
     ) -> Result<tauri::ipc::Response, nanika_host::OperationError>,
+    sync read_onboarding() -> Result<crate::window::OnboardingSnapshot, nanika_host::OperationError>,
     async read_results(
         @state state: tauri::State<'_, crate::DesktopState>,
         request: crate::launcher::ReadResultsRequest => crate::launcher::ReadResultsRequest
@@ -430,6 +433,9 @@ define_command_contracts!(
         extension_id: String => String,
         enabled: bool => bool
     ) -> Result<(), nanika_host::LifecycleFailure>,
+    sync set_onboarding_visible(
+        visible: bool => bool
+    ) -> Result<(), nanika_host::OperationError>,
     sync set_shortcut_recording(
         recording: bool => bool
     ) -> Result<bool, nanika_host::OperationError>,
@@ -639,6 +645,7 @@ import type { InvokeCandidateRequest } from \"./InvokeCandidateRequest\";\n\
 import type { LauncherPreferences } from \"./LauncherPreferences\";\n\
 import type { LifecycleFailure } from \"./LifecycleFailure\";\n\
 import type { LocalizationResourceRequest } from \"./LocalizationResourceRequest\";\n\
+import type { OnboardingSnapshot } from \"./OnboardingSnapshot\";\n\
 import type { OpenLocalFileRequest } from \"./OpenLocalFileRequest\";\n\
 import type { PickComposerFilesRequest } from \"./PickComposerFilesRequest\";\n\
 import type { PreparedResources } from \"./PreparedResources\";\n\

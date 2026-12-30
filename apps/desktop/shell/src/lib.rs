@@ -63,7 +63,13 @@ pub fn close_owned_test(app: &tauri::AppHandle, exit_code: i32) {
 pub fn run(background: bool) -> Result<(), String> {
     let paths = nanika_storage::NanikaPaths::discover()
         .ok_or_else(|| "Nanika could not resolve its data directories".to_owned())?;
-    _run_with(paths, tauri::Builder::default(), context(), background)
+    _run_with(
+        paths,
+        tauri::Builder::default(),
+        context(),
+        background,
+        true
+    )
 }
 
 /// Embedded product assets, permissions and window configuration.
@@ -71,20 +77,22 @@ pub fn context() -> tauri::Context<tauri::Wry> {
     tauri::tauri_build_context!()
 }
 
-/// Runs the product shell with caller-owned storage and native integration.
-pub fn run_with(
+/// Isolated E2E instances use Rust activation and never reserve a desktop shortcut at startup.
+#[cfg(feature = "e2e")]
+pub fn run_e2e(
     paths: nanika_storage::NanikaPaths,
     builder: tauri::Builder<tauri::Wry>,
     context: tauri::Context<tauri::Wry>
 ) -> Result<(), String> {
-    _run_with(paths, builder, context, false)
+    _run_with(paths, builder, context, false, false)
 }
 
 fn _run_with(
     paths: nanika_storage::NanikaPaths,
     builder: tauri::Builder<tauri::Wry>,
     mut context: tauri::Context<tauri::Wry>,
-    background: bool
+    background: bool,
+    register_shortcut: bool
 ) -> Result<(), String> {
     let identity = context.config().identifier.as_str();
     let instance = match nanika_platform::acquire_instance(identity, paths.runtime_root())
@@ -156,6 +164,8 @@ fn _run_with(
         .invoke_handler(ipc::invoke_handler())
         .on_window_event(window_control::handle_window_event)
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let dismiss_handle = app.handle().clone();
             app.state::<DesktopState>()
                 .attach_dismiss(Arc::new(move || {
@@ -178,6 +188,15 @@ fn _run_with(
                         .publish_localization(snapshot);
                 })
             )?;
+            let settings = app.state::<HostSettings>();
+            if register_shortcut {
+                settings.initialize_shortcut(|value| {
+                    HostSettings::register_shortcut(app.handle(), value)
+                });
+            }
+            let initial = settings.snapshot();
+            app.set_theme(native_theme(initial.preferences.theme));
+            let needs_shortcut = register_shortcut && initial.needs_shortcut_setup();
             let runtime_handle = app.handle().clone();
             let runtime_paths = paths.clone();
             let runtime_resources = app.path().resource_dir()?.join("extensions");
@@ -207,10 +226,13 @@ fn _run_with(
                                 runtime_handle
                                     .state::<Arc<IconProtocol>>()
                                     .set_packages(resource_roots);
-                                if let Err(error) =
+                                let prepared = if needs_shortcut {
+                                    window::onboarding::prepare(&runtime_handle)
+                                } else {
                                     settings_window::prepare_settings(&runtime_handle)
-                                {
-                                    tracing::error!(%error, "settings window preparation failed");
+                                };
+                                if let Err(error) = prepared {
+                                    tracing::error!(%error, "startup window preparation failed");
                                 }
                             }
                         }
@@ -220,10 +242,6 @@ fn _run_with(
                     }
                 })?;
             app.state::<DesktopState>().set_initializer(initializer);
-            let preferences = app.state::<HostSettings>().current();
-            app.set_theme(native_theme(preferences.theme));
-            app.state::<HostSettings>()
-                .register_shortcut(app.handle(), &preferences.launcher_shortcut)?;
             let handle = app.handle().clone();
             let instance_bridge = std::thread::Builder::new()
                 .name("nanika-instance-bridge".to_owned())

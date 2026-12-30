@@ -111,8 +111,7 @@ fn _launch(
     )?;
     let paths = nanika_storage::NanikaPaths::from_home(&directory);
     let store = nanika_config::ConfigStore::open(paths.config_root(), paths.config_backups_dir())?;
-    let mut preferences = nanika_config::LauncherPreferences::load(&store, "Alt+F9")?;
-    preferences.launcher_shortcut = "Alt+F9".into();
+    let mut preferences = nanika_config::LauncherPreferences::load(&store)?;
     preferences.language = nanika_localization::LanguagePreference::English;
     preferences.save(&store)?;
     if !restart {
@@ -149,7 +148,7 @@ fn _launch(
                         if codex_fixture.as_deref() == Ok("markdown") {
                             serde_json::json!(std::env::current_exe()?)
                         } else {
-                            serde_json::json!("codex")
+                            serde_json::json!("")
                         }
                     ),
                     ("chat.claude.enabled".into(), false.into()),
@@ -168,5 +167,5 @@ fn _launch(
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_wdio_webdriver::init_with_port(port))
         .plugin(lifecycle::plugin(directory));
-    nanika_desktop::run_with(paths, builder, context).map_err(Into::into)
+    nanika_desktop::run_e2e(paths, builder, context).map_err(Into::into)
 }

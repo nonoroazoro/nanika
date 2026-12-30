@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 1024 1024">
+  <!-- Pure path geometry (no masks) so every rasterizer preserves the brand folded-ribbon N cutout seams. -->
+  <g transform="translate(512 512) scale(1.74) translate(-512 -512)" fill="#000000">
+    <!-- Left pillar beneath the diagonal ribbon -->
+    <path
+      d="M 312 406 C 312 396 322 392 329 401 L 401 497 C 405 503 408 510 408 518 V 706 C 408 718 398 728 386 728 H 334 C 322 728 312 718 312 706 Z"
+    />
+    <!-- Right pillar above the diagonal ribbon -->
+    <path
+      d="M 616 318 C 616 306 626 296 638 296 H 690 C 702 296 712 306 712 318 V 618 C 712 628 702 632 695 623 L 623 527 C 619 521 616 514 616 506 Z"
+    />
+    <!-- Signature folded diagonal ribbon -->
+    <path
+      d="M 330 296 H 388 C 399 296 408 301 414 310 L 708 700 C 715 710 710 728 694 728 H 636 C 625 728 616 723 610 714 L 316 324 C 309 314 314 296 330 296 Z"
+    />
+  </g>
+</svg>
