@@ -182,7 +182,7 @@ export async function runMarkdownScenario(session: E2eSession, driver: E2eDriver
         "//*[contains(@class,'collection-row') and contains(.,'Navigation continuity fixture')]"
     );
     await navigationHistory.waitForExist({ timeout: 15000 });
-    const historySearch = await driver.$("input[aria-label='Search conversations']");
+    const historySearch = await driver.$("input[aria-label='Search conversation history']");
     await historySearch.setValue("NO_MATCH");
     await (await driver.$(".list-empty .empty-state")).waitForExist({ timeout: 15000 });
     for (const query of ["NO_MATC", "NO_MAT", "NO_MA", "NO_M", "NO_", "NO", "N"])

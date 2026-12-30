@@ -8,8 +8,6 @@ const LEFT_SHIFT: CGEventFlags =
     CGEventFlags::from_bits_retain(CGEventFlags::MaskShift.bits() | 0x02);
 const LEFT_COMMAND: CGEventFlags =
     CGEventFlags::from_bits_retain(CGEventFlags::MaskCommand.bits() | 0x08);
-const LEFT_OPTION: CGEventFlags =
-    CGEventFlags::from_bits_retain(CGEventFlags::MaskAlternate.bits() | 0x20);
 
 pub(crate) fn press(key: &str, expected_pid: Option<u32>) -> Result<Vec<u16>, String> {
     eprintln!(
@@ -19,7 +17,6 @@ pub(crate) fn press(key: &str, expected_pid: Option<u32>) -> Result<Vec<u16>, St
             .map(|app| app.processIdentifier())
     );
     let (code, modifiers): (u16, &[(u16, CGEventFlags)]) = match key {
-        "launcher" => (101, &[(58, LEFT_OPTION)]),
         "settings" => (43, &[(55, LEFT_COMMAND)]),
         "quit" => (12, &[(55, LEFT_COMMAND)]),
         "go-to-folder" => (5, &[(55, LEFT_COMMAND), (56, LEFT_SHIFT)]),

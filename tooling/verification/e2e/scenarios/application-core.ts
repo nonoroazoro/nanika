@@ -14,9 +14,8 @@ import type { E2eDriver, E2eSession } from "../E2eSession.ts";
 export async function runApplicationScenario(session: E2eSession, driver: E2eDriver): Promise<void>
 {
     const search = await driver.$("input[aria-label='Search for apps and commands']");
-    await session.key("launcher", async () => session.window("launcher", true, true));
-    await session.launcherReady();
-    session.assertions.push("OS global shortcut restores the launcher");
+    await session.activate();
+    session.assertions.push("Rust activation restores the launcher");
     await search.setValue("System");
     await (await driver.$("[role=option][aria-posinset='2']")).waitForExist({ timeout: 15000 });
     const selected = () => driver.$("[role=option][aria-selected=true]");
@@ -50,8 +49,7 @@ export async function runApplicationScenario(session: E2eSession, driver: E2eDri
     await trash.click();
     await (await driver.$("[role=alertdialog]")).waitForExist({ timeout: 5000 });
     await session.key("switch-app", async () => session.window("launcher", false));
-    await session.key("launcher", async () => session.window("launcher", true, true));
-    await session.launcherReady();
+    await session.activate();
     await session.wait(
         async () =>
             await driver.execute(
@@ -65,7 +63,7 @@ export async function runApplicationScenario(session: E2eSession, driver: E2eDri
         throw new Error("Focus loss discarded the launcher's query");
     }
     session.assertions.push(
-        "OS app switching dismisses confirmation; shortcut restores the previous query without a stale dialog"
+        "After app switching dismisses confirmation, Rust activation restores the query without a stale dialog"
     );
     await session.key("settings", async () => session.window("settings", true, true));
     await driver.switchToWindow("settings");
@@ -92,8 +90,7 @@ export async function runApplicationScenario(session: E2eSession, driver: E2eDri
         "all built-in names render Chinese from packaged resources through authorized metadata reads"
     );
     await driver.saveScreenshot(join(session.output, "settings-chinese.png"));
-    await session.key("launcher", async () => session.window("launcher", true, true));
-    await session.launcherReady();
+    await session.activate();
     await session.wait(
         async () => await driver.execute("return document.documentElement.lang === 'zh-Hans'") === true,
         "launcher localization delivery"
@@ -123,8 +120,7 @@ export async function runApplicationScenario(session: E2eSession, driver: E2eDri
         throw new Error("Native system-language observation returned an unsupported locale");
     }
     await _selectLanguage(session, driver, "system", systemLanguage.locale);
-    await session.key("launcher", async () => session.window("launcher", true, true));
-    await session.launcherReady();
+    await session.activate();
     await session.wait(
         async () => await driver.execute("return document.documentElement.lang") === systemLanguage.locale,
         "Follow System delivery to Launcher"
@@ -159,8 +155,7 @@ export async function runApplicationScenario(session: E2eSession, driver: E2eDri
     const clipboard = new NativeFixture([session.executable, "clipboard", copiedHtml], "clipboard");
     session.setClipboard(clipboard);
     await clipboard.expect("seeded", session.signal);
-    await session.key("launcher", async () => session.window("launcher", true, true));
-    await session.launcherReady();
+    await session.activate();
     await search.setValue("Clipboard History");
     await (await driver.$("[role=option][aria-selected=true] .title[title='Clipboard History']"))
         .waitForExist({ timeout: 15000 });
@@ -228,7 +223,7 @@ export async function runApplicationScenario(session: E2eSession, driver: E2eDri
     await settingsItem.click();
     await session.window("settings", true, true);
     await driver.switchToWindow("settings");
-    await (await driver.$("input[aria-label='Maximum history entries']")).waitForExist({ timeout: 10000 });
+    await (await driver.$("input[aria-label='Maximum entries']")).waitForExist({ timeout: 10000 });
     await driver.saveScreenshot(join(session.output, "extension-settings.png"));
     session.assertions.push("extension menu Settings navigates the actual Settings window to Clipboard");
     const sections = await driver.$$("nav[aria-label='Settings sections'] button");
@@ -261,8 +256,7 @@ export async function runApplicationScenario(session: E2eSession, driver: E2eDri
         throw new Error("Cancelling the folder picker changed configured folders");
     }
     session.assertions.push("native folder picker opens and cancels without changing configuration");
-    await session.key("launcher", async () => session.window("launcher", true, true));
-    await session.launcherReady();
+    await session.activate();
     await filter.setValue(marker);
     await driver.waitUntil(async () =>
     {
@@ -401,8 +395,7 @@ export async function runShortcutsScenario(session: E2eSession, driver: E2eDrive
     const file = macos ? "Nanika Music.app" : "Nanika Reveal.exe";
     const fixture = await FileRevealFixture.open(join(session.stateDir, "applications", file));
     session.setFileReveal(fixture);
-    await session.key("launcher", async () => session.window("launcher", true, true));
-    await session.launcherReady();
+    await session.activate();
     const search = await driver.$(".launcher input[role=combobox]");
     await search.setValue(query);
     await (await driver.$(`[role=option][aria-selected=true] .title[title='${query}']`))
@@ -451,13 +444,12 @@ export async function runShortcutsScenario(session: E2eSession, driver: E2eDrive
         session.setFileReveal(undefined);
     }
     session.assertions.push("native primary+Enter reveals the fixture application; owned file manager windows closed");
-    await session.key("launcher", async () => session.window("launcher", true, true));
-    await session.launcherReady();
+    await session.activate();
     if (await search.getValue() !== query)
     {
         throw new Error("Reveal shortcut discarded the search query");
     }
-    session.assertions.push("OS shortcut restores the retained query after application reveal");
+    session.assertions.push("Rust activation restores the retained query after application reveal");
     const secondReveal = await FileRevealFixture.open(join(session.stateDir, "applications", file));
     session.setFileReveal(secondReveal);
     try
@@ -474,8 +466,7 @@ export async function runShortcutsScenario(session: E2eSession, driver: E2eDrive
         await revealItem.click();
         await session.window("launcher", false);
         await session.wait(async () => secondReveal.selected(), "context-menu file reveal");
-        await session.key("launcher", async () => session.window("launcher", true, true));
-        await session.launcherReady();
+        await session.activate();
         // Let queued WebView publications drain before asserting restoration is stable.
         await driver.execute("return new Promise(resolve => setTimeout(resolve, 1000));");
         await session.window("launcher", true, true);
@@ -489,15 +480,14 @@ export async function runShortcutsScenario(session: E2eSession, driver: E2eDrive
         await secondReveal.close();
         session.setFileReveal(undefined);
     }
-    session.assertions.push("context-menu reveal restores on the first OS shortcut and stays visible");
+    session.assertions.push("context-menu reveal restores on the first Rust activation and stays visible");
     await session.key("settings", async () => session.window("settings", true, true));
     await driver.switchToWindow("settings");
 }
 
 async function _verifyApplicationNames(session: E2eSession, driver: E2eDriver): Promise<void>
 {
-    await session.key("launcher", async () => session.window("launcher", true, true));
-    await session.launcherReady();
+    await session.activate();
     const search = await driver.$(".launcher input[role=combobox]");
     await driver.execute(`
         window.__nanikaApplicationNameBaseline = {
@@ -508,8 +498,7 @@ async function _verifyApplicationNames(session: E2eSession, driver: E2eDriver): 
     await session.key("settings", async () => session.window("settings", true, true));
     await driver.switchToWindow("settings");
     await _selectLanguage(session, driver, "zh-Hans", "zh-Hans");
-    await session.key("launcher", async () => session.window("launcher", true, true));
-    await session.launcherReady();
+    await session.activate();
     await (await driver.$("[role=option] .title[title='Nanika 网易云音乐']"))
         .waitForExist({ timeout: 15000 });
     await driver.execute(`
@@ -544,8 +533,7 @@ async function _verifyApplicationNames(session: E2eSession, driver: E2eDriver): 
     await session.key("settings", async () => session.window("settings", true, true));
     await driver.switchToWindow("settings");
     await _selectLanguage(session, driver, "en", "en");
-    await session.key("launcher", async () => session.window("launcher", true, true));
-    await session.launcherReady();
+    await session.activate();
     await (await driver.$("[role=option] .title[title='Nanika Traditional Music']"))
         .waitForExist({ timeout: 15000 });
     await (await driver.$("[role=option] .title[title='Nanika 音楽箱']"))

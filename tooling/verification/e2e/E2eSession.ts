@@ -362,11 +362,7 @@ export class E2eSession
             await this.activate();
             await this.key("escape", async () => this.window("launcher", false));
         }
-        this.assertions.push(
-            `native Escape hides; repeated ${
-                this.scenario === "activation" ? "Rust activation" : "OS shortcut"
-            } restores the same instance`
-        );
+        this.assertions.push("Native Escape hides and repeated Rust activation restores the same instance");
         return driver;
     }
 
@@ -698,7 +694,7 @@ export class E2eSession
             throw new Error("App process is not running");
         }
         const ownedInput = Boolean(scenarioSpec(this.scenario).ownedInput);
-        const target = ownedInput && key !== "launcher" ? [String(activeChild.pid)] : [];
+        const target = ownedInput ? [String(activeChild.pid)] : [];
         const sender = Bun.spawn([this.executable, "key", key, ...target], {
             stdin: "pipe",
             stdout: "pipe",
@@ -748,7 +744,7 @@ export class E2eSession
     }
 
     /**
-     * Activate the owned launcher window via Rust activation contract or OS shortcut.
+     * Activate the owned launcher through its Rust instance bridge.
      */
     async activate(): Promise<void>
     {
@@ -757,25 +753,25 @@ export class E2eSession
         {
             throw new Error("App process is not running");
         }
-        if (this.scenario === "activation")
-        {
-            await this.command("activate", this.stateDir, this.identity, String(activeChild.pid));
-            await this.window("launcher", true, true);
-        }
-        else
-        {
-            const launcher = (await this.state()).windows.launcher;
-            // The OS shortcut toggles an already-focused launcher. Activation helpers must
-            // not hide the window between two scenarios that share the same instance.
-            if (!launcher?.visible || !launcher.focused)
-            {
-                await this.key("launcher", async () => this.window("launcher", true, true));
-            }
-        }
+        await this.command("activate", this.stateDir, this.identity, String(activeChild.pid));
+        await this.window("launcher", true, true);
         if (this._browser)
         {
             await this.launcherReady();
         }
+    }
+
+    /**
+     * Hide the launcher without sending Escape to the active editor.
+     */
+    async dismissLauncher(): Promise<void>
+    {
+        if (!this._browser)
+        {
+            throw new Error("WebDriver session is not ready");
+        }
+        await this._browser.execute("return window.__TAURI_INTERNALS__.invoke('dismiss_launcher')");
+        await this.window("launcher", false);
     }
 
     /**

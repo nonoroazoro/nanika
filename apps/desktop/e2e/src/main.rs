@@ -77,7 +77,7 @@ fn _run() -> Result<(), Box<dyn std::error::Error>> {
         [command, directory, identity, port] if command == "run" || command == "restart" => {
             _launch(PathBuf::from(directory), identity, port.parse()?, command == "restart")
         }
-        _ => Err("Usage: nanika-e2e <run|restart|activate> <directory> <identity> <port|pid>, nanika-e2e foreground, nanika-e2e key <launcher|settings|switch-app|escape|enter|primary-enter|down|up|n|i>, nanika-e2e clipboard <marker>, or nanika-e2e ime <pid>".into())
+        _ => Err("Usage: nanika-e2e <run|restart|activate> <directory> <identity> <port|pid>, nanika-e2e foreground, nanika-e2e key <settings|switch-app|escape|enter|primary-enter|down|up|n|i>, nanika-e2e clipboard <marker>, or nanika-e2e ime <pid>".into())
     }
 }
 

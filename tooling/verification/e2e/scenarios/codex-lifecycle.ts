@@ -262,7 +262,7 @@ export async function runCodexMotionScenario(session: E2eSession, driver: E2eDri
 }
 
 /**
- * Hide during native expansion, then restore through the configured OS shortcut.
+ * Hide during native expansion, then restore through Rust activation.
  * @param session Active isolated E2E session
  * @param driver Connected WebDriver client
  */
@@ -292,7 +292,7 @@ export async function runCodexHiddenMotionScenario(session: E2eSession, driver: 
                 "return innerWidth > window.__hiddenMotion.initial && innerWidth < 960"
             ), { timeout: 10000, interval: 10, timeoutMsg: "Did not observe native expansion before hiding" });
     });
-    await session.key("launcher", async () => session.window("launcher", false));
+    await session.dismissLauncher();
     await driver.waitUntil(async () =>
         await driver.execute<boolean, []>(
             "return document.visibilityState === 'hidden' && innerWidth === 960 && innerHeight === 720"
@@ -323,7 +323,7 @@ export async function runCodexHiddenMotionScenario(session: E2eSession, driver: 
     }
     await Bun.write(join(session.output, "hidden-transition.json"), JSON.stringify({ hidden, restored }, null, 2));
     session.assertions.push(
-        "native expansion settles while hidden; OS shortcut restores a focused expanded window without stale geometry"
+        "native expansion settles while hidden; Rust activation restores a focused expanded window without stale geometry"
     );
 }
 
@@ -340,7 +340,7 @@ export async function runCodexFocusScenario(session: E2eSession, driver: E2eDriv
     await (await driver.$("button[type=submit][aria-label=Send]")).waitForEnabled({ timeout: 30000 });
     for (let cycle = 0; cycle < 3; cycle++)
     {
-        await session.key("launcher", async () => session.window("launcher", false));
+        await session.dismissLauncher();
         await session.activate();
         await driver.waitUntil(async () =>
             await driver.execute(() =>
@@ -363,7 +363,7 @@ export async function runCodexFocusScenario(session: E2eSession, driver: E2eDriv
     }
     await driver.saveScreenshot(join(session.output, "codex-focus-restoration.png"));
     session.assertions.push(
-        "three OS shortcut hide/show cycles preserve the draft, automatically focus the composer and accept native primary-Enter without submitting"
+        "three native hide/show cycles preserve the draft, automatically focus the composer and accept native primary-Enter without submitting"
     );
 }
 
@@ -441,7 +441,7 @@ export async function runCodexReconnectScenario(session: E2eSession, driver: E2e
         await session.activate();
         if (value === invalid)
         {
-            await _conversationAction(driver, "Reconnect conversation");
+            await _conversationAction(driver, "Reconnect to conversation");
             await (await driver.$(".conversation article[data-role=system][data-severity=error]")).waitForExist({
                 timeout: 30000
             });
@@ -454,7 +454,7 @@ export async function runCodexReconnectScenario(session: E2eSession, driver: E2e
         {
             if (replacing)
             {
-                await _conversationAction(driver, "Reconnect conversation");
+                await _conversationAction(driver, "Reconnect to conversation");
                 // The fixture already has an explicit project directory. A different
                 // executable creates a new conversation there instead of importing its locator.
             }

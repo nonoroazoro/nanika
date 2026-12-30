@@ -208,7 +208,7 @@ export async function runCodexSendScenario(session: E2eSession, driver: E2eDrive
     );
 
     await (await resumed.$("button[aria-label='Open conversation history']")).click();
-    const historySearch = await resumed.$("input[aria-label='Search conversations']");
+    const historySearch = await resumed.$("input[aria-label='Search conversation history']");
     await historySearch.waitForExist({ timeout: 10000 });
     await resumed.waitUntil(async () => (await resumed.$$(".collection-row")).length > 0, {
         timeout: 15000,
@@ -361,7 +361,7 @@ export async function runCodexScenario(session: E2eSession, driver: E2eDriver): 
             {
                 workspaceFound = true;
                 const text = await row.getText();
-                const current = text.includes("Current mode") || text.includes("Selected for the next message");
+                const current = text.includes("Current mode") || text.includes("Applies to your next message");
                 await row.click();
                 await session.key(current ? "escape" : "enter", async () =>
                 {
@@ -379,8 +379,7 @@ export async function runCodexScenario(session: E2eSession, driver: E2eDriver): 
         await sendButton.click();
         await driver.waitUntil(async () => await driver.execute(readComposerText) === "", { timeout: 10000 });
         await (await driver.$("button[aria-label='Stop']")).waitForEnabled({ timeout: 5000 });
-        await driver.execute("return window.__TAURI_INTERNALS__.invoke('dismiss_launcher')");
-        await session.window("launcher", false);
+        await session.dismissLauncher();
         // Presentation remains hidden while the native provider completes its own accepted turn.
         await new Promise<void>(resolve =>
         {
@@ -416,8 +415,7 @@ export async function runCodexScenario(session: E2eSession, driver: E2eDriver): 
             "Work only in the current directory. Read fixture.txt and append the exact line NANIKA_EDIT_OK, preserving its original content. Run the harmless shell command `pwd > command-cwd.txt`. Finally reply with the original first line followed by a space and NANIKA_UI_TOOLS_OK. Do not access other directories or use network tools."
         );
         await sendButton.click();
-        await driver.execute("return window.__TAURI_INTERNALS__.invoke('dismiss_launcher')");
-        await session.window("launcher", false);
+        await session.dismissLauncher();
         await session.wait(
             async () =>
             {
@@ -590,7 +588,9 @@ export async function runCodexScenario(session: E2eSession, driver: E2eDriver): 
         }, { timeout: 30000 });
         await activeDriver.saveScreenshot(join(session.output, "codex-empty.png"));
         await (await activeDriver.$("button[aria-label='Open conversation history']")).click();
-        await (await activeDriver.$("input[aria-label='Search conversations']")).waitForExist({ timeout: 15000 });
+        await (await activeDriver.$("input[aria-label='Search conversation history']")).waitForExist({
+            timeout: 15000
+        });
         await session.key("escape", async () =>
         {
             await (await activeDriver.$(".conversation h1")).waitForExist({ timeout: 15000 });
@@ -599,7 +599,7 @@ export async function runCodexScenario(session: E2eSession, driver: E2eDriver): 
             timeout: 30000
         });
         await (await activeDriver.$("button[aria-label='Open conversation history']")).click();
-        const historySearch = await activeDriver.$("input[aria-label='Search conversations']");
+        const historySearch = await activeDriver.$("input[aria-label='Search conversation history']");
         await historySearch.waitForExist({ timeout: 15000 });
         await historySearch.setValue(title);
         const restored = await activeDriver.$(`.collection-title=${title}`);
@@ -624,7 +624,7 @@ export async function runCodexScenario(session: E2eSession, driver: E2eDriver): 
             const history = await visitDriver.$("button[aria-label='Open conversation history']");
             await history.waitForEnabled({ timeout: 15000 });
             await history.click();
-            const query = await visitDriver.$("input[aria-label='Search conversations']");
+            const query = await visitDriver.$("input[aria-label='Search conversation history']");
             await query.waitForExist({ timeout: 15000 });
             if (visit === 0)
             {
@@ -665,7 +665,7 @@ export async function runCodexScenario(session: E2eSession, driver: E2eDriver): 
         );
         await activeDriver.saveScreenshot(join(session.output, "codex-conversation.png"));
         session.assertions.push(
-            "actual Codex CLI turn streams through the extension UI and survives hide/OS-shortcut restoration"
+            "actual Codex CLI turn streams through the extension UI and survives hide and Rust activation"
         );
         activeDriver = await _restartCodex(session, "restart.log");
         if (await (await activeDriver.$("input[aria-label='Search agents']")).isExisting())

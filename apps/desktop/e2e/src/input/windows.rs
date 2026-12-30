@@ -1,8 +1,8 @@
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
     KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC_EX, MapVirtualKeyW, SendInput, VK_CONTROL, VK_DOWN, VK_ESCAPE,
-    VK_F9, VK_I, VK_LWIN, VK_MENU, VK_N, VK_OEM_COMMA, VK_RETURN, VK_RWIN, VK_SHIFT, VK_SPACE,
-    VK_TAB, VK_UP
+    VK_I, VK_LWIN, VK_MENU, VK_N, VK_OEM_COMMA, VK_RETURN, VK_RWIN, VK_SHIFT, VK_SPACE, VK_TAB,
+    VK_UP
 };
 
 pub(crate) fn press(key: &str, expected_pid: Option<u32>) -> Result<Vec<u16>, String> {
@@ -22,7 +22,6 @@ pub(crate) fn press(key: &str, expected_pid: Option<u32>) -> Result<Vec<u16>, St
         info.hwndFocus
     );
     let keys: &[u16] = match key {
-        "launcher" => &[VK_MENU, VK_F9],
         "settings" => &[VK_CONTROL, VK_OEM_COMMA],
         "switch-app" => &[VK_MENU, VK_TAB],
         "escape" => &[VK_ESCAPE],
