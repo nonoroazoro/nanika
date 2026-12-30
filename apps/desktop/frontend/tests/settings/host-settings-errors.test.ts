@@ -21,8 +21,10 @@ test("host preference recovery retains all causes through locale changes without
         {
             expect(text).toContain(detail);
         }
-        expect(text).toContain(locale === "en" ? "previous shortcut" : "原快捷键");
-        expect(text).toContain(locale === "en" ? "Could not confirm saved preferences" : "已保存的偏好设置未确认");
+        expect(text).toContain(locale === "en" ? "old shortcut" : "原来的快捷键");
+        expect(text).toContain(
+            locale === "en" ? "Could not confirm whether your settings were saved" : "无法确认设置是否已保存"
+        );
     }
 });
 
@@ -50,7 +52,7 @@ test("missing recovery fields and nested failures cannot claim a valid host tran
 
 test("a host receipt reconciles saved facts while unconfirmed application requires an explicit edit", async () =>
 {
-    const original = { shortcut: "Ctrl+Space" };
+    const original = { shortcut: "Alt+Space" };
     let writes = 0;
     const state = new SettingsState(
         { values: original, saved: original, effective: original, error: null },
@@ -72,7 +74,7 @@ test("a host receipt reconciles saved facts while unconfirmed application requir
         }
     );
     await state.change("shortcut", "Ctrl+KeyK");
-    expect(state.values.shortcut).toBe("Ctrl+Space");
+    expect(state.values.shortcut).toBe("Alt+Space");
     expect(state.saved.shortcut).toBe("Ctrl+KeyK");
     expect(state.effective).toBeNull();
     expect(state.errors.get("shortcut")).toEqual({ ..._failure(), confirmation: null });
@@ -85,7 +87,7 @@ test("a host receipt reconciles saved facts while unconfirmed application requir
 
 test("missing saved-state confirmation preserves the draft and last known saved value without retry", async () =>
 {
-    const original = { shortcut: "Ctrl+Space" };
+    const original = { shortcut: "Alt+Space" };
     let writes = 0;
     const state = new SettingsState(
         { values: original, saved: original, effective: original, error: null },
@@ -97,7 +99,7 @@ test("missing saved-state confirmation preserves the draft and last known saved 
     );
     await state.change("shortcut", "Ctrl+KeyK");
     expect(state.values.shortcut).toBe("Ctrl+KeyK");
-    expect(state.saved.shortcut).toBe("Ctrl+Space");
+    expect(state.saved.shortcut).toBe("Alt+Space");
     expect(state.effective).toBeNull();
     expect(state.errors.get("shortcut")).toEqual(_failure());
     state.commitEdits();

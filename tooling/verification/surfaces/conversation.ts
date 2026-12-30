@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import { verifyChatProviders } from "./chat-providers.ts";
 import { verifyNoVerificationErrors } from "../browser-assertions.ts";
-import { openVerifiedSurface } from "../layout-shift.ts";
+import { openVerifiedSurface, waitForFiniteAnimations } from "../layout-shift.ts";
 
 import type { BrowserCommand } from "../BrowserCommand.ts";
 
@@ -55,7 +55,7 @@ export async function verifyConversation(browser: BrowserCommand, output: string
         "--fn",
         "document.body.innerText.replace(/[\\u2068\\u2069]/g, '').includes('Codex 请求执行命令')"
     );
-    await browser("wait", "--text", "仅允许此次");
+    await browser("wait", "--text", "仅允许这一次");
     await browser(
         "eval",
         "if (document.querySelector('.permission-description').textContent !== window.permissionDetails) throw new Error('Locale change modified native consent details'); true"
@@ -106,6 +106,8 @@ export async function verifyConversation(browser: BrowserCommand, output: string
 
     await browser("fill", "[data-composer]", "Draft survives model choice 中文");
     await browser("find", "role", "combobox", "click", "--name", "Model", "--exact");
+    await browser("wait", "[role=option]");
+    await waitForFiniteAnimations(browser);
     await browser("find", "role", "option", "click", "--name", "GPT-5.3", "--exact");
     await browser("wait", "--fn", "document.querySelector('[role=combobox]')?.textContent.includes('GPT-5.3')");
     await browser(
@@ -293,7 +295,7 @@ export async function verifyConversation(browser: BrowserCommand, output: string
         return true;
     })()`
     );
-    await browser("find", "role", "button", "click", "--name", "Latest messages", "--exact");
+    await browser("find", "role", "button", "click", "--name", "Jump to latest messages", "--exact");
     await browser(
         "wait",
         "--fn",
@@ -527,7 +529,7 @@ export async function verifyConversation(browser: BrowserCommand, output: string
         return true;
     })()`
     );
-    await browser("find", "role", "button", "click", "--name", "Latest messages", "--exact");
+    await browser("find", "role", "button", "click", "--name", "Jump to latest messages", "--exact");
     await browser("eval", "document.querySelector('.messages').style.removeProperty('padding-bottom'); true");
 
     await browser(
@@ -1057,7 +1059,7 @@ async function _verifyLatestMessages(browser: BrowserCommand, output: string): P
         "(() => { const v = document.querySelector('.conversation-scroll .scroll-viewport'); v.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true })); v.scrollTop = 40; return true; })()"
     );
     await browser("wait", ".latest-message");
-    await browser("find", "role", "button", "click", "--name", "Latest messages", "--exact");
+    await browser("find", "role", "button", "click", "--name", "Jump to latest messages", "--exact");
     await browser(
         "eval",
         "(() => { const v = document.querySelector('.conversation-scroll .scroll-viewport'); v.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', shiftKey: true, bubbles: true })); v.scrollTop = 40; return true; })()"
@@ -1069,7 +1071,7 @@ async function _verifyLatestMessages(browser: BrowserCommand, output: string): P
         "eval",
         "(() => { const v = document.querySelector('.conversation-scroll .scroll-viewport'); if (Math.abs(v.scrollTop - 40) > 2) throw new Error('Layout growth interrupted keyboard reading'); return true; })()"
     );
-    await browser("find", "role", "button", "click", "--name", "Latest messages", "--exact");
+    await browser("find", "role", "button", "click", "--name", "Jump to latest messages", "--exact");
     await browser("wait", "--fn", "!document.querySelector('.latest-message')");
     await browser("eval", "document.querySelector('.messages').style.removeProperty('padding-bottom'); true");
     for (const theme of ["light", "dark"])

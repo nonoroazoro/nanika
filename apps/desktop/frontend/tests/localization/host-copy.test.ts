@@ -19,11 +19,11 @@ test("host counts select English plurals and retain numeric facts in Chinese", (
     )
     {
         for (
-            const [locale, count, expected] of [["en", 1, singular], ["en", 2, plural], [
-                "zh-Hans",
-                2,
-                chinese
-            ]] as const
+            const [locale, count, expected] of [
+                ["en", 1, singular],
+                ["en", 2, plural],
+                ["zh-Hans", 2, chinese]
+            ] as const
         )
         {
             const text = resources.format(locale, { message, args: { count } }, "macos", 2048);

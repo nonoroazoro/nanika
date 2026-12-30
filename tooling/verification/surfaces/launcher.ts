@@ -1,6 +1,10 @@
 import { join } from "node:path";
 
-import { verifyConfirmationExit, verifyConfirmationInterruption } from "./launcher/confirmation.ts";
+import {
+    verifyConfirmationExit,
+    verifyConfirmationInterruption,
+    verifyConfirmationSkipOption
+} from "./launcher/confirmation.ts";
 import {
     verifyConfigurationFailure,
     verifyInvocationFailure,
@@ -36,7 +40,7 @@ export async function verifyLauncher(browser: BrowserCommand, output: string): P
     await browser("fill", search, "Empty");
     await browser("wait", "[role=option][aria-selected=true]");
     await browser("eval", "window.setCatalogWarning(true)");
-    await browser("wait", "--text", "Could not refresh the application catalog.");
+    await browser("wait", "--text", "Could not refresh the app list.");
     await browser(
         "eval",
         `(() => {
@@ -67,7 +71,7 @@ export async function verifyLauncher(browser: BrowserCommand, output: string): P
         if (row.querySelector('mark')) throw new Error('English alias offsets were applied to Chinese title');
         if (document.documentElement.dataset.queryCount !== window.retainedQueryCount || document.documentElement.dataset.localizationReads !== window.retainedResourceReads) throw new Error('Warm root language change queried or loaded resources');
         const warning = document.querySelector('.warning[role=status]');
-        if (warning !== window.retainedWarning || !warning.textContent.includes('无法刷新应用目录。') || !warning.textContent.includes('系统服务不可用')) throw new Error('Retained catalog warning did not translate');
+        if (warning !== window.retainedWarning || !warning.textContent.includes('无法刷新应用列表。') || !warning.textContent.includes('系统服务不可用')) throw new Error('Retained catalog warning did not translate');
         if (warning.textContent.split('EACCES:')[1] !== window.retainedWarningDetail) throw new Error('Translation changed original diagnostic');
         if (warning.scrollTop !== 80) throw new Error('Translation changed diagnostic scroll to ' + warning.scrollTop);
         if (warning.getBoundingClientRect().height > innerHeight * .25 + 1 || warning.scrollHeight <= warning.clientHeight || row.getBoundingClientRect().bottom > innerHeight) throw new Error('Catalog diagnostic displaced usable results');
@@ -79,7 +83,7 @@ export async function verifyLauncher(browser: BrowserCommand, output: string): P
     await browser("screenshot", join(output, "root-candidate-chinese.png"));
     await browser("eval", "window.changeLauncherLanguage('en')");
     await browser("wait", "--text", "Empty Trash");
-    await browser("wait", "--text", "Could not refresh the application catalog.");
+    await browser("wait", "--text", "Could not refresh the app list.");
     await browser("eval", "window.setCatalogWarning(false)");
     await browser(
         "eval",
@@ -122,6 +126,7 @@ export async function verifyLauncher(browser: BrowserCommand, output: string): P
         if (dialog !== window.retainedConfirmation || document.activeElement !== window.retainedConfirmationFocus) throw new Error('Root confirmation lost identity or focus');
         if (![...dialog.querySelectorAll('button')].some(button => button.textContent.trim() === '取消')) throw new Error('Confirmation cancel did not translate');
         if (!dialog.textContent.includes('废纸篓中的所有项目将被永久删除。此操作无法撤销。')) throw new Error('Root confirmation consequences did not translate');
+        if (!dialog.textContent.includes('不再询问')) throw new Error('Root confirmation skip checkbox did not translate');
         if (![...dialog.querySelectorAll('button')].some(button => button.textContent.trim() === '清倒废纸篓')) throw new Error('Root confirmation action title did not translate');
         if (document.documentElement.dataset.localizationReads !== window.retainedResourceReads) throw new Error('Root confirmation language change fetched resources');
         return true;
@@ -140,6 +145,7 @@ export async function verifyLauncher(browser: BrowserCommand, output: string): P
     }
     await browser("set", "media", "dark", "no-preference");
     await verifyConfirmationInterruption(browser);
+    await verifyConfirmationSkipOption(browser);
     await browser("fill", search, "Clipboard");
     await browser(
         "eval",
@@ -205,7 +211,7 @@ export async function verifyLauncher(browser: BrowserCommand, output: string): P
         if (document.activeElement !== window.retainedMenuFocus) throw new Error('Locale moved menu focus');
         if (![...document.querySelectorAll('[role=menuitem]')].some(item => item.textContent.trim().startsWith('设置'))) throw new Error('Host Settings action did not translate inside the package menu');
         if (!document.querySelector('[role=menu]').textContent.includes('外观') || !document.querySelector('[role=menuitemcheckbox]').textContent.includes('语法高亮')) throw new Error('Configuration menu text did not translate');
-        if (!document.querySelector('[role=menu]').textContent.includes('清除历史记录')) throw new Error('The shared action label did not translate');
+        if (!document.querySelector('[role=menu]').textContent.includes('清空历史记录')) throw new Error('The shared action label did not translate');
         if (!document.querySelector('.extension-menu-identity').textContent.includes('剪贴板历史')) throw new Error('Package menu identity did not translate');
         return true;
     })()`
@@ -219,7 +225,7 @@ export async function verifyLauncher(browser: BrowserCommand, output: string): P
     await browser("wait", "[role=menuitemcheckbox][aria-checked=false]");
     await verifyConfigurationFailure(browser, output);
     await browser("find", "role", "menuitem", "click", "--name", "Settings", "--exact");
-    await browser("wait", "input[aria-label='Maximum history entries']");
+    await browser("wait", "input[aria-label='Maximum entries']");
     await browser("screenshot", join(output, "extension-settings.png"));
     await verifyLocalizedList(browser, output);
     await verifyLocalizedFiles(browser, output);

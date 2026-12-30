@@ -72,5 +72,5 @@ test("settings command failures keep their shape and bound supplemental output i
         });
     }
     expect(lifecycleErrorText({ phase: "recoveryStopped", original: failure, failures: [] }, "zh-Hans", text))
-        .toContain("扩展响应无效");
+        .toContain("扩展返回的内容有误");
 });

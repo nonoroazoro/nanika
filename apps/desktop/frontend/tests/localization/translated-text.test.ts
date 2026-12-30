@@ -14,10 +14,13 @@ test("domain names use supplied translations, English fallback, then source fall
 test("all domain translations are bounded and invalid inactive values fail before selection", () =>
 {
     for (
-        const translations of [{}, { en: "Name", ja: "\u0000" }, { en: "Name", ja: "" }, {
-            en: "Name",
-            ja: "界".repeat(129)
-        }, { en: "Name", "zh_Hans": "音乐" }]
+        const translations of [
+            {},
+            { en: "Name", ja: "\u0000" },
+            { en: "Name", ja: "" },
+            { en: "Name", ja: "界".repeat(129) },
+            { en: "Name", "zh_Hans": "音乐" }
+        ]
     )
     {
         expect(() => formatTranslatedText({ fallback: "Name", translations }, "en", 128)).toThrow();

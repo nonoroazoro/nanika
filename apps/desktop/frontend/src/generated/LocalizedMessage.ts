@@ -5,6 +5,7 @@ export type LocalizedMessage =
     | { message: "action-retry"; args?: Record<string, never>; }
     | { message: "actions-label"; args?: Record<string, never>; }
     | { message: "composer-attach-files"; args?: Record<string, never>; }
+    | { message: "confirmation-dont-ask-again"; args?: Record<string, never>; }
     | { message: "conversation-activity"; args?: Record<string, never>; }
     | { message: "conversation-code-copied"; args?: Record<string, never>; }
     | { message: "conversation-code-copy"; args?: Record<string, never>; }
@@ -171,6 +172,17 @@ export type LocalizedMessage =
     | { message: "settings-array-remove"; args?: Record<string, never>; }
     | { message: "settings-array-remove-label"; args: { "index": string | number; "label": string | number; }; }
     | { message: "settings-array-show-more"; args: { "count": string | number; }; }
+    | { message: "settings-command-confirm"; args?: Record<string, never>; }
+    | { message: "settings-command-confirm-hint"; args?: Record<string, never>; }
+    | { message: "settings-command-confirm-label"; args: { "name": string | number; }; }
+    | { message: "settings-command-show-hint"; args?: Record<string, never>; }
+    | { message: "settings-command-show-label"; args: { "name": string | number; }; }
+    | { message: "settings-commands"; args?: Record<string, never>; }
+    | { message: "settings-commands-empty"; args?: Record<string, never>; }
+    | { message: "settings-commands-enabled-count"; args: { "enabled": string | number; "total": string | number; }; }
+    | { message: "settings-commands-filter"; args?: Record<string, never>; }
+    | { message: "settings-commands-filter-clear"; args?: Record<string, never>; }
+    | { message: "settings-commands-filter-label"; args?: Record<string, never>; }
     | { message: "settings-content"; args?: Record<string, never>; }
     | { message: "settings-enable-extension"; args: { "name": string | number; }; }
     | { message: "settings-enable-extension-title"; args?: Record<string, never>; }
@@ -208,9 +220,19 @@ export type LocalizedMessage =
     | { message: "settings-search-placeholder"; args?: Record<string, never>; }
     | { message: "settings-search-results"; args?: Record<string, never>; }
     | { message: "settings-sections"; args?: Record<string, never>; }
+    | { message: "settings-shortcut-clear"; args?: Record<string, never>; }
+    | { message: "settings-shortcut-conflict"; args?: Record<string, never>; }
+    | { message: "settings-shortcut-empty"; args?: Record<string, never>; }
+    | { message: "settings-shortcut-instructions"; args?: Record<string, never>; }
     | { message: "settings-shortcut-label"; args?: Record<string, never>; }
     | { message: "settings-shortcut-modifiers"; args?: Record<string, never>; }
     | { message: "settings-shortcut-recording"; args?: Record<string, never>; }
+    | { message: "settings-shortcut-recording-hint"; args?: Record<string, never>; }
+    | { message: "settings-shortcut-restore"; args?: Record<string, never>; }
+    | { message: "settings-shortcut-selected"; args?: Record<string, never>; }
+    | { message: "settings-shortcut-setup"; args?: Record<string, never>; }
+    | { message: "settings-shortcut-start"; args?: Record<string, never>; }
+    | { message: "settings-shortcut-tray"; args?: Record<string, never>; }
     | { message: "settings-startup"; args?: Record<string, never>; }
     | { message: "settings-startup-approval"; args?: Record<string, never>; }
     | { message: "settings-startup-repair"; args?: Record<string, never>; }

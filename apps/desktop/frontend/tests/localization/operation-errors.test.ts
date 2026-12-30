@@ -98,7 +98,7 @@ test("malformed and oversized presentations never expose raw message IDs or blan
         const retained = operationFailure(invalid, "textReadFailed");
         expect(retained.kind).toBe("host");
         expect(operationErrorText(retained, "zh-Hans", value => resources.format("zh-Hans", value, "macos", 2048)))
-            .toContain("扩展响应无效");
+            .toContain("扩展返回的内容有误");
     }
     expect(operationFailure("x".repeat(MAX_ERROR_DETAIL_BYTES + 1), "textReadFailed")).toMatchObject({
         code: "extensionProtocol"
@@ -108,7 +108,7 @@ test("malformed and oversized presentations never expose raw message IDs or blan
 test("an unconfirmed action outcome never tells the user the action did not run", () =>
 {
     const error = operationFailure(new Error("transport disconnected"), "invocationUnconfirmed");
-    for (const [locale, expected] of [["en", "may have completed"], ["zh-Hans", "可能已完成"]] as const)
+    for (const [locale, expected] of [["en", "may have finished"], ["zh-Hans", "可能已完成"]] as const)
     {
         for (const platform of ["macos", "windows"] as const)
         {
@@ -130,8 +130,8 @@ test("cleanup errors retain both failures, switch locales and reject recursive g
     expect(retained).toEqual(combined);
     for (
         const [locale, heading, explanation] of [
-            ["en", "Releasing the new view also failed:", "Too many views open"],
-            ["zh-Hans", "释放新视图也失败：", "打开的视图过多"]
+            ["en", "Could not close the new view either.", "Too many views open"],
+            ["zh-Hans", "新页面也未能关闭。", "打开的页面过多"]
         ] as const
     )
     {

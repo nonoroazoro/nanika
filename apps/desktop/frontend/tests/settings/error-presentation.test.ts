@@ -13,14 +13,14 @@ test("configuration failure codes retain transaction meaning and original detail
         [
             { code: "rejected", cause: { kind: "host", code: "operationPending", detail: "busy" } },
             "rejected",
-            "被拒绝"
+            "未被接受"
         ],
         [
             { code: "unconfirmed", cause: { kind: "host", code: "configurationUnconfirmed", detail: "lost receipt" } },
             "Could not confirm",
-            "未确认"
+            "无法确认"
         ],
-        [{ code: "saveFailed", detail: "disk full" }, "was not applied", "尚未应用"],
+        [{ code: "saveFailed", detail: "disk full" }, "hasn’t taken effect", "未生效"],
         [{ code: "appliedButNotSaved", detail: "disk full" }, "took effect", "已生效"],
         [{ code: "unavailable" }, "unavailable", "不可用"],
         [
@@ -28,7 +28,7 @@ test("configuration failure codes retain transaction meaning and original detail
                 code: "unconfirmedNotSaved",
                 cause: { kind: "host", code: "configurationUnconfirmed", detail: "device disconnected" }
             },
-            "not be confirmed",
+            "Check whether it took effect",
             "无法确认"
         ],
         [
@@ -45,8 +45,11 @@ test("configuration failure codes retain transaction meaning and original detail
         {
             for (const platform of ["macos", "windows"] as const)
             {
-                const value = settingsErrorText(failure, locale, text =>
-                    resources.format(locale, text, platform, 2048, false));
+                const value = settingsErrorText(
+                    failure,
+                    locale,
+                    text => resources.format(locale, text, platform, 2048, false)
+                );
                 expect(value).toContain(expected);
                 if ("detail" in failure)
                 {
@@ -86,10 +89,13 @@ test("command rejection decoding never infers a transaction result from prose or
     const resources = new ResourceSet(hostResources);
     for (const locale of ["en", "zh-Hans"] as const)
     {
-        const text = settingsErrorText(settingsFailure(message), locale, value =>
-            resources.format(locale, value, "macos", 2048));
+        const text = settingsErrorText(
+            settingsFailure(message),
+            locale,
+            value => resources.format(locale, value, "macos", 2048)
+        );
         expect(text).toContain(message);
-        expect(text).toContain(locale === "en" ? "outcome unconfirmed" : "结果未确认");
+        expect(text).toContain(locale === "en" ? "may have finished" : "可能已完成");
     }
 });
 
@@ -143,7 +149,7 @@ test("configuration failures retain transaction facts and localized causes indep
             expect(formatted).not.toContain("Changed after delivery");
             const transaction = code === "savedButNotApplied"
                 ? { en: "was saved", "zh-Hans": "已保存" }
-                : { en: "was not saved", "zh-Hans": "未保存" };
+                : { en: "wasn’t saved", "zh-Hans": "未保存" };
             expect(formatted).toContain(transaction[locale]);
         }
         for (const invalid of [undefined, null, "raw failure", { kind: "extension", error: { messages: {} } }])

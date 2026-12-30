@@ -11,13 +11,13 @@ action-logout-confirmation-title = { $platform ->
     [windows] 注销？
    *[macos] 退出登录？
     }
-action-logout-confirmation-description = 当前会话将结束，已打开的应用将关闭。
+action-logout-confirmation-description = 退出登录会关闭所有已打开的应用。请先保存工作。
 action-restart-title = 重新启动
 action-restart-confirmation-title = 重新启动？
-action-restart-confirmation-description = 电脑将重新启动，已打开的应用将关闭。
+action-restart-confirmation-description = 重新启动会关闭所有已打开的应用。请先保存工作。
 action-shutdown-title = 关机
 action-shutdown-confirmation-title = 关机？
-action-shutdown-confirmation-description = 电脑将关机，已打开的应用将关闭。
+action-shutdown-confirmation-description = 关机会关闭所有已打开的应用。请先保存工作。
 action-trash-open-title = { $platform ->
     [windows] 打开回收站
    *[macos] 打开废纸篓
@@ -35,10 +35,10 @@ action-trash-empty-confirmation-description = { $platform ->
    *[macos] 废纸篓中的所有项目将被永久删除。此操作无法撤销。
     }
 
-command-lock-description = 锁定当前会话
+command-lock-description = 锁定这台电脑
 command-sleep-description = 让电脑进入睡眠状态
 command-displays-description = 让已连接的显示器进入睡眠状态
-command-logout-description = 结束当前用户会话
+command-logout-description = 退出当前账号
 command-restart-description = 重新启动这台电脑
 command-shutdown-description = 关闭这台电脑
 command-trash-open-description = 在系统文件管理器中查看已删除的项目
@@ -67,14 +67,14 @@ keyword-turn-off-display = 关闭显示器
 error-already-initialized = 系统扩展已初始化。
 error-unsupported-protocol = 系统扩展不支持请求的扩展协议。
 error-not-initialized = 系统扩展尚未初始化。
-error-busy = 另一项系统操作仍在等待处理。
+error-busy = 另一项系统操作尚未完成，请稍等。
 error-unknown-action = 系统操作不可用。
-error-invalid-response = 系统服务返回了非预期响应，请核对操作是否已完成。
+error-invalid-response = 无法确认操作结果，请先检查操作是否已完成再重试。
 error-unsupported-message = 系统扩展收到了不支持的请求。
 
 error-host-service = { $outcome ->
-    [cancelled] 系统操作在受理前已取消。
-    [rejected] 宿主拒绝了此系统操作。
+    [cancelled] 系统操作已取消，尚未执行。
+    [rejected] Nanika 拒绝了此系统操作。
    *[failed] 系统操作失败。
-    [unconfirmed] 系统操作结果未确认，请先检查系统状态。
+    [unconfirmed] 无法确认操作结果，请先检查系统状态再重试。
     }

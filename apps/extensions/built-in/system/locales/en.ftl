@@ -11,13 +11,13 @@ action-logout-confirmation-title = { $platform ->
     [windows] Sign out?
    *[macos] Log Out?
     }
-action-logout-confirmation-description = Your current session will end and open apps will close.
+action-logout-confirmation-description = You’ll be signed out and open apps will close. Save your work first.
 action-restart-title = Restart
 action-restart-confirmation-title = Restart?
-action-restart-confirmation-description = Your computer will restart and open apps will close.
+action-restart-confirmation-description = Restarting will close all open apps. Save your work first.
 action-shutdown-title = Shut Down
 action-shutdown-confirmation-title = Shut Down?
-action-shutdown-confirmation-description = Your computer will shut down and open apps will close.
+action-shutdown-confirmation-description = Shutting down will close all open apps. Save your work first.
 action-trash-open-title = { $platform ->
     [windows] Open Recycle Bin
    *[macos] Open Trash
@@ -35,10 +35,10 @@ action-trash-empty-confirmation-description = { $platform ->
    *[macos] All items in the Trash will be permanently deleted. This cannot be undone.
     }
 
-command-lock-description = Lock your current session
+command-lock-description = Lock this computer
 command-sleep-description = Put the computer to sleep
 command-displays-description = Put connected displays to sleep
-command-logout-description = End your current user session
+command-logout-description = Sign out of your account
 command-restart-description = Restart this computer
 command-shutdown-description = Shut down this computer
 command-trash-open-description = Open deleted items in the system file manager
@@ -67,14 +67,14 @@ keyword-turn-off-display = turn off display
 error-already-initialized = System is already initialized.
 error-unsupported-protocol = System does not support the requested extension protocol.
 error-not-initialized = System has not initialized yet.
-error-busy = Another system action is pending.
+error-busy = Another system action is pending. Wait a moment.
 error-unknown-action = System action unavailable.
-error-invalid-response = System service returned an unexpected response. Check whether the action completed.
+error-invalid-response = Could not confirm the result. Check whether the action finished before trying again.
 error-unsupported-message = System received an unsupported request.
 
 error-host-service = { $outcome ->
-    [cancelled] System action cancelled before acceptance.
-    [rejected] Host rejected the system action.
+    [cancelled] System action cancelled before it started.
+    [rejected] Nanika rejected the system action.
    *[failed] System action failed.
     [unconfirmed] System action outcome unconfirmed. Check the system state before retrying.
     }

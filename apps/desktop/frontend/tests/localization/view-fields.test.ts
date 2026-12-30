@@ -45,7 +45,7 @@ test("list presentation retains labels and domain identity without formatting on
     expect(prepared.text({ message: "view-search-placeholder" }, "zh-Hans")).toBe("搜索剪贴板历史");
     expect(prepared.text({ message: "content-text" }, "zh-Hans")).toBe("文本");
     expect(prepared.text({ message: "metadata-content-type" }, "zh-Hans")).toBe("内容类型");
-    expect(prepared.text({ message: "filter-all" }, "en")).toBe("All Types");
+    expect(prepared.text({ message: "filter-all" }, "en")).toBe("All types");
     expect(format).toHaveBeenCalledTimes(calls);
     expect(view).toEqual(before);
 });

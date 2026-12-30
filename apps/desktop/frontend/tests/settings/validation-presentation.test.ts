@@ -33,7 +33,7 @@ const cases: Record<
     arrayLength: {
         schema: configurationSchema({ type: "array", items: integer, maxItems: 1 }),
         draft: [3, 6],
-        word: "条目"
+        word: "最多可添加"
     },
     objectRequired: {
         schema: configurationSchema({ type: "object", properties: { count: integer }, required: ["count"] }),

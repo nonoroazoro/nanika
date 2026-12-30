@@ -84,12 +84,12 @@ export async function verifyViewFailure(browser: BrowserCommand, output: string)
         "document.querySelector('.extension-view .content')?.getAttribute('aria-busy') === 'true'"
     );
     await browser("eval", "window.completeViewFailure(); true");
-    await browser("wait", "--text", "释放新视图也失败：");
+    await browser("wait", "--text", "新页面也未能关闭。");
     await browser(
         "eval",
         `(() => {
         const error = document.querySelector('.extension-view .error');
-        if (!error.textContent.includes('打开的视图过多') || !error.textContent.includes('无法关闭剪贴板历史') || !error.textContent.includes('EACCES: /Example/历史.db')) throw new Error('Cleanup discarded one of its failures');
+        if (!error.textContent.includes('打开的页面过多') || !error.textContent.includes('无法关闭剪贴板历史') || !error.textContent.includes('EACCES: /Example/历史.db')) throw new Error('Cleanup discarded one of its failures');
         if (document.querySelector('.text-preview') !== window.retainedFailedView.source) throw new Error('Failed close discarded current view');
         const view = document.querySelector('.extension-view');
         if (error.scrollHeight <= error.clientHeight || error.clientHeight > view.clientHeight * 0.4) throw new Error('Long diagnostic escaped its scrollable error area');
@@ -121,9 +121,9 @@ export async function verifyInvocationFailure(
 {
     const state = hostService ? "host-service-error" : "invocation-error";
     const english = hostService
-        ? "Copy outcome unconfirmed."
+        ? "Could not confirm whether the content was copied."
         : "Could not open Clipboard History.";
-    const chinese = hostService ? "复制结果未确认" : "无法打开剪贴板历史";
+    const chinese = hostService ? "无法确认是否已复制" : "无法打开剪贴板历史";
     const detail = hostService ? "host service closed before replying" : "EACCES: /Example/历史.db";
     if (hostService)
     {
@@ -289,7 +289,7 @@ export async function verifyConfigurationFailure(browser: BrowserCommand, output
 {
     await browser("eval", "window.failNextConfigurationSave()");
     await browser("find", "role", "menuitemcheckbox", "click", "--name", "Syntax highlighting", "--exact");
-    await browser("wait", "--text", "The change could not be saved and was not applied.");
+    await browser("wait", "--text", "Could not save this change. It hasn’t taken effect.");
     await browser(
         "eval",
         `(() => {
@@ -299,7 +299,7 @@ export async function verifyConfigurationFailure(browser: BrowserCommand, output
         return true;
     })()`
     );
-    await browser("wait", "--text", "更改无法保存，尚未应用。");
+    await browser("wait", "--text", "更改未保存，也未生效。");
     await browser(
         "eval",
         `(() => {
@@ -312,7 +312,7 @@ export async function verifyConfigurationFailure(browser: BrowserCommand, output
     );
     await browser("screenshot", join(output, "configuration-error-chinese.png"));
     await browser("eval", "window.changeLauncherLanguage('en')");
-    await browser("wait", "--text", "The change could not be saved and was not applied.");
+    await browser("wait", "--text", "Could not save this change. It hasn’t taken effect.");
     await browser("wait", "--fn", "!document.querySelector('[role=menu]')");
     await browser("find", "role", "button", "click", "--name", "\u2068Clipboard History\u2069 menu", "--exact");
     await browser("wait", "[role=menuitemcheckbox][aria-checked=false]");

@@ -30,11 +30,10 @@ export async function verifyLanguageLayout(browser: BrowserCommand, output: stri
         })`
         );
         for (
-            const [label, option, locale] of [["Language", "Follow System", "zh-Hans"], [
-                "语言",
-                "English",
-                "en"
-            ]] as const
+            const [label, option, locale] of [
+                ["Language", "Follow System", "zh-Hans"],
+                ["语言", "English", "en"]
+            ] as const
         )
         {
             await browser("find", "role", "combobox", "click", "--name", label, "--exact");
@@ -97,7 +96,7 @@ export async function verifyLanguageLayout(browser: BrowserCommand, output: stri
     await browser("set", "media", "dark", "no-preference");
     await openSurface(browser, "?surface=settings");
     await browser("set", "viewport", "920", "680");
-    await browser("wait", "input[aria-label='Maximum history entries']");
+    await browser("wait", "input[aria-label='Maximum entries']");
 }
 
 /**
@@ -118,11 +117,11 @@ export async function verifyThemeControl(browser: BrowserCommand, output: string
         `document.fonts.ready.then(() => {
         const group = document.querySelector('[role=radiogroup][aria-label="Theme"]');
         const items = [...group.querySelectorAll('[role=radio]')];
-        if (items.map(item => item.textContent.trim()).join('|') !== 'System|Light|Dark') {
+        if (items.map(item => item.textContent.trim()).join('|') !== 'Follow System|Light|Dark') {
             throw new Error('Unexpected Theme segments: ' + items.map(item => item.textContent.trim()).join('|'));
         }
         const checked = group.querySelector('[role=radio][aria-checked="true"]');
-        if (checked?.textContent.trim() !== 'System') throw new Error('Theme did not start on System');
+        if (checked?.textContent.trim() !== 'Follow System') throw new Error('Theme did not start on System');
         const indicator = group.querySelector('.segmented-indicator');
         const ir = indicator.getBoundingClientRect();
         const cr = checked.getBoundingClientRect();
@@ -217,7 +216,7 @@ export async function verifyThemeControl(browser: BrowserCommand, output: string
     await browser(
         "wait",
         "--fn",
-        "document.activeElement?.textContent.trim() === 'System' && document.activeElement?.getAttribute('aria-checked') === 'true'"
+        "document.activeElement?.textContent.trim() === 'Follow System' && document.activeElement?.getAttribute('aria-checked') === 'true'"
     );
     await browser("set", "media", "light", "reduced-motion");
     await browser("find", "role", "radio", "click", "--name", "Dark", "--exact");
@@ -269,7 +268,7 @@ export async function verifyThemeControl(browser: BrowserCommand, output: string
     await browser("set", "media", "dark", "no-preference");
     await openSurface(browser, "?surface=settings");
     await browser("set", "viewport", "920", "680");
-    await browser("wait", "input[aria-label='Maximum history entries']");
+    await browser("wait", "input[aria-label='Maximum entries']");
 }
 
 /**
@@ -312,7 +311,7 @@ export async function verifyLongSettingsText(browser: BrowserCommand, output: st
     await browser("set", "media", "dark", "no-preference");
     await openSurface(browser, "?surface=settings");
     await browser("set", "viewport", "920", "680");
-    await browser("wait", "input[aria-label='Maximum history entries']");
+    await browser("wait", "input[aria-label='Maximum entries']");
 }
 
 /**
@@ -370,7 +369,7 @@ export async function verifyScrollLayout(browser: BrowserCommand, output: string
 {
     await openSurface(browser, "?surface=settings&state=scroll-layout");
     await browser("set", "viewport", "620", "520");
-    await browser("wait", "input[aria-label='Maximum history entries']");
+    await browser("wait", "input[aria-label='Maximum entries']");
     await browser("fill", ".sidebar input", "Clipboard");
     await browser("wait", ".sidebar .result-field");
     await browser("find", "role", "button", "click", "--name", "Syntax highlighting", "--exact");
@@ -397,5 +396,5 @@ export async function verifyScrollLayout(browser: BrowserCommand, output: string
     await browser("set", "viewport", "920", "680");
     await verifyScrollGutters(browser);
     await openSurface(browser, "?surface=settings");
-    await browser("wait", "input[aria-label='Maximum history entries']");
+    await browser("wait", "input[aria-label='Maximum entries']");
 }

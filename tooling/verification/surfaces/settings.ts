@@ -66,25 +66,25 @@ export async function verifySettings(browser: BrowserCommand, output: string): P
         return true;
     })()`
     );
-    await browser("fill", "input[aria-label='Maximum history entries']", "75");
+    await browser("fill", "input[aria-label='Maximum entries']", "75");
     await browser(
         "find",
         "role",
         "button",
         "click",
         "--name",
-        "\u2068Maximum history entries\u2069: Unlimited",
+        "\u2068Maximum entries\u2069: Unlimited",
         "--exact"
     );
     await browser(
         "wait",
         "--fn",
-        "document.querySelector('input[aria-label=\"Maximum history entries\"]').readOnly"
+        "document.querySelector('input[aria-label=\"Maximum entries\"]').readOnly"
     );
     await browser(
         "eval",
         `(() => {
-        const input = document.querySelector('input[aria-label="Maximum history entries"]');
+        const input = document.querySelector('input[aria-label="Maximum entries"]');
         if (input.value !== '75') throw new Error('Unlimited discarded the configured value');
         return true;
     })()`
@@ -95,13 +95,13 @@ export async function verifySettings(browser: BrowserCommand, output: string): P
         "button",
         "click",
         "--name",
-        "\u2068Maximum history entries\u2069: Use limit \u206875\u2069",
+        "\u2068Maximum entries\u2069: Use limit \u206875\u2069",
         "--exact"
     );
     await browser(
         "wait",
         "--fn",
-        "!document.querySelector('input[aria-label=\"Maximum history entries\"]').readOnly"
+        "!document.querySelector('input[aria-label=\"Maximum entries\"]').readOnly"
     );
     await browser("find", "role", "button", "click", "--name", "Add folder", "--exact");
     await browser("wait", "--text", "/Example/Added folder");
@@ -128,12 +128,12 @@ export async function verifySettings(browser: BrowserCommand, output: string): P
         return true;
     })()`
     );
-    await browser("wait", "--text", "清除全部历史记录？");
+    await browser("wait", "--text", "清空所有剪贴板记录？");
     await browser(
         "eval",
         `(() => {
         if (document.querySelector('[role=alertdialog]') !== window.retainedConfirmation) throw new Error('Language replaced the confirmation');
-        if (document.activeElement !== window.retainedConfirmationFocus || !document.activeElement.textContent.includes('清除历史记录')) throw new Error('Language changed confirmation focus or left an untranslated action');
+        if (document.activeElement !== window.retainedConfirmationFocus || !document.activeElement.textContent.includes('清空历史记录')) throw new Error('Language changed confirmation focus or left an untranslated action');
         if (document.documentElement.dataset.localizationReads !== window.retainedConfirmationReads) throw new Error('Confirmation language switching fetched resources');
         if (!window.retainedConfirmation.textContent.includes('无法撤销')) throw new Error('Confirmation consequences did not translate');
         if (![...window.retainedConfirmation.querySelectorAll('button')].some(button => button.textContent.trim() === '取消')) throw new Error('Confirmation cancel did not translate');
@@ -142,7 +142,7 @@ export async function verifySettings(browser: BrowserCommand, output: string): P
     );
     await browser("screenshot", join(output, "confirmation-chinese.png"));
     await browser("eval", "window.changeSettingsLanguage('en')");
-    await browser("wait", "--text", "Clear all history?");
+    await browser("wait", "--text", "Clear all clipboard history?");
     await browser("hover", ".confirmation-actions .button-focus-frame button");
     await browser("mouse", "down");
     await browser(
@@ -294,22 +294,22 @@ export async function verifySettings(browser: BrowserCommand, output: string): P
     })()`
     );
     await browser("screenshot", join(output, "extension-chinese-minimum-size.png"));
-    await browser("fill", "input[aria-label='最多保留条目']", "88");
+    await browser("fill", "input[aria-label='最多保留条数']", "88");
     await browser(
         "eval",
         `(() => {
-        window.retainedConfigInput = document.querySelector('input[aria-label="最多保留条目"]');
+        window.retainedConfigInput = document.querySelector('input[aria-label="最多保留条数"]');
         window.retainedConfigGroup = window.retainedConfigInput.closest('.configuration-group');
         window.retainedResourceReads = document.documentElement.dataset.localizationReads;
         window.retainedConfigInput.setSelectionRange(1, 1);
         return window.changeSettingsLanguage('en');
     })()`
     );
-    await browser("wait", "input[aria-label='Maximum history entries']");
+    await browser("wait", "input[aria-label='Maximum entries']");
     await browser(
         "eval",
         `(() => {
-        const input = document.querySelector('input[aria-label="Maximum history entries"]');
+        const input = document.querySelector('input[aria-label="Maximum entries"]');
         if (input !== window.retainedConfigInput || input.value !== '88' || input.selectionStart !== 1) throw new Error('Locale discarded the configuration edit or caret');
         if (document.activeElement !== input || input.closest('.configuration-group') !== window.retainedConfigGroup) throw new Error('Locale remounted the field group or changed focus');
         if (document.documentElement.dataset.localizationReads !== window.retainedResourceReads) throw new Error('Locale fetched configuration resources again');
@@ -317,7 +317,7 @@ export async function verifySettings(browser: BrowserCommand, output: string): P
         return window.changeSettingsLanguage('zh-Hans');
     })()`
     );
-    await browser("wait", "input[aria-label='最多保留条目']");
+    await browser("wait", "input[aria-label='最多保留条数']");
     await browser("fill", ".sidebar input", "");
     await browser("find", "role", "button", "click", "--name", "通用", "--exact");
     await browser("find", "role", "combobox", "click", "--name", "语言", "--exact");

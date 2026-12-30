@@ -92,7 +92,7 @@ export async function verifyChatProviders(browser: BrowserCommand, output: strin
             if (!document.querySelector('.detail-pane .metadata-tone[data-tone="positive"]')) throw new Error('Expected positive tone dot on ready provider');
             if (!document.querySelector('.detail-pane')?.textContent.includes(expectedStatus)) throw new Error('Missing concise ready status: ' + expectedStatus);
             const expectedIssue = '${locale}' === 'en' ? 'Invalid path' : '路径无效';
-            const expectedMuted = '${locale}' === 'en' ? 'Disabled' : '已禁用';
+            const expectedMuted = '${locale}' === 'en' ? 'Disabled' : '已停用';
             if (!rows[1].textContent.includes(expectedIssue) || !rows[2].textContent.includes(expectedMuted)) throw new Error('Missing concise issue/disabled subtitles');
             if (document.documentElement.scrollWidth > innerWidth) throw new Error('Provider view overflows');
             if (window.verificationErrors.length) throw new Error(window.verificationErrors.join('\\n'));

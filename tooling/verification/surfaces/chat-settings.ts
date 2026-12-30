@@ -71,6 +71,39 @@ export async function verifyChatSettings(browser: BrowserCommand, output: string
     await browser("click", "button.advanced-summary[aria-label='Codex Advanced']");
     await browser("wait", "--fn", "document.querySelectorAll('.advanced-disclosure.open').length === 0");
 
+    // Adding or clearing the first override must not move either field during a save.
+    await browser("click", "button.advanced-summary[aria-label='Codex Advanced']");
+    await browser(
+        "eval",
+        `(async () => {
+        const panel = document.querySelector(".advanced-disclosure.open");
+        await Promise.all(panel.getAnimations({ subtree: true }).map(animation => animation.finished));
+        const elements = [...panel.querySelectorAll(".advanced-summary, input")];
+        if (elements.length !== 3) throw Error("Missing advanced controls");
+        const geometry = () => elements.map(el => {
+            const rect = el.getBoundingClientRect();
+            return [rect.x, rect.y, rect.width, rect.height];
+        });
+        const before = JSON.stringify(geometry());
+        const input = elements[2];
+        for (const value of ["http://127.0.0.1:8888", ""]) {
+            input.focus({ preventScroll: true });
+            input.value = value;
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            input.blur();
+            const start = performance.now();
+            do {
+                await new Promise(requestAnimationFrame);
+                if (JSON.stringify(geometry()) !== before) throw Error("Advanced badge shifted the settings fields");
+                if (performance.now() - start > 2000) throw Error("Advanced badge did not update");
+            } while (!!panel.querySelector(".advanced-badge") !== !!value || performance.now() - start < 300);
+        }
+        return true;
+    })()`
+    );
+    await browser("click", "button.advanced-summary[aria-label='Codex Advanced']");
+    await browser("eval", "delete document.documentElement.dataset.settingsWrites; true");
+
     // Failed save on an advanced setting sets aria-invalid without counting unsaved draft in badge.
     await browser("click", "button.advanced-summary[aria-label='Codex Advanced']");
     await browser(

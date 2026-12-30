@@ -111,10 +111,10 @@ async function _verifyExtensionListDetailsAndMenu(browser: BrowserCommand): Prom
         label: "launcher filter reset click",
         runClick: async () =>
         {
-            await browser("find", "role", "radio", "click", "--name", "All Types", "--exact");
+            await browser("find", "role", "radio", "click", "--name", "All types", "--exact");
         },
         waitForFn:
-            "document.querySelector('.extension-view .content')?.getAttribute('aria-busy') === 'false' && document.querySelector('.filter [role=radio][aria-checked=true]')?.textContent.trim() === 'All Types'",
+            "document.querySelector('.extension-view .content')?.getAttribute('aria-busy') === 'false' && document.querySelector('.filter [role=radio][aria-checked=true]')?.textContent.trim() === 'All types'",
         lockedSelectors: ["input[placeholder='Search clipboard history']", ".filter"],
         viewportWidthSelector: ".extension-viewport"
     });
