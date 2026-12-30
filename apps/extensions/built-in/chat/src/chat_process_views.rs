@@ -31,6 +31,18 @@ impl ChatProcess {
         if entry_id == nanika_protocol::SETTINGS_ENTRY_ID
             && let Some(target) = _proxy_test_target(&action_id)
         {
+            if self
+                ._configuration
+                .as_ref()
+                .is_some_and(|config| config.invalid_proxies.contains(&target))
+            {
+                self._flush(Some(_error(
+                    Some(request_id),
+                    "invalid_proxy",
+                    "error-invalid-proxy"
+                )));
+                return;
+            }
             let proxy = self
                 ._configuration
                 .as_ref()

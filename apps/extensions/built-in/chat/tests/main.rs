@@ -19,12 +19,16 @@ fn ordinary_extension_process_initializes_applies_configuration_and_shuts_down()
         nanika_host::ExtensionLimits::default()
     )
     .unwrap();
+    let mut values = configuration::configuration().into_values();
+    values.insert("chat.codex.executable".into(), "codex".into());
+    values.insert("chat.proxy".into(), "malformed".into());
+    values.insert("chat.claude.enabled".into(), false.into());
+    values.insert("chat.claude.proxy".into(), "http://".into());
+    let invalid = nanika_protocol::ExtensionConfiguration::new(values);
     process
-        .initialize_with_configuration("initialize", configuration::configuration())
+        .initialize_with_configuration("initialize", invalid.clone())
         .unwrap();
-    process
-        .apply_configuration("configure", configuration::configuration())
-        .unwrap();
+    process.apply_configuration("configure", invalid).unwrap();
     process.refresh("refresh", 1).unwrap();
     process.shutdown().unwrap();
 

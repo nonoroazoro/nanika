@@ -90,12 +90,12 @@ fn launch_keeps_paths_with_spaces_and_metacharacters_in_one_argument() {
 }
 
 #[test]
-fn failed_root_is_an_error_and_empty_configuration_is_an_empty_catalog() {
+fn missing_and_unconfigured_roots_allow_an_empty_catalog() {
     let fixture = Fixture::new();
     let config = ScriptConfig {
         roots: vec![fixture.0.join("missing")]
     };
-    assert!(discover(&config).unwrap_err().contains("missing"));
+    assert!(discover(&config).unwrap().is_empty());
     assert!(
         discover(&ScriptConfig { roots: Vec::new() })
             .unwrap()
@@ -146,7 +146,7 @@ fn cancellation_preserves_unvisited_roots_and_failure_does_not_block_other_roots
             .is_err()
     );
     std::fs::remove_dir_all(&first).unwrap();
-    assert!(catalog.scan(&config, || false, |_, _| {}).is_err());
+    catalog.scan(&config, || false, |_, _| {}).unwrap();
     let entries = catalog.entries();
     assert!(entries.values().any(|entry| entry.title == "new-a"));
     assert!(entries.values().any(|entry| entry.title == "new-b"));

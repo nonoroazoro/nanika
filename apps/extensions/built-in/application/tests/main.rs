@@ -646,8 +646,7 @@ fn graceful_discovery_shutdown_drains_a_full_event_queue() {
     create_application_fixture(&applications);
     let config = nanika_extension_application::ApplicationConfig::from_configuration(
         &application_configuration(&applications)
-    )
-    .unwrap();
+    );
     let (sender, events) = nanika_extension_sdk::event_channel(1);
     // Deterministically occupy the only slot before the producer starts.
     sender

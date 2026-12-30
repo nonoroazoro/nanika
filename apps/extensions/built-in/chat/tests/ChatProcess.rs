@@ -499,7 +499,7 @@ fn _test_executable() -> nanika_platform::ResolvedExecutable {
 
 fn _init_process(configuration: nanika_protocol::ExtensionConfiguration) -> ChatProcess {
     let mut process = ChatProcess::default();
-    process.initialize(ChatConfig::from_configuration(&configuration).unwrap());
+    process.initialize(ChatConfig::from_configuration(&configuration));
     process
 }
 
@@ -843,7 +843,7 @@ fn changed_provider_settings_suspend_old_connection_and_restoring_them_keeps_it(
     use nanika_extension_chat::ChatConfig;
     use nanika_extension_chat::session::SessionEvent;
     let original = configuration::configuration();
-    let config = ChatConfig::from_configuration(&original).unwrap();
+    let config = ChatConfig::from_configuration(&original);
     let codex_settings = config
         .providers
         .iter()
@@ -925,21 +925,11 @@ fn replacement_waits_for_terminal_event_and_ignores_old_worker_updates() {
 }
 
 #[test]
-fn rejected_configuration_preserves_the_last_complete_snapshot() {
+fn invalid_overrides_do_not_block_other_live_settings() {
     let mut process = _init_process(configuration::configuration());
-    let original = process.configuration().cloned();
-    assert!(matches!(
-        _handle(
-            &mut process,
-            Message::ConfigurationChanged {
-                request_id: "bad".into(),
-                configuration: Default::default()
-            }
-        ),
-        Some(Message::Error { request_id: Some(id), .. }) if id == "bad"
-    ));
-    assert_eq!(process.configuration().cloned(), original);
     let mut values = configuration::configuration().into_values();
+    values.insert("chat.proxy".into(), "unsupported://host".into());
+    values.insert("chat.codex.executable".into(), "codex".into());
     values.insert("chat.antigravity.enabled".into(), false.into());
     assert!(matches!(
         _handle(
@@ -1057,7 +1047,7 @@ fn protocol_admission_and_reinitialization_fail_explicitly_without_state_loss() 
 }
 
 #[test]
-fn configuration_replacement_discards_old_results_but_rejection_preserves_active_scan() {
+fn configuration_replacement_discards_old_results_but_unchanged_defaults_preserve_active_scan() {
     let mut process = _opened();
     assert!(_take_discovery(&mut process).is_some());
     process.on_discovery_started(1);
@@ -4028,12 +4018,10 @@ fn global_proxy_updates_agents_without_override_and_leaves_explicit_overrides_in
     let mut values = configuration::configuration().into_values();
     values.insert("chat.codex.proxy".into(), "socks5://127.0.0.1:1080".into());
     let initial = ExtensionConfiguration::new(values.clone());
-    let codex_settings = ChatConfig::from_configuration(&initial)
-        .unwrap()
-        .resolved_provider_settings(Provider::Codex);
-    let claude_settings = ChatConfig::from_configuration(&initial)
-        .unwrap()
-        .resolved_provider_settings(Provider::Claude);
+    let codex_settings =
+        ChatConfig::from_configuration(&initial).resolved_provider_settings(Provider::Codex);
+    let claude_settings =
+        ChatConfig::from_configuration(&initial).resolved_provider_settings(Provider::Claude);
 
     let mut codex_process = _init_process(initial.clone());
     let codex_owner = codex_process.insert_test_session(
@@ -4239,9 +4227,7 @@ fn config_change_updates_parked_sessions_and_allows_loading_history_or_recoverin
     assert!(!process.active_conversation().unwrap().connection_changed);
     assert_eq!(
         process.active_session().unwrap().connection_settings,
-        ChatConfig::from_configuration(&updated_cfg)
-            .unwrap()
-            .resolved_provider_settings(Provider::Codex)
+        ChatConfig::from_configuration(&updated_cfg).resolved_provider_settings(Provider::Codex)
     );
 
     // 2. Switching via Load to the parked Retiring session after config change must recover via _admitted_executable.
@@ -4669,6 +4655,26 @@ fn settings_test_proxy_action_emits_effect_and_replies_structured_result() {
             error
         }) if id == "test-empty" && error.code == "proxy_not_configured"
     ));
+
+    let mut invalid = configuration::configuration().into_values();
+    invalid.insert("chat.proxy".into(), "http://localhost:8888".into());
+    invalid.insert("chat.codex.proxy".into(), "bad://secret".into());
+    assert!(matches!(
+        _handle(
+            &mut process,
+            Message::ConfigurationChanged {
+                request_id: "invalid-proxy".into(),
+                configuration: ExtensionConfiguration::new(invalid)
+            }
+        ),
+        Some(Message::ConfigurationApplied { .. })
+    ));
+    assert!(matches!(_handle(&mut process, Message::Invoke {
+        request_id: "test-invalid".into(),
+        generation: 1,
+        entry_id: nanika_protocol::SETTINGS_ENTRY_ID.into(),
+        action_id: "chat.codex.test-proxy".into()
+    }), Some(Message::Error { error, .. }) if error.code == "invalid_proxy" && error.detail.is_none()));
 
     // Configured proxy emits ChatEffect::TestProxy and maps Ok/Err completions cleanly.
     let mut cfg = configuration::configuration().into_values();
@@ -5253,7 +5259,6 @@ fn disabled_chat_gates_background_scan_and_starting_scan_blocks_duplicate_spawn(
     disabled.insert("chat.codex.enabled".into(), serde_json::json!(false));
     let mut process = _init_process(ExtensionConfiguration::new(disabled.clone()));
     let settings = ChatConfig::from_configuration(&ExtensionConfiguration::new(disabled.clone()))
-        .unwrap()
         .resolved_provider_settings(Provider::Codex);
     process.insert_test_session(
         Provider::Codex,

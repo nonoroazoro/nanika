@@ -66,14 +66,7 @@ impl ExtensionHandler for ApplicationExtension {
         configuration: ExtensionConfiguration,
         ctx: &mut ExtensionContext<Self::Event>
     ) -> Result<(), ExtensionError> {
-        let initial_config =
-            ApplicationConfig::from_configuration(&configuration).map_err(|error| {
-                ExtensionError::protocol(
-                    "invalid_configuration",
-                    "error-invalid-configuration",
-                    Some(&error.to_string())
-                )
-            })?;
+        let initial_config = ApplicationConfig::from_configuration(&configuration);
         let config = Arc::new(RwLock::new(initial_config));
         let worker = DiscoveryWorker::spawn(
             self.paths.cache_file("application.db"),
@@ -195,13 +188,7 @@ impl ExtensionHandler for ApplicationExtension {
         configuration: ExtensionConfiguration,
         ctx: &mut ExtensionContext<Self::Event>
     ) -> Result<(), ExtensionError> {
-        let updated = ApplicationConfig::from_configuration(&configuration).map_err(|error| {
-            ExtensionError::protocol(
-                "invalid_configuration",
-                "error-invalid-configuration",
-                Some(&error.to_string())
-            )
-        })?;
+        let updated = ApplicationConfig::from_configuration(&configuration);
         let previous = {
             let mut current = self
                 .config()

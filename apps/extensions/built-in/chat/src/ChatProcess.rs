@@ -344,81 +344,77 @@ impl ChatProcess {
         request_id: String,
         configuration: ExtensionConfiguration
     ) {
-        let reply = match ChatConfig::from_configuration(&configuration) {
-            Ok(configuration) => {
-                let discovery_affected = self._configuration.as_ref().is_none_or(|previous| {
-                    previous.providers.len() != configuration.providers.len()
-                        || previous.providers.iter().zip(&configuration.providers).any(
-                            |(prev, next)| {
-                                prev.provider != next.provider
-                                    || prev.enabled != next.enabled
-                                    || prev.executable != next.executable
-                            }
-                        )
-                });
-                let directory_for_setup = configuration.directory.clone().filter(|_| {
-                    self._sessions
-                        .active()
-                        .is_some_and(|session| session.conversation.needs_directory())
-                });
-                let (needs_background_scan, open_notice) =
-                    self._sessions.mark_configuration_changed(&configuration);
-                self._notice |= open_notice;
-                if discovery_affected {
-                    self._recent_cache.clear();
-                } else {
-                    for provider in Provider::ALL {
-                        let changed = self._configuration.as_ref().is_none_or(|previous| {
-                            previous.resolved_provider_settings(provider)
-                                != configuration.resolved_provider_settings(provider)
-                        });
-                        if changed {
-                            self._recent_cache.remove(&provider);
+        let configuration = ChatConfig::from_configuration(&configuration);
+        if self._configuration.as_ref() == Some(&configuration) {
+            self._flush(Some(Message::ConfigurationApplied { request_id }));
+            return;
+        }
+        let discovery_affected =
+            self._configuration.as_ref().is_none_or(|previous| {
+                previous.providers.len() != configuration.providers.len()
+                    || previous.providers.iter().zip(&configuration.providers).any(
+                        |(prev, next)| {
+                            prev.provider != next.provider
+                                || prev.enabled != next.enabled
+                                || prev.executable != next.executable
                         }
-                    }
-                }
-                if let Some(session) = self._sessions.active_mut()
-                    && session.conversation.needs_directory()
-                {
-                    session.conversation.reset_setup_history_prefetch();
-                }
-                self._configuration = Some(configuration);
-                self._close_history_requested = true;
-                if discovery_affected {
-                    self._effects.push(ChatEffect::CancelDiscovery);
-                }
-                let active_needs_scan = self._sessions.active().is_some_and(|session| {
-                    let enabled = self._configuration.as_ref().is_some_and(|config| {
-                        config
-                            .resolved_provider_settings(session.provider)
-                            .is_some()
-                    });
-                    session.conversation.connection_changed
-                        && enabled
-                        && (discovery_affected
-                            || self
-                                ._catalog
-                                .admitted_executable(self._configuration.as_ref(), session.provider)
-                                .is_none())
+                    )
+            });
+        let directory_for_setup = configuration.directory.clone().filter(|_| {
+            self._sessions
+                .active()
+                .is_some_and(|session| session.conversation.needs_directory())
+        });
+        let (needs_background_scan, open_notice) =
+            self._sessions.mark_configuration_changed(&configuration);
+        self._notice |= open_notice;
+        if discovery_affected {
+            self._recent_cache.clear();
+        } else {
+            for provider in Provider::ALL {
+                let changed = self._configuration.as_ref().is_none_or(|previous| {
+                    previous.resolved_provider_settings(provider)
+                        != configuration.resolved_provider_settings(provider)
                 });
-                self._catalog.on_configuration_changed(
-                    discovery_affected,
-                    needs_background_scan || active_needs_scan
-                );
-                self._notice |= self._catalog.is_open();
-                if let Some(directory) = directory_for_setup {
-                    self._start_directory(directory);
+                if changed {
+                    self._recent_cache.remove(&provider);
                 }
-                self._apply_active_connection_change();
-                Message::ConfigurationApplied { request_id }
             }
-            Err(_) => _error(
-                Some(request_id),
-                "invalid_configuration",
-                "error-invalid-configuration"
-            )
-        };
-        self._flush(Some(reply));
+        }
+        if let Some(session) = self._sessions.active_mut()
+            && session.conversation.needs_directory()
+        {
+            session.conversation.reset_setup_history_prefetch();
+        }
+        self._configuration = Some(configuration);
+        self._close_history_requested = true;
+        if discovery_affected {
+            self._effects.push(ChatEffect::CancelDiscovery);
+        }
+        let active_needs_scan = self._sessions.active().is_some_and(|session| {
+            let enabled = self._configuration.as_ref().is_some_and(|config| {
+                config
+                    .resolved_provider_settings(session.provider)
+                    .is_some()
+            });
+            session.conversation.connection_changed
+                && enabled
+                && (discovery_affected
+                    || self
+                        ._catalog
+                        .admitted_executable(self._configuration.as_ref(), session.provider)
+                        .is_none())
+        });
+        self._catalog.on_configuration_changed(
+            discovery_affected,
+            needs_background_scan || active_needs_scan
+        );
+        self._notice |= self._catalog.is_open();
+        if let Some(directory) = directory_for_setup {
+            self._start_directory(directory);
+        }
+        self._apply_active_connection_change();
+        self._flush(Some(Message::ConfigurationApplied { request_id }));
     }
 
     fn _flush(&mut self, mut reply: Option<Message>) {

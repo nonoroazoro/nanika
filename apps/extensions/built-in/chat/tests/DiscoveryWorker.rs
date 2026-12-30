@@ -71,6 +71,7 @@ fn shutdown_releases_a_worker_waiting_to_publish_into_a_full_inbox() {
 fn _disabled() -> ChatConfig {
     ChatConfig {
         directory: None,
+        invalid_proxies: Vec::new(),
         proxy: None,
         providers: Provider::ALL
             .into_iter()

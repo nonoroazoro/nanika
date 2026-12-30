@@ -34,7 +34,6 @@ impl ScriptCatalog {
             .roots
             .iter()
             .collect::<std::collections::BTreeSet<_>>();
-        let mut failures = Vec::new();
         for root in &roots {
             if cancelled() {
                 return Err("script scan was cancelled".to_owned());
@@ -42,7 +41,8 @@ impl ScriptCatalog {
             let updated = match _scan_root(root, &cancelled) {
                 Ok(entries) => entries,
                 Err(error) => {
-                    failures.push(error);
+                    // Preserve the last complete snapshot for this root and keep scanning siblings.
+                    eprintln!("script directory scan failed: {error}");
                     continue;
                 }
             };
@@ -53,9 +53,6 @@ impl ScriptCatalog {
             if !updated.is_empty() || !removed.is_empty() {
                 publish(updated, removed);
             }
-        }
-        if !failures.is_empty() {
-            return Err(failures.join("; "));
         }
         if cancelled() {
             return Err("script scan was cancelled".to_owned());

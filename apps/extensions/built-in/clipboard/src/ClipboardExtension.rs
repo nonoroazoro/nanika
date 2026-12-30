@@ -78,13 +78,7 @@ impl ExtensionHandler for ClipboardExtension {
         configuration: ExtensionConfiguration,
         ctx: &mut ExtensionContext<Self::Event>
     ) -> Result<(), ExtensionError> {
-        let config = ClipboardConfig::from_configuration(&configuration).map_err(|detail| {
-            ExtensionError::protocol(
-                "invalid_configuration",
-                "error-invalid-configuration",
-                Some(&detail)
-            )
-        })?;
+        let config = ClipboardConfig::from_configuration(&configuration);
         let notifications_enabled = Arc::new(AtomicBool::new(false));
         let callback_enabled = Arc::clone(&notifications_enabled);
         let invalidation_sender = ctx.sender();
@@ -544,8 +538,9 @@ impl ExtensionHandler for ClipboardExtension {
         configuration: ExtensionConfiguration,
         ctx: &mut ExtensionContext<Self::Event>
     ) -> Result<(), ExtensionError> {
-        ClipboardConfig::from_configuration(&configuration)
-            .and_then(|config| self.runtime().worker.apply_configuration(config))
+        self.runtime()
+            .worker
+            .apply_configuration(ClipboardConfig::from_configuration(&configuration))
             .map_err(|detail| {
                 ExtensionError::protocol(
                     "configuration_apply_failed",

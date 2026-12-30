@@ -64,13 +64,7 @@ impl ExtensionHandler for ScriptExtension {
         configuration: ExtensionConfiguration,
         ctx: &mut ExtensionContext<Self::Event>
     ) -> Result<(), ExtensionError> {
-        let config = ScriptConfig::from_configuration(&configuration).map_err(|detail| {
-            ExtensionError::protocol(
-                "invalid_configuration",
-                "error-invalid-configuration",
-                Some(&detail)
-            )
-        })?;
+        let config = ScriptConfig::from_configuration(&configuration);
         let discovery = ScriptDiscovery::spawn(ctx.event_sender(), Arc::clone(&self.scripts))?;
         discovery
             .scan(ScriptScan {
@@ -231,13 +225,7 @@ impl ExtensionHandler for ScriptExtension {
         configuration: ExtensionConfiguration,
         _ctx: &mut ExtensionContext<Self::Event>
     ) -> Result<(), ExtensionError> {
-        let updated = ScriptConfig::from_configuration(&configuration).map_err(|detail| {
-            ExtensionError::protocol(
-                "invalid_configuration",
-                "error-invalid-configuration",
-                Some(&detail)
-            )
-        })?;
+        let updated = ScriptConfig::from_configuration(&configuration);
         self.scan_generation += 1;
         let scan_gen = self.scan_generation;
         self.discovery()

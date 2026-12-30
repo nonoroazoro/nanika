@@ -329,13 +329,7 @@ impl ExtensionHandler for ChatExtension {
         configuration: ExtensionConfiguration,
         ctx: &mut ExtensionContext<Self::Event>
     ) -> Result<(), ExtensionError> {
-        let Ok(configuration) = ChatConfig::from_configuration(&configuration) else {
-            return Err(ExtensionError::protocol(
-                "invalid_configuration",
-                "error-invalid-configuration",
-                None
-            ));
-        };
+        let configuration = ChatConfig::from_configuration(&configuration);
         let resolver = match self.resolver.take() {
             Some(resolver) => resolver,
             None => _default_resolver().map_err(ExtensionError::fatal)?

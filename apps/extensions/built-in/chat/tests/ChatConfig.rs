@@ -6,7 +6,7 @@ mod configuration;
 
 #[test]
 fn manifest_defaults_cover_all_providers_without_persisting_discovery_or_credentials() {
-    let config = ChatConfig::from_configuration(&configuration::configuration()).unwrap();
+    let config = ChatConfig::from_configuration(&configuration::configuration());
     assert_eq!(
         config
             .providers
@@ -23,7 +23,10 @@ fn manifest_defaults_cover_all_providers_without_persisting_discovery_or_credent
     );
     let mut values = configuration::configuration().into_values();
     values.insert("chat.authToken".into(), "secret".into());
-    assert!(ChatConfig::from_configuration(&ExtensionConfiguration::new(values)).is_err());
+    assert_eq!(
+        ChatConfig::from_configuration(&ExtensionConfiguration::new(values)),
+        config
+    );
 }
 
 #[test]
@@ -35,7 +38,7 @@ fn overrides_preserve_exact_absolute_paths_even_when_disabled_or_unavailable() {
         "chat.antigravity.executable".into(),
         path.to_str().unwrap().into()
     );
-    let config = ChatConfig::from_configuration(&ExtensionConfiguration::new(values)).unwrap();
+    let config = ChatConfig::from_configuration(&ExtensionConfiguration::new(values));
     let antigravity = config
         .providers
         .iter()
@@ -46,7 +49,7 @@ fn overrides_preserve_exact_absolute_paths_even_when_disabled_or_unavailable() {
 }
 
 #[test]
-fn malformed_partial_relative_and_oversized_preferences_are_rejected() {
+fn invalid_overrides_do_not_disable_chat_or_other_providers() {
     for value in [
         serde_json::json!(null),
         serde_json::json!(12),
@@ -58,19 +61,27 @@ fn malformed_partial_relative_and_oversized_preferences_are_rejected() {
     ] {
         let mut values = configuration::configuration().into_values();
         values.insert("chat.codex.executable".into(), value);
-        assert!(ChatConfig::from_configuration(&ExtensionConfiguration::new(values)).is_err());
+        assert_eq!(
+            ChatConfig::from_configuration(&ExtensionConfiguration::new(values)),
+            ChatConfig::from_configuration(&configuration::configuration())
+        );
     }
     let mut values = configuration::configuration().into_values();
     values.insert("chat.claude.enabled".into(), "true".into());
-    assert!(ChatConfig::from_configuration(&ExtensionConfiguration::new(values)).is_err());
-    assert!(ChatConfig::from_configuration(&ExtensionConfiguration::default()).is_err());
+    assert_eq!(
+        ChatConfig::from_configuration(&ExtensionConfiguration::new(values)),
+        ChatConfig::from_configuration(&configuration::configuration())
+    );
+    assert_eq!(
+        ChatConfig::from_configuration(&ExtensionConfiguration::default()),
+        ChatConfig::from_configuration(&configuration::configuration())
+    );
 }
 
 #[test]
-fn first_use_requires_explicit_folder_and_rejects_multiple_or_relative_folders() {
+fn first_use_requires_explicit_folder_and_ignores_multiple_or_relative_folders() {
     assert!(
         ChatConfig::from_configuration(&configuration::configuration())
-            .unwrap()
             .directory
             .is_none()
     );
@@ -78,9 +89,7 @@ fn first_use_requires_explicit_folder_and_rejects_multiple_or_relative_folders()
     let mut values = configuration::configuration().into_values();
     values.insert("chat.directory".into(), serde_json::json!([folder]));
     assert_eq!(
-        ChatConfig::from_configuration(&ExtensionConfiguration::new(values.clone()))
-            .unwrap()
-            .directory,
+        ChatConfig::from_configuration(&ExtensionConfiguration::new(values.clone())).directory,
         Some(folder.clone())
     );
     for invalid in [
@@ -91,13 +100,15 @@ fn first_use_requires_explicit_folder_and_rejects_multiple_or_relative_folders()
     ] {
         values.insert("chat.directory".into(), invalid);
         assert!(
-            ChatConfig::from_configuration(&ExtensionConfiguration::new(values.clone())).is_err()
+            ChatConfig::from_configuration(&ExtensionConfiguration::new(values.clone()))
+                .directory
+                .is_none()
         );
     }
 }
 
 #[test]
-fn proxy_preference_accepts_supported_urls_and_rejects_malformed_values() {
+fn proxy_preference_accepts_supported_urls_and_ignores_malformed_values() {
     for (raw, expected) in [
         ("", None),
         ("   ", None),
@@ -112,7 +123,7 @@ fn proxy_preference_accepts_supported_urls_and_rejects_malformed_values() {
     ] {
         let mut values = configuration::configuration().into_values();
         values.insert("chat.antigravity.proxy".into(), raw.into());
-        let config = ChatConfig::from_configuration(&ExtensionConfiguration::new(values)).unwrap();
+        let config = ChatConfig::from_configuration(&ExtensionConfiguration::new(values));
         let entry = config
             .providers
             .iter()
@@ -138,10 +149,21 @@ fn proxy_preference_accepts_supported_urls_and_rejects_malformed_values() {
     ] {
         let mut values = configuration::configuration().into_values();
         values.insert("chat.claude.proxy".into(), invalid.clone());
-        assert!(ChatConfig::from_configuration(&ExtensionConfiguration::new(values)).is_err());
+        values.insert("chat.proxy".into(), "http://localhost:8080".into());
+        let config = ChatConfig::from_configuration(&ExtensionConfiguration::new(values));
+        assert_eq!(
+            config.effective_proxy(Provider::Claude),
+            Some("http://localhost:8080")
+        );
         let mut global = configuration::configuration().into_values();
         global.insert("chat.proxy".into(), invalid);
-        assert!(ChatConfig::from_configuration(&ExtensionConfiguration::new(global)).is_err());
+        global.insert("chat.codex.proxy".into(), "socks5://localhost:1080".into());
+        let config = ChatConfig::from_configuration(&ExtensionConfiguration::new(global));
+        assert!(config.effective_proxy(Provider::Claude).is_none());
+        assert_eq!(
+            config.effective_proxy(Provider::Codex),
+            Some("socks5://localhost:1080")
+        );
     }
 }
 
@@ -151,7 +173,7 @@ fn global_proxy_serves_as_fallback_behind_agent_specific_override() {
     values.insert("chat.proxy".into(), "http://127.0.0.1:7890".into());
     values.insert("chat.codex.proxy".into(), "socks5://127.0.0.1:1080".into());
     values.insert("chat.claude.enabled".into(), false.into());
-    let config = ChatConfig::from_configuration(&ExtensionConfiguration::new(values)).unwrap();
+    let config = ChatConfig::from_configuration(&ExtensionConfiguration::new(values));
     assert_eq!(config.proxy.as_deref(), Some("http://127.0.0.1:7890"));
     assert_eq!(
         config.effective_proxy(Provider::Codex),

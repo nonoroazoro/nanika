@@ -21,7 +21,7 @@ fn unlimited_disables_each_retention_limit_independently() {
                 serde_json::json!({"unlimited":age.is_none(),"value":age.unwrap_or(7)})
             )
         ]));
-        let config = ClipboardConfig::from_configuration(&configuration).unwrap();
+        let config = ClipboardConfig::from_configuration(&configuration);
         assert_eq!(config.max_entries, count);
         assert_eq!(config.max_age_days, age);
         assert_eq!(config.cutoff_millis(u64::MAX).is_none(), age.is_none());
@@ -29,11 +29,29 @@ fn unlimited_disables_each_retention_limit_independently() {
 }
 
 #[test]
-fn rejects_missing_values() {
-    let error = ClipboardConfig::from_configuration(&ExtensionConfiguration::default())
-        .expect_err("missing retention values must fail");
-
-    assert!(error.contains("clipboard.syntaxHighlighting"));
+fn missing_values_use_manifest_defaults() {
+    let config = ClipboardConfig::from_configuration(&ExtensionConfiguration::default());
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../manifest.jsonc")).unwrap();
+    let properties = &manifest["contributes"]["configuration"]["properties"];
+    assert_eq!(
+        config.syntax_highlighting,
+        properties["clipboard.syntaxHighlighting"]["default"]
+            .as_bool()
+            .unwrap()
+    );
+    assert_eq!(
+        config.max_entries.unwrap(),
+        properties["clipboard.maxEntries"]["default"]["value"]
+            .as_u64()
+            .unwrap() as u32
+    );
+    assert_eq!(
+        config.max_age_days.unwrap(),
+        properties["clipboard.maxAgeDays"]["default"]["value"]
+            .as_u64()
+            .unwrap() as u32
+    );
 }
 
 #[test]
@@ -53,6 +71,8 @@ fn unlimited_does_not_bypass_remembered_limit_validation() {
                 serde_json::json!({"unlimited":true,"value":7})
             )
         ]));
-        assert!(ClipboardConfig::from_configuration(&configuration).is_err());
+        let config = ClipboardConfig::from_configuration(&configuration);
+        assert_eq!(config.max_entries, Some(50));
+        assert_eq!(config.max_age_days, None);
     }
 }

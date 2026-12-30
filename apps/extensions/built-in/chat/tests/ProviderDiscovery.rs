@@ -122,6 +122,7 @@ fn disabled_and_cancelled_scans_execute_nothing_and_failures_do_not_hide_other_p
     let codex = fixture.executable("codex", "codex-cli 0.99.0", "");
     let config = ChatConfig {
         directory: None,
+        invalid_proxies: Vec::new(),
         proxy: None,
         providers: vec![
             ProviderSettings {

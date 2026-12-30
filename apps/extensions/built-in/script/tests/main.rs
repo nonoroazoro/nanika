@@ -126,15 +126,15 @@ fn script_process_consumes_host_configuration_and_requests_host_launch() {
         &mut input,
         &Message::ConfigurationChanged {
             request_id: "bad-directory".to_owned(),
-            configuration: script_configuration(&root.join("missing"))
+            configuration: ExtensionConfiguration::new(std::collections::BTreeMap::from([(
+                "script.roots".to_owned(),
+                serde_json::json!([root.join("missing"), root])
+            )]))
         }
     )
     .unwrap();
     assert!(
-        matches!(read_reply(&mut output), Some(Message::Error { request_id: Some(id), error }) if id == "bad-directory"
-            && error.code == "configuration_apply_failed"
-            && error.message == nanika_protocol::message("error-apply-configuration", [])
-            && error.detail.as_ref().is_some_and(|detail| detail.contains("missing")))
+        matches!(read_reply(&mut output), Some(Message::ConfigurationApplied { request_id }) if request_id == "bad-directory")
     );
     std::fs::write(root.join("Second.py"), b"print(2)").unwrap();
     write_frame(
@@ -159,7 +159,7 @@ fn script_process_consumes_host_configuration_and_requests_host_launch() {
     let Some(Message::CatalogBatch { batch, .. }) = read_reply(&mut output) else {
         panic!("expected refreshed catalog");
     };
-    // The rejected update retains the previous configured directory; refresh sees new files there.
+    // An unavailable sibling must not block refresh of the accessible directory.
     assert!(!batch.replace && batch.complete);
     write_frame(
         &mut input,

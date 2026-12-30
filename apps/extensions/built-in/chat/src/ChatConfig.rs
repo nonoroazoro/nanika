@@ -9,72 +9,57 @@ use crate::{Provider, ProviderSettings};
 pub struct ChatConfig {
     pub directory: Option<PathBuf>,
     pub proxy: Option<String>,
+    /// Only Test Proxy needs to distinguish an invalid override from a blank one.
+    /// None denotes the global field. Never retain failed URLs or their credentials.
+    pub invalid_proxies: Vec<Option<Provider>>,
     pub providers: Vec<ProviderSettings>
 }
 
 impl ChatConfig {
-    pub fn from_configuration(configuration: &ExtensionConfiguration) -> Result<Self, String> {
-        if configuration.values().len() != Provider::ALL.len() * 3 + 2 {
-            return Err(
-                "Chat configuration must contain exactly the declared provider preferences.".into()
-            );
-        }
+    /// Optional overrides are independent. Never pass malformed values to a child process.
+    pub fn from_configuration(configuration: &ExtensionConfiguration) -> Self {
+        let values = configuration.values();
+        let mut invalid_proxies = Vec::new();
+        let mut proxy = |key: &str, provider: Option<Provider>| {
+            let raw = values.get(key)?.as_str()?;
+            match crate::proxy_probe::validate_proxy_url(raw) {
+                Ok(parsed) => parsed.map(|proxy| proxy.normalized),
+                Err(_) => {
+                    invalid_proxies.push(provider);
+                    None
+                }
+            }
+        };
         let providers = Provider::ALL
             .into_iter()
             .map(|provider| {
                 let prefix = format!("chat.{}", provider.id());
-                let enabled = configuration
-                    .values()
-                    .get(&format!("{prefix}.enabled"))
-                    .and_then(serde_json::Value::as_bool)
-                    .ok_or("Provider enablement must be a boolean.")?;
-                let path = configuration
-                    .values()
-                    .get(&format!("{prefix}.executable"))
-                    .and_then(serde_json::Value::as_str)
-                    .ok_or("Executable override must be a string.")?;
-                let executable = _executable(path)?;
-                let proxy_raw = configuration
-                    .values()
-                    .get(&format!("{prefix}.proxy"))
-                    .and_then(serde_json::Value::as_str)
-                    .ok_or("Proxy address must be a string.")?;
-                let proxy = _proxy(proxy_raw)?;
-                Ok(ProviderSettings {
+                ProviderSettings {
                     provider,
-                    enabled,
-                    executable,
-                    proxy
-                })
+                    enabled: values
+                        .get(&format!("{prefix}.enabled"))
+                        .and_then(serde_json::Value::as_bool)
+                        .unwrap_or(true),
+                    executable: values
+                        .get(&format!("{prefix}.executable"))
+                        .and_then(serde_json::Value::as_str)
+                        .and_then(_absolute_path),
+                    proxy: proxy(&format!("{prefix}.proxy"), Some(provider))
+                }
             })
-            .collect::<Result<Vec<_>, String>>()?;
-        let directories = configuration
-            .values()
+            .collect();
+        let directory = values
             .get("chat.directory")
             .and_then(serde_json::Value::as_array)
-            .filter(|values| values.len() <= 1)
-            .ok_or("Choose at most one conversation directory.")?;
-        let proxy_raw = configuration
-            .values()
-            .get("chat.proxy")
-            .and_then(serde_json::Value::as_str)
-            .ok_or("Proxy address must be a string.")?;
-        let proxy = _proxy(proxy_raw)?;
-        let directory = directories
-            .first()
-            .map(|value| {
-                let value = value
-                    .as_str()
-                    .ok_or("Conversation directory must be a path.")?;
-                _executable(value)?
-                    .ok_or_else(|| "Conversation directory must not be empty.".to_owned())
-            })
-            .transpose()?;
-        Ok(Self {
+            .filter(|paths| paths.len() == 1)
+            .and_then(|paths| paths[0].as_str())
+            .and_then(_absolute_path);
+        Self {
             directory,
-            proxy,
+            proxy: proxy("chat.proxy", None),
+            invalid_proxies,
             providers
-        })
+        }
     }
 
     /// Returns explicit settings declared for `provider`, without applying global fallbacks.
@@ -103,23 +88,10 @@ impl ChatConfig {
     }
 }
 
-fn _executable(value: &str) -> Result<Option<PathBuf>, String> {
-    if value.is_empty() {
-        return Ok(None);
-    }
-    let path = PathBuf::from(value);
-    if value.len() > 4_096
-        || value.contains('\0')
-        || value.chars().any(char::is_control)
-        || !path.is_absolute()
-    {
-        return Err("Executable override must be an absolute path of at most 4,096 bytes.".into());
-    }
-    // An unavailable absolute override remains user intent. Discovery must report its failure
-    // rather than substituting another installation or deleting this preference.
-    Ok(Some(path))
-}
-
-fn _proxy(value: &str) -> Result<Option<String>, String> {
-    Ok(crate::proxy_probe::validate_proxy_url(value)?.map(|parsed| parsed.normalized))
+fn _absolute_path(value: &str) -> Option<PathBuf> {
+    // Keep unavailable absolute overrides so discovery never substitutes another installation.
+    (value.len() <= 4096
+        && !value.chars().any(char::is_control)
+        && std::path::Path::new(value).is_absolute())
+    .then(|| PathBuf::from(value))
 }
