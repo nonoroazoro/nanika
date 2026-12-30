@@ -2478,14 +2478,14 @@ dependencies = [
 
 [[package]]
 name = "nanika-builtin-inventory"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "nanika-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "nanika-builtin-inventory",
  "nanika-config",
@@ -2498,7 +2498,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-config"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jsonc-parser",
  "nanika-foundation",
@@ -2513,14 +2513,14 @@ dependencies = [
 
 [[package]]
 name = "nanika-database"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
 ]
 
 [[package]]
 name = "nanika-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-channel",
  "icu_locale",
@@ -2549,7 +2549,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-e2e"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clipboard-rs",
  "clipboard-win",
@@ -2571,7 +2571,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-extension-application"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "criterion",
  "libc",
@@ -2596,7 +2596,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-extension-calculator"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "criterion",
  "fend-core",
@@ -2607,7 +2607,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-extension-chat"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-io",
  "async-process",
@@ -2630,7 +2630,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-extension-clipboard"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clipboard-rs",
  "criterion",
@@ -2646,7 +2646,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-extension-fixture"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "criterion",
  "nanika-config",
@@ -2664,7 +2664,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-extension-package"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jsonc-parser",
  "nanika-config",
@@ -2687,7 +2687,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-extension-script"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "nanika-extension-sdk",
  "nanika-protocol",
@@ -2698,7 +2698,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-extension-sdk"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "nanika-protocol",
  "serde_json",
@@ -2706,7 +2706,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-extension-system"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "nanika-extension-package",
  "nanika-extension-sdk",
@@ -2716,14 +2716,14 @@ dependencies = [
 
 [[package]]
 name = "nanika-foundation"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "nanika-host"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "criterion",
  "nanika-builtin-inventory",
@@ -2745,7 +2745,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-localization"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -2759,7 +2759,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-localization-example"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "nanika-extension-package",
  "nanika-extension-sdk",
@@ -2771,7 +2771,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-platform"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-io",
  "async-process",
@@ -2805,7 +2805,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-process"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "nanika-platform",
  "serde_json",
@@ -2813,7 +2813,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-protocol"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "icu_locale",
  "serde",
@@ -2823,7 +2823,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-search"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "criterion",
  "nanika-protocol",
@@ -2835,7 +2835,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-storage"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "nanika-database",
  "nanika-foundation",
@@ -2849,7 +2849,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-text-search"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "criterion",
  "nucleo-matcher",
@@ -2858,7 +2858,7 @@ dependencies = [
 
 [[package]]
 name = "nanika-verification"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
