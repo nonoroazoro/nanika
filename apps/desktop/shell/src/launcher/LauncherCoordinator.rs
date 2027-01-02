@@ -168,7 +168,10 @@ impl LauncherCoordinator {
         if let Some(session) = &mut state.session {
             session.generation = runtime
                 .begin_query(session.query.clone())
-                .map_err(|detail| OperationError::with_detail(Code::SearchUnavailable, detail))?;
+                .map_err(|error| {
+                    tracing::warn!(%error, "initial runtime search query failed");
+                    OperationError::new(Code::SearchUnavailable)
+                })?;
         }
         state.runtime = Some(runtime);
         drop(state);
@@ -249,9 +252,10 @@ impl LauncherCoordinator {
             .unwrap_or_else(|error| error.into_inner());
         let mut session = SearchSession::new(id, updates, composer_drops);
         if let Some(runtime) = &state.runtime {
-            session.generation = runtime
-                .begin_query("")
-                .map_err(|detail| OperationError::with_detail(Code::SessionOpenFailed, detail))?;
+            session.generation = runtime.begin_query("").map_err(|error| {
+                tracing::warn!(%error, "session open search query failed");
+                OperationError::new(Code::SessionOpenFailed)
+            })?;
         }
         let previous = state.session.replace(session);
         let runtime = state.runtime.clone();
@@ -298,8 +302,9 @@ impl LauncherCoordinator {
         session.generation = if let Some(runtime) = runtime {
             runtime
                 .begin_query(session.query.clone())
-                .map_err(|detail| {
-                    OperationError::with_detail(Code::SearchSubmissionFailed, detail)
+                .map_err(|error| {
+                    tracing::warn!(%error, "search query submission failed");
+                    OperationError::new(Code::SearchSubmissionFailed)
                 })?
         } else {
             0
@@ -1200,8 +1205,10 @@ impl LauncherCoordinator {
                 .as_ref()
                 .cloned()
         {
-            dismiss()
-                .map_err(|detail| OperationError::with_detail(Code::WindowCloseFailed, detail))?;
+            dismiss().map_err(|error| {
+                tracing::warn!(%error, "launcher dismiss after action failed");
+                OperationError::new(Code::WindowCloseFailed)
+            })?;
         }
         if plan.restore_parent && applied {
             let parent = {

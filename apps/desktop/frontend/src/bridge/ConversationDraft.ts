@@ -66,7 +66,10 @@ export class ConversationDraft
         }
         if (this._parts.filter(part => part.kind === "file").length + files.length > 16)
         {
-            throw new Error("Attach up to 16 files per message.");
+            throw Object.assign(new Error("Attach up to 16 files per message."), {
+                kind: "host" as const,
+                code: "attachmentLimitExceeded" as const
+            });
         }
         if (insert)
         {

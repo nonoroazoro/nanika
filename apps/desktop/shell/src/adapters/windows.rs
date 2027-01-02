@@ -11,16 +11,16 @@ pub(crate) fn lost_window_focus(window: &tauri::Window) -> Result<bool, String> 
 pub(crate) fn configure_windows(
     config: &mut tauri::utils::config::Config,
     cache_root: &std::path::Path,
-    onboarding_webview_dir: Option<&std::path::Path>
+    runtime_root: &std::path::Path
 ) {
     let webview_dir = cache_root.join("webview");
+    let onboarding_dir = runtime_root.join("onboarding-webview");
     for window in &mut config.app.windows {
         if window.label == "onboarding" {
             window.incognito = true;
-            window.data_directory.get_or_insert_with(|| {
-                onboarding_webview_dir
-                    .map_or_else(|| webview_dir.clone(), std::path::Path::to_path_buf)
-            });
+            window
+                .data_directory
+                .get_or_insert_with(|| onboarding_dir.clone());
         } else {
             window
                 .data_directory
@@ -35,4 +35,43 @@ pub(crate) fn configure_windows(
             window.transparent = true;
         }
     }
+}
+
+pub(crate) fn cleanup_onboarding_webview(runtime_root: &std::path::Path) {
+    let dir = runtime_root.join("onboarding-webview");
+    // WebView2 helper processes release file handles asynchronously right after window teardown.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        if !dir.exists() || std::fs::remove_dir_all(&dir).is_ok() {
+            break;
+        }
+        if std::time::Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let _ = std::fs::remove_dir(runtime_root);
+}
+
+pub(crate) fn system_tray_icon_size() -> u32 {
+    use windows_sys::Win32::UI::{
+        HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
+        WindowsAndMessaging::{FindWindowW, GetSystemMetrics, SM_CXSMICON}
+    };
+
+    #[allow(unsafe_code)]
+    let raw = unsafe {
+        let tray_hwnd = FindWindowW(windows_sys::w!("Shell_TrayWnd"), std::ptr::null());
+        let dpi = if tray_hwnd.is_null() {
+            0
+        } else {
+            GetDpiForWindow(tray_hwnd)
+        };
+        if dpi > 0 {
+            GetSystemMetricsForDpi(SM_CXSMICON, dpi)
+        } else {
+            GetSystemMetrics(SM_CXSMICON)
+        }
+    };
+    u32::try_from(raw).ok().filter(|&px| px >= 16).unwrap_or(32)
 }

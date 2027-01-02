@@ -1,15 +1,29 @@
 #[test]
 fn composer_files_validate_native_paths_and_bound_batches() {
+    use nanika_host::{OperationError, OperationErrorCode as Code};
+
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let file = root.join("Cargo.toml");
     let parts = super::validate_composer_files(vec![file.clone()]).unwrap();
     assert!(
         matches!(&parts[0], nanika_protocol::ConversationPromptPart::File { name, size, image, .. } if name == "Cargo.toml" && *size > 0 && !image)
     );
-    assert!(super::validate_composer_files(vec![file; 17]).is_err());
-    assert!(super::validate_composer_files(vec![root.clone()]).is_err());
-    assert!(super::validate_composer_files(vec!["relative.txt".into()]).is_err());
-    assert!(super::validate_composer_files(vec![root.join("missing-attachment-fixture")]).is_err());
+    assert_eq!(
+        super::validate_composer_files(vec![file; 17]).unwrap_err(),
+        OperationError::new(Code::AttachmentLimitExceeded)
+    );
+    assert_eq!(
+        super::validate_composer_files(vec![root.clone()]).unwrap_err(),
+        OperationError::new(Code::AttachmentNotFile)
+    );
+    assert_eq!(
+        super::validate_composer_files(vec!["relative.txt".into()]).unwrap_err(),
+        OperationError::new(Code::AttachmentUnavailable)
+    );
+    assert_eq!(
+        super::validate_composer_files(vec![root.join("missing-attachment-fixture")]).unwrap_err(),
+        OperationError::new(Code::AttachmentUnavailable)
+    );
     assert!(
         super::validate_composer_files(Vec::new())
             .unwrap()
@@ -28,13 +42,28 @@ fn composer_files_validate_native_paths_and_bound_batches() {
     std::fs::write(&real, b"hello").unwrap();
     let dotdot = temp.join("sub").join("..").join("secret.txt");
     std::fs::create_dir_all(temp.join("sub")).unwrap();
-    assert!(super::validate_composer_files(vec![dotdot]).is_err());
+    assert_eq!(
+        super::validate_composer_files(vec![dotdot]).unwrap_err(),
+        OperationError::new(Code::AttachmentUnavailable)
+    );
+
+    let oversized = temp.join("oversized.bin");
+    let oversized_file = std::fs::File::create(&oversized).unwrap();
+    oversized_file.set_len(64 * 1024 * 1024 + 1).unwrap();
+    drop(oversized_file);
+    assert_eq!(
+        super::validate_composer_files(vec![oversized]).unwrap_err(),
+        OperationError::new(Code::AttachmentTooLarge)
+    );
 
     #[cfg(unix)]
     {
         let link = temp.join("spoof.png");
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        assert!(super::validate_composer_files(vec![link]).is_err());
+        assert_eq!(
+            super::validate_composer_files(vec![link]).unwrap_err(),
+            OperationError::new(Code::AttachmentSymlinkUnsupported)
+        );
 
         let target_dir = temp.join("target_dir");
         std::fs::create_dir_all(&target_dir).unwrap();
@@ -42,7 +71,10 @@ fn composer_files_validate_native_paths_and_bound_batches() {
         std::fs::write(&nested, b"secret").unwrap();
         let dir_link = temp.join("dir_link");
         std::os::unix::fs::symlink(&target_dir, &dir_link).unwrap();
-        assert!(super::validate_composer_files(vec![dir_link.join("inner.txt")]).is_err());
+        assert_eq!(
+            super::validate_composer_files(vec![dir_link.join("inner.txt")]).unwrap_err(),
+            OperationError::new(Code::AttachmentSymlinkUnsupported)
+        );
     }
 
     let valid = super::validate_composer_files(vec![real.clone()]).unwrap();

@@ -96,7 +96,9 @@ fn persistence_order_and_application_failure_preserve_the_right_facts() {
                         .exists()
                 );
             }
-            std::fs::remove_dir_all(root).unwrap();
+            if root.exists() {
+                std::fs::remove_dir_all(root).unwrap();
+            }
         }
     }
 }
@@ -243,7 +245,9 @@ fn apply_first_cannot_save_a_deferred_operation() {
             .unwrap()
             .exists()
     );
-    std::fs::remove_dir_all(root).unwrap();
+    if root.exists() {
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[test]

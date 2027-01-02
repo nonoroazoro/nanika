@@ -225,57 +225,6 @@ impl HostSettings {
         Ok(outcome)
     }
 
-    fn _commit_and_confirm(
-        &self,
-        shortcut_edit: bool,
-        language_changed: bool,
-        languages: Option<&[String]>,
-        result: Result<LauncherPreferences, HostSettingsFailure>,
-        on_localization: impl FnOnce(LocalizationSnapshot),
-        confirm: impl FnOnce(&ConfigStore) -> Result<LauncherPreferences, String>
-    ) -> Result<
-        (
-            SettingsWriteResult<LauncherPreferences>,
-            LocalizationSnapshot
-        ),
-        HostSettingsFailure
-    > {
-        let commit = self._commit_save(
-            result.as_ref().ok(),
-            language_changed,
-            languages,
-            shortcut_edit
-        );
-        let (state, localization_to_publish, commit_error) = match commit {
-            Ok((state, published)) => (state, published, None),
-            Err(error) => (self.snapshot(), None, Some(error))
-        };
-        if let Some(published) = localization_to_publish {
-            on_localization(published);
-        }
-        let saved = confirm(&self.store).map_err(|error| {
-            HostSettingsFailure::confirmation_failed(result.as_ref().err(), error)
-        })?;
-        let effective = match (&result, &commit_error) {
-            (Ok(saved_prefs), None) if state.shortcut_error.is_none() => Some(saved_prefs.clone()),
-            _ => None
-        };
-        let error = match (result.err(), commit_error) {
-            (Some(err), _) => Some(err),
-            (None, Some(err)) => Some(err.into()),
-            (None, None) => None
-        };
-        Ok((
-            SettingsWriteResult {
-                values: state.preferences,
-                saved,
-                effective,
-                error
-            },
-            state.localization
-        ))
-    }
-
     pub(crate) fn refresh_language(
         &self,
         app: &tauri::AppHandle,
@@ -377,6 +326,57 @@ impl HostSettings {
         if let Some(startup) = startup {
             startup.shutdown();
         }
+    }
+
+    fn _commit_and_confirm(
+        &self,
+        shortcut_edit: bool,
+        language_changed: bool,
+        languages: Option<&[String]>,
+        result: Result<LauncherPreferences, HostSettingsFailure>,
+        on_localization: impl FnOnce(LocalizationSnapshot),
+        confirm: impl FnOnce(&ConfigStore) -> Result<LauncherPreferences, String>
+    ) -> Result<
+        (
+            SettingsWriteResult<LauncherPreferences>,
+            LocalizationSnapshot
+        ),
+        HostSettingsFailure
+    > {
+        let commit = self._commit_save(
+            result.as_ref().ok(),
+            language_changed,
+            languages,
+            shortcut_edit
+        );
+        let (state, localization_to_publish, commit_error) = match commit {
+            Ok((state, published)) => (state, published, None),
+            Err(error) => (self.snapshot(), None, Some(error))
+        };
+        if let Some(published) = localization_to_publish {
+            on_localization(published);
+        }
+        let saved = confirm(&self.store).map_err(|error| {
+            HostSettingsFailure::confirmation_failed(result.as_ref().err(), error)
+        })?;
+        let effective = match (&result, &commit_error) {
+            (Ok(saved_prefs), None) if state.shortcut_error.is_none() => Some(saved_prefs.clone()),
+            _ => None
+        };
+        let error = match (result.err(), commit_error) {
+            (Some(err), _) => Some(err),
+            (None, Some(err)) => Some(err.into()),
+            (None, None) => None
+        };
+        Ok((
+            SettingsWriteResult {
+                values: state.preferences,
+                saved,
+                effective,
+                error
+            },
+            state.localization
+        ))
     }
 
     fn _commit_save(

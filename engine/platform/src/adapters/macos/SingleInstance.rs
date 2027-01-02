@@ -9,7 +9,9 @@ pub struct SingleInstance {
     pub(super) event_thread: Option<JoinHandle<()>>,
     pub(super) stop_pipe: Option<PipeWriter>,
     pub(super) lock_file: std::fs::File,
-    pub(super) activation_path: std::path::PathBuf
+    pub(super) lock_path: std::path::PathBuf,
+    pub(super) activation_path: std::path::PathBuf,
+    pub(super) runtime_root: std::path::PathBuf
 }
 
 impl SingleInstance {
@@ -31,7 +33,10 @@ impl Drop for SingleInstance {
         {
             tracing::error!("single-instance event thread panicked during shutdown");
         }
+        // Unlink ephemeral files while still holding `LOCK_EX`; `acquire` re-checks `fstat == lstat` after `flock`.
         let _ = std::fs::remove_file(&self.activation_path);
+        let _ = std::fs::remove_file(&self.lock_path);
+        let _ = std::fs::remove_dir(&self.runtime_root);
         unsafe {
             let _ = libc::flock(self.lock_file.as_raw_fd(), libc::LOCK_UN);
         }

@@ -42,16 +42,6 @@ pub const fn target_platform() -> crate::TargetPlatform {
 /// Windows writes no implicit AppKit/Foundation state outside explicit WebView data directories.
 pub fn suppress_implicit_os_state() {}
 
-/// Returns the native notification-area small icon edge in physical pixels (`SM_CXSMICON`).
-pub fn system_tray_icon_size() -> u32 {
-    let raw = unsafe {
-        windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(
-            windows::Win32::UI::WindowsAndMessaging::SM_CXSMICON
-        )
-    };
-    u32::try_from(raw).ok().filter(|&px| px >= 16).unwrap_or(32)
-}
-
 /// Package target for this artifact, or an explicit unsupported architecture.
 pub fn target_triple() -> &'static str {
     match std::env::consts::ARCH {

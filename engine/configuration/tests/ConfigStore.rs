@@ -591,3 +591,25 @@ fn extension_configuration_commands_round_trip_and_preserve_comments_and_values(
 
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn open_rejects_existing_regular_file_at_root_or_ancestor_without_mutating_it() {
+    let root = std::env::temp_dir().join(format!("nanika-config-non-dir-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("create temp root");
+    let blocker = root.join("blocker");
+    std::fs::write(&blocker, b"user-file").expect("write regular file");
+
+    assert!(matches!(
+        ConfigStore::open(&blocker, root.join("backups")),
+        Err(ConfigError::Io(_))
+    ));
+    assert!(matches!(
+        ConfigStore::open(blocker.join("config"), root.join("backups")),
+        Err(ConfigError::Io(_))
+    ));
+    assert_eq!(std::fs::read(&blocker).expect("read blocker"), b"user-file");
+    assert!(!root.join("backups").exists());
+
+    let _ = std::fs::remove_dir_all(root);
+}

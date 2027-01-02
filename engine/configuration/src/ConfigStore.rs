@@ -42,6 +42,8 @@ impl ConfigStore {
                 "configuration and backup roots must not overlap".to_owned()
             ));
         }
+        _validate_existing_dir_read_only(config_root)?;
+        _validate_existing_dir_read_only(backup_root)?;
         Ok(Self {
             config_root: config_root.to_path_buf(),
             backup_root: backup_root.to_path_buf()
@@ -276,4 +278,35 @@ fn _has_unnormalized_dot_segment(path: &Path) -> bool {
     let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
     wide.split(|&unit| unit == SLASH || unit == BACKSLASH)
         .any(|segment| segment == [DOT] || segment == [DOT, DOT])
+}
+
+fn _validate_existing_dir_read_only(dir: &Path) -> Result<(), ConfigError> {
+    for ancestor in dir.ancestors().skip(1) {
+        if let Ok(meta) = fs::metadata(ancestor)
+            && !meta.is_dir()
+        {
+            return Err(ConfigError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotADirectory,
+                format!(
+                    "configuration ancestor is not a directory: {}",
+                    ancestor.display()
+                )
+            )));
+        }
+    }
+    match fs::metadata(dir) {
+        Ok(meta) if !meta.is_dir() => Err(ConfigError::Io(std::io::Error::new(
+            std::io::ErrorKind::NotADirectory,
+            format!(
+                "configuration directory is a regular file: {}",
+                dir.display()
+            )
+        ))),
+        Ok(_) => {
+            fs::read_dir(dir)?;
+            Ok(())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(ConfigError::Io(error))
+    }
 }

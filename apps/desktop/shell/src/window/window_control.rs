@@ -116,13 +116,9 @@ fn _update_visibility(
 }
 
 pub(crate) fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
-    // Closing onboarding without saving a shortcut or tray-only choice exits cleanly without traces.
+    // Closing onboarding before shell activation completes exits cleanly without traces.
     if window.label() == "onboarding" && matches!(event, WindowEvent::Destroyed) {
-        if window
-            .state::<crate::settings::HostSettings>()
-            .snapshot()
-            .needs_shortcut_setup()
-        {
+        if !window.state::<crate::DesktopState>().is_runtime_activated() {
             window.app_handle().exit(0);
             return;
         }
@@ -133,10 +129,12 @@ pub(crate) fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
         {
             tracing::warn!(%error, "could not remove Nanika from the Dock after onboarding");
         }
-        let app = window.app_handle().clone();
+        let runtime_root = window
+            .state::<crate::DesktopState>()
+            .runtime_root()
+            .to_path_buf();
         tauri::async_runtime::spawn_blocking(move || {
-            app.state::<crate::DesktopState>()
-                .cleanup_onboarding_webview_dir();
+            crate::adapters::cleanup_onboarding_webview(&runtime_root);
         });
     }
     if matches!(event, WindowEvent::Focused(true)) {

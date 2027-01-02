@@ -39,7 +39,7 @@ png.workspace = true
 icu_locale.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging"] }
+windows-sys = { workspace = true, features = ["Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
 
 [features]
 e2e = []

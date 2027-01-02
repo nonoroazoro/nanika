@@ -314,31 +314,34 @@ pub(crate) async fn complete_onboarding(
     shortcut: Option<String>
 ) -> Result<(), HostSettingsFailure> {
     authorize_onboarding(&window)?;
+    let _ = window.set_closable(false);
     let app = window.app_handle().clone();
-    let onboarding = window;
-    _run_blocking(
+    let onboarding = window.clone();
+    let result = _run_blocking(
         || OperationError::new(Code::PreferencesUnconfirmed).into(),
         move || {
             let desktop = app.state::<DesktopState>();
-            let _operation = desktop.begin_operation(OperationKind::HostSettings)?;
-            let outcome = app.state::<HostSettings>().save(
-                &app,
-                HostSettingsChange::LauncherShortcut(shortcut.clone()),
-                |localization| {
-                    desktop.publish_localization(localization);
-                }
-            )?;
-            if let Some(failure) = outcome.error {
-                return Err(failure);
-            }
-            if outcome.saved.launcher_shortcut.binding() != shortcut.as_deref()
-                || outcome
-                    .effective
-                    .as_ref()
-                    .and_then(|prefs| prefs.launcher_shortcut.binding())
-                    != shortcut.as_deref()
             {
-                return Err(OperationError::new(Code::PreferencesUnconfirmed).into());
+                let _operation = desktop.begin_operation(OperationKind::HostSettings)?;
+                let outcome = app.state::<HostSettings>().save(
+                    &app,
+                    HostSettingsChange::LauncherShortcut(shortcut.clone()),
+                    |localization| {
+                        desktop.publish_localization(localization);
+                    }
+                )?;
+                if let Some(failure) = outcome.error {
+                    return Err(failure);
+                }
+                if outcome.saved.launcher_shortcut.binding() != shortcut.as_deref()
+                    || outcome
+                        .effective
+                        .as_ref()
+                        .and_then(|prefs| prefs.launcher_shortcut.binding())
+                        != shortcut.as_deref()
+                {
+                    return Err(OperationError::new(Code::PreferencesUnconfirmed).into());
+                }
             }
             desktop.activate_post_onboarding(&app)?;
             onboarding.close().map_err(|error| {
@@ -348,7 +351,11 @@ pub(crate) async fn complete_onboarding(
             Ok(())
         }
     )
-    .await
+    .await;
+    if result.is_err() {
+        let _ = window.set_closable(true);
+    }
+    result
 }
 
 #[tauri::command]

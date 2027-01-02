@@ -15,30 +15,45 @@ const ACTIVATE_REQUEST: u8 = b'a';
 
 pub fn acquire(_identity: &str, runtime_root: &Path) -> Result<InstanceRole, PlatformError> {
     let uid = unsafe { libc::geteuid() };
-    _open_verified_runtime_dir(runtime_root, uid, true)?;
-    let mut lock_file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(runtime_root.join(LOCK_FILE))?;
-    if lock_file.metadata()?.uid() != uid {
-        return Err(PlatformError::Message(
-            "Instance lock file is not owned by the current user".to_owned()
-        ));
-    }
-    if unsafe { libc::fchmod(lock_file.as_raw_fd(), 0o600) } != 0 {
-        return Err(PlatformError::Io(std::io::Error::last_os_error()));
-    }
-    if unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        let error = std::io::Error::last_os_error();
-        if matches!(error.kind(), ErrorKind::WouldBlock) {
-            return Ok(InstanceRole::Secondary);
+    let lock_path = runtime_root.join(LOCK_FILE);
+    let mut lock_file = loop {
+        _open_verified_runtime_dir(runtime_root, uid, true)?;
+        let candidate = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&lock_path)?;
+        let fd_meta = candidate.metadata()?;
+        if fd_meta.uid() != uid {
+            return Err(PlatformError::Message(
+                "Instance lock file is not owned by the current user".to_owned()
+            ));
         }
-        return Err(PlatformError::Io(error));
-    }
+        if unsafe { libc::fchmod(candidate.as_raw_fd(), 0o600) } != 0 {
+            return Err(PlatformError::Io(std::io::Error::last_os_error()));
+        }
+        if unsafe { libc::flock(candidate.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            let error = std::io::Error::last_os_error();
+            if matches!(error.kind(), ErrorKind::WouldBlock) {
+                return Ok(InstanceRole::Secondary);
+            }
+            return Err(PlatformError::Io(error));
+        }
+        // Re-verify that the locked fd still corresponds to the live directory entry on disk.
+        match std::fs::symlink_metadata(&lock_path) {
+            Ok(path_meta)
+                if !path_meta.file_type().is_symlink()
+                    && path_meta.dev() == fd_meta.dev()
+                    && path_meta.ino() == fd_meta.ino() =>
+            {
+                break candidate;
+            }
+            _ => continue
+        }
+    };
 
     lock_file.set_len(0)?;
     lock_file.write_all(&std::process::id().to_le_bytes())?;
@@ -62,7 +77,9 @@ pub fn acquire(_identity: &str, runtime_root: &Path) -> Result<InstanceRole, Pla
         event_thread: Some(event_thread),
         stop_pipe: Some(stop_write),
         lock_file,
-        activation_path
+        lock_path,
+        activation_path,
+        runtime_root: runtime_root.to_path_buf()
     }))
 }
 
@@ -169,13 +186,20 @@ fn _open_verified_runtime_dir(
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
         .open(runtime_root)?;
-    if dir.metadata()?.uid() != uid {
+    let dir_meta = dir.metadata()?;
+    if dir_meta.uid() != uid {
         return Err(PlatformError::Message(
             "Runtime directory is not owned by the current user".to_owned()
         ));
     }
-    if create && unsafe { libc::fchmod(dir.as_raw_fd(), 0o700) } != 0 {
-        return Err(PlatformError::Io(std::io::Error::last_os_error()));
+    if create {
+        if unsafe { libc::fchmod(dir.as_raw_fd(), 0o700) } != 0 {
+            return Err(PlatformError::Io(std::io::Error::last_os_error()));
+        }
+    } else if dir_meta.mode() & 0o077 != 0 {
+        return Err(PlatformError::Message(
+            "Runtime directory must not be accessible to other users".to_owned()
+        ));
     }
     Ok(())
 }

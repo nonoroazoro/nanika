@@ -1,4 +1,4 @@
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::TrySendError;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -23,8 +23,8 @@ pub(crate) struct DesktopState {
     _launcher: Arc<LauncherCoordinator>,
     _settings: Arc<SettingsCoordinator>,
     _localization_reads: Arc<AtomicUsize>,
-    _runtime_activated: Mutex<bool>,
-    _onboarding_webview_dir: Mutex<Option<std::path::PathBuf>>,
+    _runtime_activated: AtomicBool,
+    _activation_lock: Mutex<()>,
     _initializer: Mutex<Option<JoinHandle<()>>>,
     _instance_bridge: Mutex<Option<JoinHandle<()>>>,
     _instance: Mutex<Option<nanika_platform::SingleInstance>>,
@@ -38,8 +38,7 @@ impl DesktopState {
         instance: nanika_platform::SingleInstance,
         diagnostics: Option<nanika_host::Diagnostics>,
         localization: LocalizationSnapshot,
-        runtime_activated: bool,
-        onboarding_webview_dir: Option<std::path::PathBuf>
+        runtime_activated: bool
     ) -> Result<Self, String> {
         let lifecycle = Arc::new(ShellLifecycle::default());
         let launcher = Arc::new(LauncherCoordinator::new(
@@ -56,8 +55,8 @@ impl DesktopState {
             _launcher: launcher,
             _settings: settings,
             _localization_reads: Arc::new(AtomicUsize::new(0)),
-            _runtime_activated: Mutex::new(runtime_activated),
-            _onboarding_webview_dir: Mutex::new(onboarding_webview_dir),
+            _runtime_activated: AtomicBool::new(runtime_activated),
+            _activation_lock: Mutex::new(()),
             _initializer: Mutex::new(None),
             _instance_bridge: Mutex::new(None),
             _instance: Mutex::new(Some(instance)),
@@ -104,17 +103,19 @@ impl DesktopState {
         self._launcher.attach_dismiss(dismiss);
     }
 
+    pub(crate) fn runtime_root(&self) -> &std::path::Path {
+        self._paths.runtime_root()
+    }
+
+    pub(crate) fn is_runtime_activated(&self) -> bool {
+        self._runtime_activated.load(Ordering::Acquire)
+    }
+
     pub(crate) fn set_initializer(&self, thread: JoinHandle<()>) {
-        let previous = self
+        *self
             ._initializer
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .replace(thread);
-        if let Some(previous) = previous
-            && previous.join().is_err()
-        {
-            tracing::error!("previous initializer thread panicked");
-        }
+            .unwrap_or_else(|error| error.into_inner()) = Some(thread);
     }
 
     /// Initializes persistent diagnostics, tray menu, launcher WebView, and extension runtime once onboarding completes.
@@ -122,14 +123,14 @@ impl DesktopState {
         &self,
         app: &tauri::AppHandle
     ) -> Result<(), OperationError> {
-        let mut activated = self
-            ._runtime_activated
+        let _guard = self
+            ._activation_lock
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        if *activated {
+        if self.is_runtime_activated() {
             return Ok(());
         }
-        if self._lifecycle.is_shutting_down() {
+        if self._lifecycle.is_stopping() {
             return Err(OperationError::new(Code::ApplicationShuttingDown));
         }
         {
@@ -144,45 +145,25 @@ impl DesktopState {
                 *diagnostics = Some(initialized);
             }
         }
-        _install_tray_on_main_thread(app)?;
+        crate::window::tray::install(app).map_err(|error| {
+            tracing::error!(%error, "tray installation failed");
+            OperationError::new(Code::SessionOpenFailed)
+        })?;
         crate::ensure_launcher_window(app).map_err(|error| {
             tracing::error!(%error, "could not create launcher window");
             OperationError::new(Code::SessionOpenFailed)
         })?;
+        if self._lifecycle.is_stopping() {
+            return Err(OperationError::new(Code::ApplicationShuttingDown));
+        }
         let initializer =
             crate::spawn_runtime_initializer(app, self._paths.clone()).map_err(|error| {
                 tracing::error!(%error, "could not spawn runtime initializer");
                 OperationError::new(Code::RuntimeStartupFailed)
             })?;
         self.set_initializer(initializer);
-        *activated = true;
+        self._runtime_activated.store(true, Ordering::Release);
         Ok(())
-    }
-
-    pub(crate) fn cleanup_onboarding_webview_dir(&self) {
-        let dir = self
-            ._onboarding_webview_dir
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .take();
-        if let Some(dir) = dir {
-            _remove_ephemeral_dir(&dir);
-        }
-    }
-
-    pub(crate) fn cleanup_on_exit(&self, aborted_onboarding: bool) {
-        self.cleanup_onboarding_webview_dir();
-        if aborted_onboarding {
-            #[cfg(unix)]
-            {
-                let _ =
-                    std::fs::remove_file(self._paths.runtime_root().join("nanika.instance.lock"));
-                let _ = std::fs::remove_dir(self._paths.runtime_root());
-                if let Some(parent) = self._paths.runtime_root().parent() {
-                    let _ = std::fs::remove_dir(parent);
-                }
-            }
-        }
     }
 
     pub(crate) fn set_instance_bridge(&self, thread: JoinHandle<()>) {
@@ -468,46 +449,5 @@ impl DesktopState {
 impl Drop for DesktopState {
     fn drop(&mut self) {
         let _ = self.shutdown();
-        self.cleanup_onboarding_webview_dir();
-    }
-}
-
-fn _install_tray_on_main_thread(app: &tauri::AppHandle) -> Result<(), OperationError> {
-    if app.tray_by_id("nanika").is_some() {
-        return Ok(());
-    }
-    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-    let handle = app.clone();
-    app.run_on_main_thread(move || {
-        let result = crate::install_tray_and_localization(&handle);
-        let _ = sender.send(result);
-    })
-    .map_err(|error| {
-        tracing::error!(%error, "could not dispatch tray installation to main thread");
-        OperationError::new(Code::SessionOpenFailed)
-    })?;
-    receiver
-        .recv()
-        .map_err(|error| {
-            tracing::error!(%error, "tray installation channel closed");
-            OperationError::new(Code::SessionOpenFailed)
-        })?
-        .map_err(|error| {
-            tracing::error!(%error, "tray installation failed");
-            OperationError::new(Code::SessionOpenFailed)
-        })
-}
-
-fn _remove_ephemeral_dir(dir: &std::path::Path) {
-    // WebView2 helper processes on Windows release file handles asynchronously after window close.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    loop {
-        if !dir.exists() || std::fs::remove_dir_all(dir).is_ok() {
-            return;
-        }
-        if std::time::Instant::now() >= deadline {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }

@@ -1969,7 +1969,7 @@ fn failed_registry_persistence_keeps_live_instance_and_failed_cleanup_remains_vi
     )
     .unwrap()
     .extensions_file();
-    std::fs::create_dir(&registry).unwrap();
+    std::fs::create_dir_all(&registry).unwrap();
     assert!(
         runtime
             .set_extension_enabled(HEALTHY, false)

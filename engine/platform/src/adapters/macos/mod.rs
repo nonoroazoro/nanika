@@ -41,11 +41,6 @@ pub const fn target_platform() -> crate::TargetPlatform {
     crate::TargetPlatform::Macos
 }
 
-/// Returns the @2x Retina menu-bar template icon edge in physical pixels.
-pub const fn system_tray_icon_size() -> u32 {
-    44
-}
-
 /// Prevents AppKit and Foundation from writing implicit `Saved Application State` or `NSURLCache`
 /// directories under `~/Library` before user onboarding commits.
 pub fn suppress_implicit_os_state() {

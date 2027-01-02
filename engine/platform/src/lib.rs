@@ -19,8 +19,8 @@ pub use adapter::{
     clipboard_revision, clipboard_revision_is_after, companion_executable,
     configure_process_command, is_finder_alias, is_package_directory, keyboard_layout_labels,
     make_executable, open_nonblocking_regular_file, open_regular_file, prefers_reduced_motion,
-    report_fatal_error, signal_activate, suppress_implicit_os_state, system_tray_icon_size,
-    target_platform, target_triple
+    report_fatal_error, signal_activate, suppress_implicit_os_state, target_platform,
+    target_triple
 };
 pub(crate) use adapter::{set_startup_enabled, startup_status};
 
@@ -49,27 +49,55 @@ pub fn home_dir() -> Option<std::path::PathBuf> {
 
 /// Resolve an OS-ephemeral per-user runtime directory scoped to `scope` outside persistent user data.
 pub fn ephemeral_runtime_dir(scope: &std::path::Path) -> std::path::PathBuf {
-    let resolved = std::path::absolute(scope).unwrap_or_else(|_| scope.to_path_buf());
+    let hash = scope_path_hash(scope);
+    #[cfg(unix)]
+    let dir_name = format!("nanika-runtime-{}-{hash:016x}", unsafe { libc::geteuid() });
+    #[cfg(not(unix))]
+    let dir_name = format!("nanika-runtime-{hash:016x}");
+    std::env::temp_dir().join(dir_name)
+}
+
+pub(crate) fn scope_path_hash(scope: &std::path::Path) -> u64 {
+    use std::path::{Component, Prefix};
+
+    let normalized = _normalize_scope_path(scope);
     let mut hash: u64 = 0xcbf29ce484222325;
-    for component in resolved.components() {
-        let segment = if cfg!(windows) {
-            component.as_os_str().to_string_lossy().to_lowercase()
-        } else {
-            component.as_os_str().to_string_lossy().into_owned()
-        };
-        for &byte in segment.as_bytes() {
+    let mut push_bytes = |bytes: &[u8]| {
+        for &byte in bytes {
             hash ^= u64::from(byte);
             hash = hash.wrapping_mul(0x100000001b3);
         }
+        hash ^= u64::from(b'\0');
         hash = hash.wrapping_mul(0x100000001b3);
+    };
+    for component in normalized.components() {
+        match component {
+            Component::Prefix(prefix) => match prefix.kind() {
+                Prefix::VerbatimDisk(drive) | Prefix::Disk(drive) => {
+                    let text = format!("{}:", (drive as char).to_ascii_lowercase());
+                    push_bytes(text.as_bytes());
+                }
+                Prefix::VerbatimUNC(server, share) | Prefix::UNC(server, share) => {
+                    let server = server.to_string_lossy().to_lowercase();
+                    let share = share.to_string_lossy().to_lowercase();
+                    push_bytes(format!(r"\\{server}\{share}").as_bytes());
+                }
+                Prefix::Verbatim(name) | Prefix::DeviceNS(name) => {
+                    let text = name.to_string_lossy().to_lowercase();
+                    push_bytes(text.as_bytes());
+                }
+            },
+            other => {
+                let text = if cfg!(windows) {
+                    other.as_os_str().to_string_lossy().to_lowercase()
+                } else {
+                    other.as_os_str().to_string_lossy().into_owned()
+                };
+                push_bytes(text.as_bytes());
+            }
+        }
     }
-    #[cfg(unix)]
-    let prefix = format!("nanika-runtime-{}", unsafe { libc::geteuid() });
-    #[cfg(not(unix))]
-    let prefix = "nanika-runtime";
-    std::env::temp_dir()
-        .join(prefix)
-        .join(format!("{hash:016x}"))
+    hash
 }
 #[path = "shared/BoundedWorker.rs"]
 mod bounded_worker;
@@ -204,3 +232,46 @@ pub use executable_resolution::ExecutableResolution;
 #[path = "shared/ExecutableResolver.rs"]
 mod executable_resolver;
 pub use executable_resolver::ExecutableResolver;
+
+fn _normalize_scope_path(path: &std::path::Path) -> std::path::PathBuf {
+    let lexical = _lexical_normalize_absolute(path);
+    let mut existing = Some(lexical.as_path());
+    let mut tail = Vec::new();
+    while let Some(candidate) = existing {
+        if let Ok(canonical) = std::fs::canonicalize(candidate) {
+            let mut normalized = canonical;
+            for component in tail.into_iter().rev() {
+                normalized.push(component);
+            }
+            return normalized;
+        }
+        let Some(name) = candidate.file_name() else {
+            break;
+        };
+        tail.push(name.to_os_string());
+        existing = candidate.parent();
+    }
+    lexical
+}
+
+fn _lexical_normalize_absolute(path: &std::path::Path) -> std::path::PathBuf {
+    use std::path::Component;
+
+    let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut normalized = std::path::PathBuf::new();
+    for component in abs.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !matches!(
+                    normalized.components().next_back(),
+                    Some(Component::Prefix(_) | Component::RootDir) | None
+                ) {
+                    normalized.pop();
+                }
+            }
+            other => normalized.push(other.as_os_str())
+        }
+    }
+    normalized
+}

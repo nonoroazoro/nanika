@@ -3,7 +3,7 @@ pub(crate) const CUSTOM_SETTINGS_CONTROLS: bool = false;
 pub(crate) fn configure_windows(
     config: &mut tauri::utils::config::Config,
     _cache_root: &std::path::Path,
-    _onboarding_webview_dir: Option<&std::path::Path>
+    _runtime_root: &std::path::Path
 ) {
     for window in &mut config.app.windows {
         // Non-persistent WKWebsiteDataStore prevents macOS from writing WebKit,
@@ -30,3 +30,5 @@ pub(crate) fn lost_window_focus(window: &tauri::Window) -> Result<bool, String> 
         .map(|focused| !focused)
         .map_err(|error| error.to_string())
 }
+
+pub(crate) fn cleanup_onboarding_webview(_runtime_root: &std::path::Path) {}
