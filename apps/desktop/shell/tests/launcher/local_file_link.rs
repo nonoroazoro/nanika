@@ -160,17 +160,20 @@ fn classifies_dangerous_extensions_executables_and_shebangs_as_reveal() {
         LocalFileAction::Reveal(app_bundle)
     );
 
-    let disguised_bundle = temp.root.join("DisguisedBundle");
-    std::fs::create_dir_all(disguised_bundle.join("Contents")).unwrap();
-    std::fs::write(
-        disguised_bundle.join("Contents").join("Info.plist"),
-        b"<plist/>"
-    )
-    .unwrap();
-    assert_eq!(
-        resolve_local_file_action(disguised_bundle.to_str().unwrap()).unwrap(),
-        LocalFileAction::Reveal(disguised_bundle)
-    );
+    #[cfg(target_os = "macos")]
+    {
+        let disguised_bundle = temp.root.join("DisguisedBundle");
+        std::fs::create_dir_all(disguised_bundle.join("Contents")).unwrap();
+        std::fs::write(
+            disguised_bundle.join("Contents").join("Info.plist"),
+            b"<plist/>"
+        )
+        .unwrap();
+        assert_eq!(
+            resolve_local_file_action(disguised_bundle.to_str().unwrap()).unwrap(),
+            LocalFileAction::Reveal(disguised_bundle)
+        );
+    }
 
     let clsid_dir = temp
         .root

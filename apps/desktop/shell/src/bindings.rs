@@ -348,10 +348,14 @@ define_command_contracts!(
     sync acknowledge_settings_delivery(
         delivery_id: u64 => u64
     ) -> Result<(), nanika_host::OperationError>,
+    sync cancel_onboarding() -> Result<(), nanika_host::OperationError>,
     async close_session(
         @state state: tauri::State<'_, crate::DesktopState>,
         session_id: u64 => u64
     ) -> Result<(), nanika_host::OperationError>,
+    async complete_onboarding(
+        shortcut: Option<String> => Option<String>
+    ) -> Result<(), crate::settings::HostSettingsFailure>,
     sync dismiss_launcher() -> Result<(), nanika_host::OperationError>,
     async invoke_candidate(
         request: crate::launcher::InvokeCandidateRequest => crate::launcher::InvokeCandidateRequest
@@ -387,6 +391,7 @@ define_command_contracts!(
         extension_id: String => String,
         key: String => String
     ) -> Result<Option<String>, nanika_host::OperationError>,
+    sync present_onboarding() -> Result<(), nanika_host::OperationError>,
     async publish_query(
         @state state: tauri::State<'_, crate::DesktopState>,
         request: crate::launcher::PublishQueryRequest => crate::launcher::PublishQueryRequest
@@ -433,9 +438,6 @@ define_command_contracts!(
         extension_id: String => String,
         enabled: bool => bool
     ) -> Result<(), nanika_host::LifecycleFailure>,
-    sync set_onboarding_visible(
-        visible: bool => bool
-    ) -> Result<(), nanika_host::OperationError>,
     sync set_shortcut_recording(
         recording: bool => bool
     ) -> Result<bool, nanika_host::OperationError>,

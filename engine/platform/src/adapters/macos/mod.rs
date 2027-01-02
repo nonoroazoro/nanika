@@ -41,6 +41,42 @@ pub const fn target_platform() -> crate::TargetPlatform {
     crate::TargetPlatform::Macos
 }
 
+/// Returns the @2x Retina menu-bar template icon edge in physical pixels.
+pub const fn system_tray_icon_size() -> u32 {
+    44
+}
+
+/// Prevents AppKit and Foundation from writing implicit `Saved Application State` or `NSURLCache`
+/// directories under `~/Library` before user onboarding commits.
+pub fn suppress_implicit_os_state() {
+    use objc2::AnyThread;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::{NSDictionary, NSNumber, NSURLCache, NSUserDefaults, ns_string};
+
+    let disabled = NSNumber::numberWithBool(false);
+    let enabled = NSNumber::numberWithBool(true);
+    let defaults = NSDictionary::from_slices(
+        &[
+            ns_string!("NSQuitAlwaysKeepsWindows"),
+            ns_string!("ApplePersistenceIgnoreState")
+        ],
+        &[
+            AsRef::<AnyObject>::as_ref(&*disabled),
+            AsRef::<AnyObject>::as_ref(&*enabled)
+        ]
+    );
+    unsafe {
+        NSUserDefaults::standardUserDefaults().registerDefaults(&defaults);
+    }
+    let cache = NSURLCache::initWithMemoryCapacity_diskCapacity_directoryURL(
+        NSURLCache::alloc(),
+        0,
+        0,
+        None
+    );
+    NSURLCache::setSharedURLCache(&cache);
+}
+
 /// Package target for this artifact, or an explicit unsupported architecture.
 pub fn target_triple() -> &'static str {
     match std::env::consts::ARCH {

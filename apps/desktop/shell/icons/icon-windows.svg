@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <path id="squircle" d="M 308.2264 32 H 715.7736 C 824.4528 32 887.8491 50.1132 930.8679 93.1321 C 973.8868 136.1509 992 199.5472 992 308.2264 V 715.7736 C 992 824.4528 973.8868 887.8491 930.8679 930.8679 C 887.8491 973.8868 824.4528 992 715.7736 992 H 308.2264 C 199.5472 992 136.1509 973.8868 93.1321 930.8679 C 50.1132 887.8491 32 824.4528 32 715.7736 V 308.2264 C 32 199.5472 50.1132 136.1509 93.1321 93.1321 C 136.1509 50.1132 199.5472 32 308.2264 32 Z"/>
+    <clipPath id="plate-clip"><use href="#squircle"/></clipPath>
+    <path id="ribbon-shape" d="M 281.0435 224 H 363.1304 C 378.4904 224 390.6504 231.04 399.6104 243.84 L 763.52 761.6 C 769.28 775.68 766.72 800 742.9565 800 H 660.8696 C 645.5096 800 633.3496 792.96 624.3896 780.16 L 260.48 262.4 C 254.72 248.32 257.28 224 281.0435 224 Z"/>
+
+    <linearGradient id="plate-bg" x1="89.6" y1="32" x2="934.4" y2="992" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#616d85"/>
+      <stop offset="0.52" stop-color="#353d50"/>
+      <stop offset="1" stop-color="#1c212e"/>
+    </linearGradient>
+    <radialGradient id="top-sheen" cx="50%" cy="4%" r="68%">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim-all" x1="512" y1="32" x2="512" y2="992" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.52"/>
+      <stop offset="0.5" stop-color="#dce6f5" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#b8c6de" stop-opacity="0.20"/>
+    </linearGradient>
+
+    <linearGradient id="pillar-silver" x1="0" y1="224" x2="0" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f3f7fd"/>
+      <stop offset="0.55" stop-color="#d6dfed"/>
+      <stop offset="1" stop-color="#b7c2d6"/>
+    </linearGradient>
+    <linearGradient id="pillar-edge" x1="0" y1="224" x2="0" y2="546.56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.76"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="ribbon-white" x1="512" y1="224" x2="512" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.6" stop-color="#f4f8fe"/>
+      <stop offset="1" stop-color="#dfe8f5"/>
+    </linearGradient>
+
+    <filter id="emblem-shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <feOffset in="SourceAlpha" dx="0" dy="10.24"/>
+      <feGaussianBlur stdDeviation="11.264" result="b1"/>
+      <feFlood flood-color="#05070c" flood-opacity="0.34"/>
+      <feComposite in2="b1" operator="in" result="s1"/>
+      <feOffset in="SourceAlpha" dx="0" dy="20.48"/>
+      <feGaussianBlur stdDeviation="18.432" result="b2"/>
+      <feFlood flood-color="#05070c" flood-opacity="0.24"/>
+      <feComposite in2="b2" operator="in" result="s2"/>
+      <feMerge>
+        <feMergeNode in="s2"/>
+        <feMergeNode in="s1"/>
+      </feMerge>
+    </filter>
+    <filter id="ribbon-shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <feOffset in="SourceAlpha" dx="0" dy="10.24"/>
+      <feGaussianBlur stdDeviation="11.264" result="b1"/>
+      <feFlood flood-color="#070b14" flood-opacity="0.38"/>
+      <feComposite in2="b1" operator="in"/>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#plate-clip)">
+    <rect x="32" y="32" width="960" height="960" fill="url(#plate-bg)"/>
+    <rect x="32" y="32" width="960" height="960" fill="url(#top-sheen)"/>
+    <path d="M 313.3208 44 H 710.6792 C 816.6415 44 878.4528 61.6604 920.3962 103.6038 C 962.3396 145.5472 980 207.3585 980 313.3208 V 710.6792 C 980 816.6415 962.3396 878.4528 920.3962 920.3962 C 878.4528 962.3396 816.6415 980 710.6792 980 H 313.3208 C 207.3585 980 145.5472 962.3396 103.6038 920.3962 C 61.6604 878.4528 44 816.6415 44 710.6792 V 313.3208 C 44 207.3585 61.6604 145.5472 103.6038 103.6038 C 145.5472 61.6604 207.3585 44 313.3208 44 Z" stroke="url(#rim-all)" stroke-width="24"/>
+
+    <g filter="url(#emblem-shadow)">
+      <rect x="256" y="224" width="128" height="576" rx="25.0435" fill="#000000"/>
+      <rect x="640" y="224" width="128" height="576" rx="25.0435" fill="#000000"/>
+    </g>
+
+    <g>
+      <rect x="256" y="232" width="128" height="568" rx="25.0435" fill="#8b96ab"/>
+      <rect x="256" y="224" width="128" height="568" rx="25.0435" fill="url(#pillar-silver)"/>
+      <rect x="257.75" y="225.75" width="124.5" height="564.5" rx="23.2935" stroke="url(#pillar-edge)" stroke-width="3.5"/>
+
+      <rect x="640" y="232" width="128" height="568" rx="25.0435" fill="#8b96ab"/>
+      <rect x="640" y="224" width="128" height="568" rx="25.0435" fill="url(#pillar-silver)"/>
+      <rect x="641.75" y="225.75" width="124.5" height="564.5" rx="23.2935" stroke="url(#pillar-edge)" stroke-width="3.5"/>
+    </g>
+
+    <g filter="url(#ribbon-shadow)">
+      <use href="#ribbon-shape" fill="#000000"/>
+    </g>
+
+    <g>
+      <use href="#ribbon-shape" transform="translate(0, 5.6)" fill="#b6c3d8"/>
+      <use href="#ribbon-shape" fill="url(#ribbon-white)"/>
+    </g>
+  </g>
+</svg>

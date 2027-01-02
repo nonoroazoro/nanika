@@ -154,16 +154,17 @@ test("onboarding has a dedicated window with only shortcut setup capabilities", 
     };
     expect(capability.windows).toEqual(["onboarding"]);
     expect(capability.permissions.toSorted()).toEqual([
-        "allow-read-onboarding",
-        "allow-save-host-settings",
-        "allow-set-onboarding-visible"
+        "allow-cancel-onboarding",
+        "allow-complete-onboarding",
+        "allow-present-onboarding",
+        "allow-read-onboarding"
     ]);
     const config = JSON.parse(readFileSync(new URL("tauri.conf.json", shell), "utf8")) as {
         app: { windows: Array<{ create: boolean; label: string; url: string; visible: boolean; }>; };
     };
     for (const window of config.app.windows)
     {
-        expect(window).toMatchObject({ skipTaskbar: window.label !== "onboarding" });
+        expect(window).toMatchObject({ create: false, skipTaskbar: window.label !== "onboarding" });
     }
     expect(config.app.windows.find(window => window.label === "onboarding")).toMatchObject({
         url: "index.html?surface=onboarding",

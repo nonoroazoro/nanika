@@ -97,6 +97,7 @@ fn invalid_preferences_cannot_replace_a_saved_file() {
 fn invalid_options_use_defaults_while_syntax_errors_block_overwrite() {
     let (root, store) = store("defaults");
     let invalid_values = r#"{"formatVersion":1,"launcherShortcut":"\n","theme":"dark","hideOnBlur":"wrong","language":"es"}"#;
+    std::fs::create_dir_all(store.config_root()).unwrap();
     std::fs::write(store.config_file(), invalid_values).unwrap();
     let mut preferences = LauncherPreferences::load(&store).unwrap();
     assert_eq!(
@@ -140,6 +141,7 @@ fn invalid_options_use_defaults_while_syntax_errors_block_overwrite() {
 fn managed_save_cleans_unknown_v1_options_but_preserves_future_files() {
     let (root, store) = store("version-admission");
     let original = include_str!("fixtures/launcher-v1.jsonc");
+    std::fs::create_dir_all(store.config_root()).unwrap();
     std::fs::write(store.config_file(), original).unwrap();
     let mut preferences = LauncherPreferences::load(&store).unwrap();
     assert_eq!(preferences.theme, ThemePreference::Dark);

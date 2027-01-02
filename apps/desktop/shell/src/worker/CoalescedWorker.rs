@@ -5,9 +5,9 @@ use std::thread::JoinHandle;
 
 use super::CoalescedMode;
 
-struct _BusyReset<'a>(&'a AtomicBool);
+struct _ExitBusyReset(Arc<AtomicBool>);
 
-impl Drop for _BusyReset<'_> {
+impl Drop for _ExitBusyReset {
     fn drop(&mut self) {
         self.0.store(false, Ordering::Release);
     }
@@ -37,13 +37,18 @@ impl CoalescedWorker {
         let thread = std::thread::Builder::new()
             .name(name.to_owned())
             .spawn(move || {
+                // Declared before `receiver` so unwinding closes the channel before clearing `_busy`.
+                let _exit_reset = (mode == CoalescedMode::JoinActive)
+                    .then(|| _ExitBusyReset(Arc::clone(&worker_busy)));
+                let receiver = receiver;
                 while receiver.recv().is_ok() {
                     if worker_stopping.load(Ordering::Acquire) {
                         break;
                     }
-                    let _busy_guard =
-                        (mode == CoalescedMode::JoinActive).then_some(_BusyReset(&worker_busy));
                     work();
+                    if mode == CoalescedMode::JoinActive {
+                        worker_busy.store(false, Ordering::Release);
+                    }
                 }
             })?;
         Ok(Self {

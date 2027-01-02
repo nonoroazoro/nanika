@@ -54,14 +54,9 @@ else if (surface === "onboarding")
                     localization: { preference: locale, locale, revision: 1 },
                     shortcut: "Alt+Space"
                 }),
-                show: async (visible: boolean) =>
-                {
-                    if (!visible)
-                    {
-                        await unmount(setup);
-                    }
-                },
-                save: async (value: string | null) =>
+                present: async () =>
+                {},
+                complete: async (value: string | null) =>
                 {
                     if (params.get("state") === "shortcut-conflict" && value === "Alt+Space")
                     {
@@ -71,6 +66,11 @@ else if (surface === "onboarding")
                         });
                     }
                     document.documentElement.dataset.hostShortcutWrite = value ?? "disabled";
+                    await unmount(setup);
+                },
+                cancel: async () =>
+                {
+                    await unmount(setup);
                 }
             }
         }

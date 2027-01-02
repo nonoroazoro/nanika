@@ -37,7 +37,7 @@ async function _load(): Promise<void>
         document.documentElement.lang = localization.locale;
         selection = snapshot.shortcut;
         await tick();
-        await bridge.show(true);
+        await bridge.present();
     }
     catch (cause)
     {
@@ -68,8 +68,7 @@ async function _start(): Promise<void>
     error = null;
     try
     {
-        await bridge.save(shortcut);
-        await bridge.show(false);
+        await bridge.complete(shortcut);
     }
     catch (cause)
     {
@@ -87,7 +86,7 @@ function _closeOnEscape(event: KeyboardEvent): void
     {
         return;
     }
-    void bridge.show(false).catch(cause => console.error("Could not close onboarding", cause));
+    void bridge.cancel().catch(cause => console.error("Could not close onboarding", cause));
 }
 </script>
 

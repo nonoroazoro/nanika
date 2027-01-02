@@ -4,6 +4,7 @@ import { cubicOut } from "svelte/easing";
 
 import { localization } from "../../localization/state.svelte";
 import { uiActivity } from "../../ui/activity";
+import { operationErrorText, operationFailure } from "../../localization/operation-errors";
 import { isCompositionKey } from "../../ui/keyboard";
 import Composer from "../composer/Composer.svelte";
 import ArrowDownIcon from "../icons/ArrowDownIcon.svelte";
@@ -678,7 +679,15 @@ function _latestTransition(
                                             x: event.x,
                                             y: event.y
                                         }
-                                        : { error: event.message, x: event.x, y: event.y }
+                                        : {
+                                            error: operationErrorText(
+                                                operationFailure(event.error, "attachmentUnavailable"),
+                                                localization.locale,
+                                                value => localization.text(value)
+                                            ),
+                                            x: event.x,
+                                            y: event.y
+                                        }
                                 );
                             }
                         })}

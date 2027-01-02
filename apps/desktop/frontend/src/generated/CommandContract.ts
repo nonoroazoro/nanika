@@ -46,7 +46,9 @@ export interface CommandContract
 {
     acknowledge_search: { args: { sessionId: number; revision: number; }; result: void; };
     acknowledge_settings_delivery: { args: { deliveryId: number; }; result: void; };
+    cancel_onboarding: { args: Record<string, never>; result: void; };
     close_session: { args: { sessionId: number; }; result: void; };
+    complete_onboarding: { args: { shortcut: string | null; }; result: void; };
     dismiss_launcher: { args: Record<string, never>; result: void; };
     invoke_candidate: { args: { request: InvokeCandidateRequest; }; result: number; };
     invoke_configuration_menu: {
@@ -71,6 +73,7 @@ export interface CommandContract
     open_settings: { args: { extensionId: string | null; }; result: void; };
     pick_composer_files: { args: { request: PickComposerFilesRequest; }; result: Array<ConversationPromptPart>; };
     pick_settings_directory: { args: { extensionId: string; key: string; }; result: string | null; };
+    present_onboarding: { args: Record<string, never>; result: void; };
     publish_query: { args: { request: PublishQueryRequest; }; result: void; };
     read_configuration_menu: { args: { request: ConfigurationMenuRequest; }; result: ConfigurationMenu; };
     read_context_menu: { args: { request: ContextMenuRequest; }; result: Array<Action>; };
@@ -87,7 +90,6 @@ export interface CommandContract
     save_settings: { args: { request: SaveSettingsRequest; }; result: SettingsApplicationUpdate; };
     search_settings: { args: { query: string; results: CommandChannel<Array<SettingsSearchEntry>>; }; result: void; };
     set_extension_enabled: { args: { extensionId: string; enabled: boolean; }; result: void; };
-    set_onboarding_visible: { args: { visible: boolean; }; result: void; };
     set_shortcut_recording: { args: { recording: boolean; }; result: boolean; };
     set_startup: { args: { enabled: boolean; }; result: StartupStatus; };
     settings_ready: { args: Record<string, never>; result: boolean; };

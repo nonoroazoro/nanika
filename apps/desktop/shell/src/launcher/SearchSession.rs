@@ -169,8 +169,10 @@ impl SearchSession {
                 (actions, primary.map(|action| action.id.as_str()))
             }
         };
-        nanika_protocol::validate_actions(actions)
-            .map_err(|detail| OperationError::with_detail(Code::ExtensionProtocol, detail))?;
+        nanika_protocol::validate_actions(actions).map_err(|reason| {
+            tracing::warn!(%reason, "invalid extension menu actions");
+            OperationError::new(Code::ExtensionProtocol)
+        })?;
         // Keyboard and row activation own the primary action; menus expose additional actions.
         Ok(actions
             .iter()

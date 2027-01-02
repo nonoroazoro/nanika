@@ -8,6 +8,7 @@ fn comments_are_accepted_at_the_typed_boundary() {
     let store =
         ConfigStore::open(root.join("config"), root.join("backups")).expect("store should open");
     let file = store.config_file();
+    std::fs::create_dir_all(store.config_root()).expect("create config root");
     std::fs::write(
         &file,
         r#"{
@@ -64,6 +65,7 @@ fn loads_are_confined_to_configuration_paths() {
     let store =
         ConfigStore::open(root.join("config"), root.join("backups")).expect("store should open");
     let outside = root.join("outside.jsonc");
+    std::fs::create_dir_all(&root).expect("create test root");
     std::fs::write(&outside, "{}\n").expect("outside file should exist");
 
     let result = store.load::<serde_json::Value>(&outside);
@@ -82,6 +84,7 @@ fn targeted_updates_preserve_comments_and_validate_the_result() {
     let store =
         ConfigStore::open(root.join("config"), root.join("backups")).expect("store should open");
     let file = store.config_file();
+    std::fs::create_dir_all(store.config_root()).expect("create config root");
     std::fs::write(
         &file,
         "{\n  // retained\n  \"formatVersion\": 1,\n  \"hotkey\": \"Ctrl+Space\"\n}\n"
@@ -140,6 +143,7 @@ fn rejected_targeted_updates_leave_the_original_untouched() {
         ConfigStore::open(root.join("config"), root.join("backups")).expect("store should open");
     let file = store.config_file();
     let original = "{\n  \"enabled\": false\n}\n";
+    std::fs::create_dir_all(store.config_root()).expect("create config root");
     std::fs::write(&file, original).expect("config should exist");
 
     let result = store.update::<serde_json::Value>(
@@ -207,17 +211,39 @@ fn all_managed_writes_reject_unsupported_versions_without_touching_backups() {
 }
 
 #[test]
+fn open_leaves_missing_roots_untouched_until_first_write() {
+    use nanika_config::{ConfigStatus, LauncherPreferences, LauncherShortcut};
+
+    let root = std::env::temp_dir().join(format!("nanika-lazy-config-{}", Uuid::new_v4()));
+    let _ = std::fs::remove_dir_all(&root);
+    let store = ConfigStore::open(root.join("config"), root.join("backups")).unwrap();
+    assert!(!root.exists());
+    assert_eq!(
+        store.inspect(store.config_file()).unwrap(),
+        ConfigStatus::Absent
+    );
+    let defaults = LauncherPreferences::load(&store).unwrap();
+    assert_eq!(defaults.launcher_shortcut, LauncherShortcut::Unconfigured);
+    assert!(!root.exists());
+
+    let mut configured = defaults;
+    configured.launcher_shortcut = LauncherShortcut::Disabled;
+    configured.save(&store).unwrap();
+    assert!(store.config_file().is_file());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn configuration_is_confined_to_config_root() {
     let root = std::env::temp_dir().join(format!("nanika-fixed-config-{}", Uuid::new_v4()));
     let config_root = root.join("config");
     let store = ConfigStore::open(&config_root, root.join("backups")).unwrap();
     assert_eq!(store.config_root(), config_root);
-    assert!(store.config_root().is_dir());
+    assert!(!store.config_root().exists());
     let outside = root.join("outside.jsonc");
     assert!(store.save(&outside, &serde_json::json!({})).is_err());
     assert!(!outside.exists());
-    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
-    std::fs::remove_dir_all(root).unwrap();
+    assert!(!root.exists());
 }
 
 #[test]
@@ -231,7 +257,7 @@ fn extension_configuration_file_rejects_invalid_extension_ids() {
         ));
     }
     assert!(store.extension_configuration_file("nanika.chat").is_ok());
-    std::fs::remove_dir_all(root).unwrap();
+    assert!(!root.exists());
 }
 
 #[test]
@@ -384,13 +410,7 @@ fn unix_config_directories_and_files_use_private_permissions() {
     let config_root = root.join("config");
     let backup_root = root.join("backups");
     let store = ConfigStore::open(&config_root, &backup_root).expect("store should open");
-
-    let dir_mode = std::fs::metadata(&config_root)
-        .unwrap()
-        .permissions()
-        .mode()
-        & 0o777;
-    assert_eq!(dir_mode, 0o700);
+    assert!(!config_root.exists());
 
     let ext_file = store
         .extension_configuration_file("com.example.perms")
@@ -407,6 +427,13 @@ fn unix_config_directories_and_files_use_private_permissions() {
             &serde_json::json!({ "formatVersion": 1, "values": { "k": 1 } })
         )
         .expect("overwrite save creates backup");
+
+    let dir_mode = std::fs::metadata(&config_root)
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(dir_mode, 0o700);
 
     let ext_dir_mode = std::fs::metadata(ext_file.parent().unwrap())
         .unwrap()
@@ -440,8 +467,9 @@ fn inspect_reports_config_states_without_creating_files_and_enforces_root() {
 
     let missing = store.config_file();
     assert_eq!(store.inspect(&missing).unwrap(), ConfigStatus::Absent);
-    assert!(!missing.exists());
+    assert!(!root.exists());
 
+    std::fs::create_dir_all(&config_root).unwrap();
     std::fs::write(
         &missing,
         "// comment\n{\"formatVersion\": 1, \"theme\": \"dark\"}\n"

@@ -25,7 +25,7 @@ impl NanikaPaths {
             data_root: home.join("data"),
             cache_root: home.join("cache"),
             logs_root: home.join("logs"),
-            runtime_root: home.join("run")
+            runtime_root: nanika_platform::ephemeral_runtime_dir(home)
         }
     }
 

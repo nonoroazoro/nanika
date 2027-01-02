@@ -170,9 +170,10 @@ impl NavigationState {
         request: &ViewEventRequest,
         menu_revision: Option<u64>
     ) -> Result<&ExtensionViewSnapshot, OperationError> {
-        let route = self
-            .authorize_route(request.route_id)
-            .map_err(|detail| OperationError::with_detail(Code::ViewChanged, detail))?;
+        let route = self.authorize_route(request.route_id).map_err(|reason| {
+            tracing::debug!(%reason, "view route changed before input authorization");
+            OperationError::new(Code::ViewChanged)
+        })?;
         if menu_revision.is_some_and(|revision| revision != route.revision) {
             return Err(OperationError::new(Code::ViewChanged));
         }
@@ -212,8 +213,9 @@ impl NavigationState {
                 .and_then(NavigationRoute::conversation_mut)
                 .ok_or_else(|| OperationError::new(Code::ViewChanged))?
                 .admit(event, request.revision)
-                .map_err(|detail| {
-                    OperationError::with_detail(Code::ViewInteractionUnavailable, detail)
+                .map_err(|reason| {
+                    tracing::debug!(%reason, "conversation input rejected");
+                    OperationError::new(Code::ViewInteractionUnavailable)
                 })?;
         }
         Ok(())
@@ -225,9 +227,10 @@ impl NavigationState {
         route_id: u64,
         binding: &str
     ) -> Result<(), OperationError> {
-        let route = self
-            .authorize_route(route_id)
-            .map_err(|detail| OperationError::with_detail(Code::ViewChanged, detail))?;
+        let route = self.authorize_route(route_id).map_err(|reason| {
+            tracing::debug!(%reason, "conversation route changed");
+            OperationError::new(Code::ViewChanged)
+        })?;
         match route.view.as_ref() {
             View::Conversation { conversation } if conversation.binding == binding => Ok(()),
             _ => Err(OperationError::new(Code::ViewChanged))
@@ -247,7 +250,10 @@ impl NavigationState {
             .and_then(NavigationRoute::conversation_mut)
             .ok_or_else(|| OperationError::new(Code::ViewChanged))?
             .authorize_attachments(binding, parts)
-            .map_err(|detail| OperationError::with_detail(Code::ViewChanged, detail))
+            .map_err(|reason| {
+                tracing::debug!(%reason, "attachment authorization route changed");
+                OperationError::new(Code::ViewChanged)
+            })
     }
 
     /// Return the currently visible conversation target for a native OS drag-and-drop.
@@ -353,9 +359,10 @@ impl NavigationState {
         effect: NavigationEffect
     ) -> Result<(), OperationError> {
         let extension_id = extension.id.as_str();
-        effect
-            .validate()
-            .map_err(|detail| OperationError::with_detail(Code::ExtensionProtocol, detail))?;
+        effect.validate().map_err(|reason| {
+            tracing::warn!(%reason, extension_id, "invalid navigation effect");
+            OperationError::new(Code::ExtensionProtocol)
+        })?;
         match effect {
             NavigationEffect::None | NavigationEffect::Dismiss => {}
             NavigationEffect::Pop => {
@@ -366,10 +373,8 @@ impl NavigationState {
                 }) {
                     self.stack.pop();
                 } else {
-                    return Err(OperationError::with_detail(
-                        Code::ViewChanged,
-                        "The extension tried to pop a view it does not own."
-                    ));
+                    tracing::warn!(extension_id, "extension attempted to pop unowned view");
+                    return Err(OperationError::new(Code::ViewChanged));
                 }
             }
             NavigationEffect::Promote { view_id } => {
@@ -383,10 +388,12 @@ impl NavigationState {
                             && route.view_id == view_id
                     })
                     .ok_or_else(|| {
-                        OperationError::with_detail(
-                            Code::ExtensionProtocol,
-                            "The extension tried to reveal a view it does not own."
-                        )
+                        tracing::warn!(
+                            extension_id,
+                            view_id,
+                            "extension attempted to reveal unowned view"
+                        );
+                        OperationError::new(Code::ExtensionProtocol)
                     })?;
                 let route = self.stack.remove(index);
                 self.stack.retain(|candidate| {
@@ -407,10 +414,12 @@ impl NavigationState {
                     .iter()
                     .any(|route| route.extension_id == extension_id && route.view_id == view_id)
                 {
-                    return Err(OperationError::with_detail(
-                        Code::ExtensionProtocol,
-                        "The extension tried to reopen an active view id."
-                    ));
+                    tracing::warn!(
+                        extension_id,
+                        view_id,
+                        "extension attempted to reopen active view id"
+                    );
+                    return Err(OperationError::new(Code::ExtensionProtocol));
                 }
                 self.next_route_id += 1;
                 self.stack.push(NavigationRoute::new(ExtensionViewSnapshot {

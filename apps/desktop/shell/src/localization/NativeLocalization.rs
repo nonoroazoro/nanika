@@ -25,6 +25,15 @@ impl NativeLocalization {
         }
     }
 
+    pub(crate) fn menu_items(
+        &self
+    ) -> (
+        tauri::menu::MenuItem<tauri::Wry>,
+        tauri::menu::MenuItem<tauri::Wry>
+    ) {
+        (self._open.clone(), self._quit.clone())
+    }
+
     #[cfg(feature = "e2e")]
     pub(crate) fn labels(&self) -> tauri::Result<[String; 2]> {
         Ok([self._open.text()?, self._quit.text()?])

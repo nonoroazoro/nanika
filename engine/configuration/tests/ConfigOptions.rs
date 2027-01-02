@@ -6,6 +6,7 @@ fn options_resolve_independently_without_writing() {
     let store = ConfigStore::open(root.join("config"), root.join("backups")).unwrap();
     let path = store.config_file();
     let text = r#"{"formatVersion":1,"valid":false,"wrongType":"false","outOfRange":-1}"#;
+    std::fs::create_dir_all(store.config_root()).unwrap();
     std::fs::write(&path, text).unwrap();
     let options = store.options(&path).unwrap();
     assert!(!options.get("valid", true));

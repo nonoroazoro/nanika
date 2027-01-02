@@ -1,10 +1,12 @@
 import "../runtime.ts";
 
 import { existsSync } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { readBuiltInExtensions } from "../build/built-in-extensions.ts";
+
+const IMAGE_SUBSYSTEM_WINDOWS_GUI = 2;
 
 const FORBIDDEN_PATTERNS = [
     "nanika-extension-fixture",
@@ -82,10 +84,12 @@ async function _verifyWindows(
     {
         throw new Error(`Missing Windows portable bundle at ${appDir}`);
     }
-    if (!(await _isRegularFile(join(appDir, "Nanika.exe"))))
+    const desktopExe = join(appDir, "Nanika.exe");
+    if (!(await _isRegularFile(desktopExe)))
     {
         throw new Error(`Missing desktop binary inside ${appDir}`);
     }
+    await _verifyWindowsGuiSubsystem(desktopExe);
     for (const extension of extensions)
     {
         const sidecar = `${extension.binaryName}.exe`;
@@ -165,6 +169,40 @@ async function* _walkFiles(root: string, prefix = ""): AsyncGenerator<string>
         {
             yield rel;
         }
+    }
+}
+
+async function _verifyWindowsGuiSubsystem(executablePath: string): Promise<void>
+{
+    const bytes = await readFile(executablePath);
+    if (bytes.byteLength < 0x40 || bytes[0] !== 0x4D || bytes[1] !== 0x5A)
+    {
+        throw new Error(`Invalid Windows PE executable header in ${executablePath}`);
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const peOffset = view.getUint32(0x3C, true);
+    const optionalOffset = peOffset + 24;
+    if (
+        peOffset + 94 > bytes.byteLength
+        || bytes[peOffset] !== 0x50
+        || bytes[peOffset + 1] !== 0x45
+        || bytes[peOffset + 2] !== 0
+        || bytes[peOffset + 3] !== 0
+    )
+    {
+        throw new Error(`Invalid Windows PE signature in ${executablePath}`);
+    }
+    const magic = view.getUint16(optionalOffset, true);
+    if (magic !== 0x010B && magic !== 0x020B)
+    {
+        throw new Error(`Unsupported Windows PE optional header magic 0x${magic.toString(16)} in ${executablePath}`);
+    }
+    const subsystem = view.getUint16(optionalOffset + 68, true);
+    if (subsystem !== IMAGE_SUBSYSTEM_WINDOWS_GUI)
+    {
+        throw new Error(
+            `Expected Windows GUI subsystem (${IMAGE_SUBSYSTEM_WINDOWS_GUI}) for ${executablePath}, found ${subsystem}`
+        );
     }
 }
 

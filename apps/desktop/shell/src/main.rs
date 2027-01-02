@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 #[derive(Debug, Eq, PartialEq)]
 enum _LaunchCommand {
     Run { background: bool },

@@ -48,6 +48,11 @@ export type LocalizedMessage =
     | { message: "error-lifecycle-stopping"; args?: Record<string, never>; }
     | { message: "error-operation-action-unavailable"; args?: Record<string, never>; }
     | { message: "error-operation-application-shutting-down"; args?: Record<string, never>; }
+    | { message: "error-operation-attachment-limit-exceeded"; args?: Record<string, never>; }
+    | { message: "error-operation-attachment-not-file"; args?: Record<string, never>; }
+    | { message: "error-operation-attachment-symlink-unsupported"; args?: Record<string, never>; }
+    | { message: "error-operation-attachment-too-large"; args?: Record<string, never>; }
+    | { message: "error-operation-attachment-unavailable"; args?: Record<string, never>; }
     | { message: "error-operation-built-in-inventory-unavailable"; args?: Record<string, never>; }
     | { message: "error-operation-cancelled"; args?: Record<string, never>; }
     | { message: "error-operation-catalog-retirement-failed"; args?: Record<string, never>; }

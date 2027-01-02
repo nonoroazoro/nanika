@@ -1,6 +1,6 @@
 use std::fs::File;
 
-use crate::{ConfigStore, ExtensionRegistryConfig, save_atomic};
+use crate::{_ensure_private_dir, ConfigStore, ExtensionRegistryConfig, save_atomic};
 
 /// Serializes read-modify-write and explicit rollback across all registry writers.
 /// The separate lock file survives atomic replacement of the JSONC document.
@@ -13,6 +13,7 @@ pub struct ExtensionRegistryTransaction {
 
 impl ExtensionRegistryTransaction {
     pub fn begin(store: &ConfigStore) -> Result<Self, String> {
+        _ensure_private_dir(store.config_root()).map_err(|error| error.to_string())?;
         let lock = File::options()
             .read(true)
             .write(true)

@@ -10,13 +10,22 @@ pub(crate) fn lost_window_focus(window: &tauri::Window) -> Result<bool, String> 
 
 pub(crate) fn configure_windows(
     config: &mut tauri::utils::config::Config,
-    cache_root: &std::path::Path
+    cache_root: &std::path::Path,
+    onboarding_webview_dir: Option<&std::path::Path>
 ) {
     let webview_dir = cache_root.join("webview");
     for window in &mut config.app.windows {
-        window
-            .data_directory
-            .get_or_insert_with(|| webview_dir.clone());
+        if window.label == "onboarding" {
+            window.incognito = true;
+            window.data_directory.get_or_insert_with(|| {
+                onboarding_webview_dir
+                    .map_or_else(|| webview_dir.clone(), std::path::Path::to_path_buf)
+            });
+        } else {
+            window
+                .data_directory
+                .get_or_insert_with(|| webview_dir.clone());
+        }
         // All WebViews sharing a data directory must use identical scrollbar options.
         window.scroll_bar_style = tauri::utils::config::ScrollBarStyle::FluentOverlay;
         // Native shadows add a frame behind the CSS-rounded transparent surfaces.

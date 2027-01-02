@@ -1,5 +1,3 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
 use std::sync::Arc;
 use tauri::Manager;
 
@@ -61,6 +59,7 @@ pub fn close_owned_test(app: &tauri::AppHandle, exit_code: i32) {
 }
 
 pub fn run(background: bool) -> Result<(), String> {
+    nanika_platform::suppress_implicit_os_state();
     let paths = nanika_storage::NanikaPaths::discover()
         .ok_or_else(|| "Nanika could not resolve its data directories".to_owned())?;
     _run_with(
@@ -116,7 +115,6 @@ fn _run_with(
     };
     let mut instance = instance;
     let events = instance.take_events().map_err(|error| error.to_string())?;
-    let diagnostics = nanika_host::Diagnostics::initialize(paths.logs_root())?;
     let host_settings = HostSettings::open(
         &paths,
         Arc::new(|app, recording| {
@@ -131,14 +129,27 @@ fn _run_with(
             }
         })
     )?;
-    let localization = host_settings.snapshot().localization;
+    let initial_settings = host_settings.snapshot();
+    let needs_onboarding = register_shortcut && initial_settings.needs_shortcut_setup();
+    // Defer creating ~/.nanika directories until first-run onboarding is explicitly accepted.
+    let diagnostics = if needs_onboarding {
+        None
+    } else {
+        Some(nanika_host::Diagnostics::initialize(paths.logs_root())?)
+    };
+    let localization = initial_settings.localization;
     host_resources::resources()?;
     let icon_protocol = Arc::new(IconProtocol::spawn(
         paths.cache_root().to_path_buf(),
         paths.extension_data_dir().to_path_buf()
     )?);
 
-    adapters::configure_windows(context.config_mut(), paths.cache_root());
+    let onboarding_webview_dir = _ephemeral_onboarding_webview_dir(needs_onboarding);
+    adapters::configure_windows(
+        context.config_mut(),
+        paths.cache_root(),
+        onboarding_webview_dir.as_deref()
+    );
 
     builder
         .manage(SettingsWindow::default())
@@ -160,7 +171,14 @@ fn _run_with(
                 .on_navigation(|_webview, url| _allow_webview_navigation(url))
                 .build()
         )
-        .manage(DesktopState::new(instance, diagnostics, localization)?)
+        .manage(DesktopState::new(
+            paths.clone(),
+            instance,
+            diagnostics,
+            localization,
+            !needs_onboarding,
+            onboarding_webview_dir
+        )?)
         .invoke_handler(ipc::invoke_handler())
         .on_window_event(window_control::handle_window_event)
         .setup(move |app| {
@@ -174,11 +192,7 @@ fn _run_with(
                         LauncherVisibilityAction::Dismiss
                     )
                 }));
-            tray::install(app.handle())?;
-            app.state::<NativeLocalization>().apply(
-                app.handle(),
-                app.state::<HostSettings>().snapshot().localization
-            )?;
+            _tray_and_launcher_setup(app.handle(), needs_onboarding, register_shortcut)?;
             let desktop_handle = app.handle().clone();
             app.state::<HostSettings>().install_language_refresh(
                 app.handle().clone(),
@@ -188,59 +202,22 @@ fn _run_with(
                         .publish_localization(snapshot);
                 })
             )?;
-            let settings = app.state::<HostSettings>();
-            if register_shortcut {
-                settings.initialize_shortcut(|value| {
-                    HostSettings::register_shortcut(app.handle(), value)
-                });
-            }
-            let initial = settings.snapshot();
+            let initial = app.state::<HostSettings>().snapshot();
             app.set_theme(native_theme(initial.preferences.theme));
-            let needs_shortcut = register_shortcut && initial.needs_shortcut_setup();
-            let runtime_handle = app.handle().clone();
-            let runtime_paths = paths.clone();
-            let runtime_resources = app.path().resource_dir()?.join("extensions");
-            let initializer = std::thread::Builder::new()
-                .name("nanika-runtime-initializer".to_owned())
-                .spawn(move || {
-                    match nanika_host::RuntimeService::start(
-                        &runtime_paths,
-                        nanika_builtin_inventory::MANIFESTS,
-                        &runtime_resources
-                    ) {
-                        Ok(runtime) => {
-                            let resource_roots = runtime.extension_resource_roots();
-                            for diagnostic in runtime.startup_diagnostics() {
-                                tracing::warn!(
-                                    extension_id = diagnostic.extension_id,
-                                    error = %diagnostic.error,
-                                    "runtime capability unavailable"
-                                );
-                            }
-                            if let Err(error) = runtime_handle
-                                .state::<DesktopState>()
-                                .install_runtime(runtime)
-                            {
-                                runtime_handle.state::<DesktopState>().fail_startup(error);
-                            } else {
-                                runtime_handle
-                                    .state::<Arc<IconProtocol>>()
-                                    .set_packages(resource_roots);
-                                let prepared = if needs_shortcut {
-                                    window::onboarding::prepare(&runtime_handle)
-                                } else {
-                                    settings_window::prepare_settings(&runtime_handle)
-                                };
-                                if let Err(error) = prepared {
-                                    tracing::error!(%error, "startup window preparation failed");
-                                }
-                            }
+            let initializer = if needs_onboarding {
+                let onboarding_handle = app.handle().clone();
+                std::thread::Builder::new()
+                    .name("nanika-onboarding-prepare".to_owned())
+                    .spawn(move || {
+                        if let Err(error) = window::onboarding::prepare(&onboarding_handle) {
+                            nanika_platform::report_fatal_error(&error);
+                            onboarding_handle.exit(1);
                         }
-                        Err(error) => {
-                            runtime_handle.state::<DesktopState>().fail_startup(error);
-                        }
-                    }
-                })?;
+                    })?
+            } else {
+                spawn_runtime_initializer(app.handle(), paths.clone())
+                    .map_err(std::io::Error::other)?
+            };
             app.state::<DesktopState>().set_initializer(initializer);
             let handle = app.handle().clone();
             let instance_bridge = std::thread::Builder::new()
@@ -263,8 +240,8 @@ fn _run_with(
         })
         .build(context)
         .map_err(|error| error.to_string())?
-        .run(move |app, event| {
-            if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+        .run(move |app, event| match event {
+            tauri::RunEvent::ExitRequested { api, code, .. } => {
                 let desktop = app.state::<DesktopState>();
                 if desktop.is_shutdown_complete() {
                     return;
@@ -292,8 +269,126 @@ fn _run_with(
                     app.exit(code.unwrap_or(0));
                 });
             }
+            tauri::RunEvent::Exit => {
+                let aborted_onboarding = app
+                    .state::<HostSettings>()
+                    .snapshot()
+                    .needs_shortcut_setup();
+                app.state::<DesktopState>()
+                    .cleanup_on_exit(aborted_onboarding);
+            }
+            _ => {}
         });
     Ok(())
+}
+
+pub(crate) fn install_tray_and_localization(app: &tauri::AppHandle) -> Result<(), String> {
+    tray::install(app).map_err(|error| error.to_string())?;
+    app.state::<NativeLocalization>()
+        .apply(app, app.state::<HostSettings>().snapshot().localization)
+}
+
+pub(crate) fn ensure_launcher_window(app: &tauri::AppHandle) -> Result<(), String> {
+    if app.get_webview_window("launcher").is_some() {
+        return Ok(());
+    }
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|config| config.label == "launcher")
+        .ok_or("Launcher window configuration is missing.")?;
+    tauri::WebviewWindowBuilder::from_config(app, config)
+        .map_err(|error| error.to_string())?
+        .focused(false)
+        .build()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+pub(crate) fn spawn_runtime_initializer(
+    app: &tauri::AppHandle,
+    runtime_paths: nanika_storage::NanikaPaths
+) -> Result<std::thread::JoinHandle<()>, String> {
+    let runtime_handle = app.clone();
+    let runtime_resources = app
+        .path()
+        .resource_dir()
+        .map_err(|error| error.to_string())?
+        .join("extensions");
+    std::thread::Builder::new()
+        .name("nanika-runtime-initializer".to_owned())
+        .spawn(move || {
+            match nanika_host::RuntimeService::start(
+                &runtime_paths,
+                nanika_builtin_inventory::MANIFESTS,
+                &runtime_resources
+            ) {
+                Ok(runtime) => {
+                    let resource_roots = runtime.extension_resource_roots();
+                    for diagnostic in runtime.startup_diagnostics() {
+                        tracing::warn!(
+                            extension_id = diagnostic.extension_id,
+                            error = %diagnostic.error,
+                            "runtime capability unavailable"
+                        );
+                    }
+                    if let Err(error) = runtime_handle
+                        .state::<DesktopState>()
+                        .install_runtime(runtime)
+                    {
+                        runtime_handle.state::<DesktopState>().fail_startup(error);
+                    } else {
+                        runtime_handle
+                            .state::<Arc<IconProtocol>>()
+                            .set_packages(resource_roots);
+                        if let Err(error) = settings_window::prepare_settings(&runtime_handle) {
+                            tracing::error!(%error, "startup window preparation failed");
+                        }
+                    }
+                }
+                Err(error) => {
+                    runtime_handle.state::<DesktopState>().fail_startup(error);
+                }
+            }
+        })
+        .map_err(|error| error.to_string())
+}
+
+fn _tray_and_launcher_setup(
+    app: &tauri::AppHandle,
+    needs_onboarding: bool,
+    register_shortcut: bool
+) -> Result<(), Box<dyn std::error::Error>> {
+    tray::prepare_menus(app)?;
+    if needs_onboarding {
+        return Ok(());
+    }
+    install_tray_and_localization(app)?;
+    if register_shortcut {
+        app.state::<HostSettings>()
+            .initialize_shortcut(|value| HostSettings::register_shortcut(app, value));
+    }
+    ensure_launcher_window(app)?;
+    Ok(())
+}
+
+fn _ephemeral_onboarding_webview_dir(needs_onboarding: bool) -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "windows")]
+    if needs_onboarding {
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        return Some(std::env::temp_dir().join(format!(
+            "nanika-onboarding-{}-{timestamp}",
+            std::process::id()
+        )));
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = needs_onboarding;
+    None
 }
 
 fn _shutdown_shell(app: &tauri::AppHandle) {

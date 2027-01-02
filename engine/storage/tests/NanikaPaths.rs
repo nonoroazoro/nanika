@@ -7,7 +7,11 @@ fn paths_keep_host_and_extension_data_separate() {
     assert_eq!(paths.data_root(), std::path::Path::new("home/data"));
     assert_eq!(paths.cache_root(), std::path::Path::new("home/cache"));
     assert_eq!(paths.logs_root(), std::path::Path::new("home/logs"));
-    assert_eq!(paths.runtime_root(), std::path::Path::new("home/run"));
+    assert!(!paths.runtime_root().starts_with("home"));
+    assert_ne!(
+        paths.runtime_root(),
+        NanikaPaths::from_home("other-home").runtime_root()
+    );
     assert_eq!(
         paths.config_backups_dir(),
         std::path::Path::new("home/cache/backups/config")
@@ -52,7 +56,8 @@ fn default_paths_follow_platform_layout() {
     );
     assert_eq!(paths.cache_root(), shared_root.join("cache"));
     assert_eq!(paths.logs_root(), shared_root.join("logs"));
-    assert_eq!(paths.runtime_root(), shared_root.join("run"));
+    assert!(!paths.runtime_root().starts_with(shared_root));
+    assert!(paths.runtime_root().starts_with(std::env::temp_dir()));
 }
 
 #[test]

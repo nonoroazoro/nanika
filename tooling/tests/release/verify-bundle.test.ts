@@ -87,7 +87,7 @@ test("verifyReleaseBundle accepts complete bundles and rejects missing assets, s
             const extensionsDir = join(appDir, "extensions");
             await mkdir(extensionsDir, { recursive: true });
 
-            await Bun.write(join(appDir, "Nanika.exe"), "desktop");
+            await Bun.write(join(appDir, "Nanika.exe"), _peHeaderFixture(2));
             for (const extension of extensions)
             {
                 await Bun.write(join(appDir, `${extension.binaryName}.exe`), "sidecar");
@@ -112,6 +112,12 @@ test("verifyReleaseBundle accepts complete bundles and rejects missing assets, s
             }
 
             await expect(verifyReleaseBundle(fixture)).resolves.toBeUndefined();
+
+            await Bun.write(join(appDir, "Nanika.exe"), _peHeaderFixture(3));
+            await expect(verifyReleaseBundle(fixture)).rejects.toThrow(
+                /Expected Windows GUI subsystem \(2\)[\s\S]*found 3/
+            );
+            await Bun.write(join(appDir, "Nanika.exe"), _peHeaderFixture(2));
 
             const providerPng = join(extensionsDir, "nanika.chat/assets/providers/codex.png");
             await rm(providerPng);
@@ -159,6 +165,21 @@ function _signMacosFixture(appPath: string, macosDir: string, binaries: string[]
     {
         throw new Error(`codesign app failed: ${signedApp.stderr.toString()}`);
     }
+}
+
+function _peHeaderFixture(subsystem: number): Uint8Array
+{
+    const peOffset = 0x80;
+    const buffer = new Uint8Array(peOffset + 96);
+    const view = new DataView(buffer.buffer);
+    buffer[0] = 0x4D;
+    buffer[1] = 0x5A;
+    view.setUint32(0x3C, peOffset, true);
+    buffer[peOffset] = 0x50;
+    buffer[peOffset + 1] = 0x45;
+    view.setUint16(peOffset + 24, 0x020B, true);
+    view.setUint16(peOffset + 24 + 68, subsystem, true);
+    return buffer;
 }
 
 function _hostTarget(): string

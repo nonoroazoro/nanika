@@ -20,6 +20,7 @@ fn registry_round_trips_enablement_in_the_config_tree() {
 fn registry_updates_preserve_nested_comments_and_formatting() {
     let root = temporary_root("comments");
     let store = ConfigStore::open(root.join("config"), root.join("backups")).expect("store");
+    std::fs::create_dir_all(store.config_root()).expect("create config root");
     std::fs::write(
         store.extensions_file(),
         r#"{
@@ -71,6 +72,7 @@ fn invalid_enablement_allows_explicit_save_while_syntax_errors_preserve_the_file
     let root = temporary_root("invalid-options");
     let store = ConfigStore::open(root.join("config"), root.join("backups")).unwrap();
     let invalid_values = r#"{"formatVersion":1,"extensions":{"com.example.valid":false,"com.example.invalid":"wrong"}}"#;
+    std::fs::create_dir_all(store.config_root()).unwrap();
     std::fs::write(store.extensions_file(), invalid_values).unwrap();
     let mut transaction = ExtensionRegistryTransaction::begin(&store).unwrap();
     assert!(!transaction.is_enabled("com.example.valid"));

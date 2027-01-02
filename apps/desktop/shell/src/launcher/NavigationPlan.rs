@@ -132,10 +132,7 @@ impl NavigationPlan {
                 .last()
                 .is_some_and(|route| route.route_id == route_id)
         {
-            Err(OperationError::with_detail(
-                Code::ViewChanged,
-                "The extension view changed before navigation committed."
-            ))
+            Err(OperationError::new(Code::ViewChanged))
         } else {
             navigation.apply(extension, instance_id, generation, effect)
         };

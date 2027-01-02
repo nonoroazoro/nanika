@@ -20,6 +20,7 @@
         "label": "launcher",
         "title": "Nanika",
         "url": "index.html",
+        "create": false,
         "width": 760,
         "height": 520,
         "visible": false,

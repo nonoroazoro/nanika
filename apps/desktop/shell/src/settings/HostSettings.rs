@@ -155,7 +155,8 @@ impl HostSettings {
                 }
             })
             .map_err(|error| {
-                OperationError::with_detail(Code::ShortcutRegistrationFailed, error.to_string())
+                tracing::warn!(%error, shortcut = value, "global shortcut registration failed");
+                OperationError::new(Code::ShortcutRegistrationFailed)
             })
     }
 
@@ -190,8 +191,9 @@ impl HostSettings {
             current
                 .localization
                 .updated(updated.language, languages.as_deref())
-                .map_err(|detail| {
-                    OperationError::with_detail(Code::LanguageUpdateFailed, detail)
+                .map_err(|error| {
+                    tracing::warn!(%error, "language update failed");
+                    OperationError::new(Code::LanguageUpdateFailed)
                 })?;
         }
         let result = self._save(app, updated, &current, shortcut_edit);
@@ -208,12 +210,11 @@ impl HostSettings {
         // Native menu calls may wait for the event loop. Never hold preferences or save locks here.
         if language_changed
             && outcome.error.is_none()
-            && let Err(error) = app
-                .state::<crate::localization::NativeLocalization>()
-                .apply(app, applied_localization)
+            && let Some(native) = app.try_state::<crate::localization::NativeLocalization>()
+            && let Err(error) = native.apply(app, applied_localization)
         {
-            outcome.error =
-                Some(OperationError::with_detail(Code::NativeLanguageUpdateFailed, error).into());
+            tracing::warn!(%error, "native menu localization update failed");
+            outcome.error = Some(OperationError::new(Code::NativeLanguageUpdateFailed).into());
         }
         if outcome.error.is_none()
             && language_changed
@@ -318,8 +319,10 @@ impl HostSettings {
         if changed {
             on_localization(applied);
         }
-        app.state::<crate::localization::NativeLocalization>()
-            .apply(app, applied)
+        if let Some(native) = app.try_state::<crate::localization::NativeLocalization>() {
+            native.apply(app, applied)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn startup(
@@ -393,8 +396,9 @@ impl HostSettings {
                 let next = prefs
                     .localization
                     .updated(updated.language, languages)
-                    .map_err(|detail| {
-                        OperationError::with_detail(Code::LanguageUpdateFailed, detail)
+                    .map_err(|error| {
+                        tracing::warn!(%error, "commit language update failed");
+                        OperationError::new(Code::LanguageUpdateFailed)
                     })?;
                 if next != prefs.localization {
                     prefs.localization = next;
@@ -423,9 +427,10 @@ impl HostSettings {
             |preferences| preferences.save(&self.store),
             |shortcut| Self::register_shortcut(app, shortcut),
             |shortcut| {
-                app.global_shortcut()
-                    .unregister(shortcut)
-                    .map_err(|error| error.to_string())
+                app.global_shortcut().unregister(shortcut).map_err(|error| {
+                    tracing::warn!(%error, ?shortcut, "global shortcut release failed");
+                    None
+                })
             }
         )?;
         // Unrelated preference writes must not repaint every native window.
@@ -450,9 +455,10 @@ fn parse(value: &str) -> Result<Shortcut, OperationError> {
     if value.len() > 128 {
         return Err(OperationError::new(Code::InvalidShortcut));
     }
-    let shortcut: Shortcut = value
-        .parse()
-        .map_err(|error| OperationError::with_detail(Code::InvalidShortcut, format!("{error}")))?;
+    let shortcut: Shortcut = value.parse().map_err(|error| {
+        tracing::warn!(%error, shortcut = value, "invalid launcher shortcut");
+        OperationError::new(Code::InvalidShortcut)
+    })?;
     use tauri_plugin_global_shortcut::Modifiers;
     if !shortcut
         .mods
@@ -470,11 +476,12 @@ fn _persist_preferences(
     recovering_shortcut: bool,
     mut persist: impl FnMut(&LauncherPreferences) -> Result<(), String>,
     register: impl FnOnce(&str) -> Result<(), OperationError>,
-    mut unregister: impl FnMut(Shortcut) -> Result<(), String>
+    mut unregister: impl FnMut(Shortcut) -> Result<(), Option<String>>
 ) -> Result<(), HostSettingsFailure> {
-    updated
-        .validate()
-        .map_err(|detail| OperationError::with_detail(Code::InvalidHostPreferences, detail))?;
+    updated.validate().map_err(|error| {
+        tracing::warn!(%error, "invalid host preferences");
+        OperationError::new(Code::InvalidHostPreferences)
+    })?;
     let next = updated.launcher_shortcut.binding().map(parse).transpose()?;
     // A failed startup registration owns no chord, even on a same-key retry.
     let previous = if recovering_shortcut {
@@ -492,12 +499,9 @@ fn _persist_preferences(
             detail
         ));
         if changed && let Some(next) = next {
-            failure.cleanup = unregister(next).err().map(|detail| {
-                Box::new(OperationError::with_detail(
-                    Code::ShortcutCleanupFailed,
-                    detail
-                ))
-            });
+            failure.cleanup = unregister(next)
+                .err()
+                .map(|detail| Box::new(_operation_error(Code::ShortcutCleanupFailed, detail)));
         }
         return Err(failure);
     }
@@ -505,25 +509,27 @@ fn _persist_preferences(
         && let Some(previous) = previous
         && let Err(detail) = unregister(previous)
     {
-        let mut failure = HostSettingsFailure::from(OperationError::with_detail(
-            Code::ShortcutReleaseFailed,
-            detail
-        ));
+        let mut failure =
+            HostSettingsFailure::from(_operation_error(Code::ShortcutReleaseFailed, detail));
         failure.rollback = persist(current).err().map(|detail| {
             Box::new(OperationError::with_detail(
                 Code::PreferencesRollbackFailed,
                 detail
             ))
         });
-        failure.cleanup = next.and_then(|key| unregister(key).err()).map(|detail| {
-            Box::new(OperationError::with_detail(
-                Code::ShortcutCleanupFailed,
-                detail
-            ))
-        });
+        failure.cleanup = next
+            .and_then(|key| unregister(key).err())
+            .map(|detail| Box::new(_operation_error(Code::ShortcutCleanupFailed, detail)));
         return Err(failure);
     }
     Ok(())
+}
+
+fn _operation_error(code: Code, detail: Option<String>) -> OperationError {
+    match detail {
+        Some(detail) => OperationError::with_detail(code, detail),
+        None => OperationError::new(code)
+    }
 }
 
 #[cfg(test)]

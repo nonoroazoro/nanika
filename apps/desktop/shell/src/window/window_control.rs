@@ -116,15 +116,28 @@ fn _update_visibility(
 }
 
 pub(crate) fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
-    // Both native close and successful setup destroy the onboarding window.
-    #[cfg(target_os = "macos")]
-    if window.label() == "onboarding"
-        && matches!(event, WindowEvent::Destroyed)
-        && let Err(error) = window
+    // Closing onboarding without saving a shortcut or tray-only choice exits cleanly without traces.
+    if window.label() == "onboarding" && matches!(event, WindowEvent::Destroyed) {
+        if window
+            .state::<crate::settings::HostSettings>()
+            .snapshot()
+            .needs_shortcut_setup()
+        {
+            window.app_handle().exit(0);
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        if let Err(error) = window
             .app_handle()
             .set_activation_policy(tauri::ActivationPolicy::Accessory)
-    {
-        tracing::warn!(%error, "could not remove Nanika from the Dock after onboarding");
+        {
+            tracing::warn!(%error, "could not remove Nanika from the Dock after onboarding");
+        }
+        let app = window.app_handle().clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            app.state::<crate::DesktopState>()
+                .cleanup_onboarding_webview_dir();
+        });
     }
     if matches!(event, WindowEvent::Focused(true)) {
         window

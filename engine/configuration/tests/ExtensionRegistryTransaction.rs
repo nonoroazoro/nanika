@@ -45,6 +45,7 @@ fn concurrent_transactions_preserve_other_extensions_and_rollback_is_isolated() 
 fn rollback_restores_original_bytes_and_save_rejects_malformed_configuration() {
     let root = _temporary_root("original-bytes");
     let store = ConfigStore::open(root.join("config"), root.join("backups")).unwrap();
+    std::fs::create_dir_all(store.config_root()).unwrap();
     for original in [
         br#"{ "formatVersion": 1, "extensions": { "com.example.extension": false } }"#.as_slice(),
         br#"{ "formatVersion": 1, "extensions": { "com.example.extension": "invalid" } }"#

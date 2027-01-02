@@ -6,8 +6,13 @@ use std::cell::RefCell;
 #[test]
 fn explicit_tray_only_choice_survives_restart_without_registering_or_reopening_setup() {
     let dir = std::env::temp_dir().join(format!("nanika-tray-only-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
     let paths = nanika_storage::NanikaPaths::from_home(&dir);
     let settings = super::HostSettings::open(&paths, std::sync::Arc::new(|_, _| {})).unwrap();
+    assert!(
+        !dir.exists(),
+        "opening unconfigured settings before onboarding saves must not create .nanika"
+    );
     let current = settings.current();
     assert!(settings.snapshot().needs_shortcut_setup());
     settings.initialize_shortcut(|_| panic!("No shortcut before Get started"));
@@ -22,6 +27,7 @@ fn explicit_tray_only_choice_survives_restart_without_registering_or_reopening_s
         |_| panic!("There was no previous binding")
     )
     .unwrap();
+    assert!(dir.exists());
     settings.shutdown();
     let reopened = super::HostSettings::open(&paths, std::sync::Arc::new(|_, _| {})).unwrap();
     assert!(!reopened.snapshot().needs_shortcut_setup());
@@ -160,21 +166,19 @@ fn invalid_or_conflicting_shortcuts_do_not_persist_or_release_the_current_shortc
             &current,
             false,
             |_| panic!("Rejected shortcuts cannot write preferences"),
-            |_| {
-                Err(OperationError::with_detail(
-                    Code::ShortcutRegistrationFailed,
-                    "conflict"
-                ))
-            },
+            |_| Err(OperationError::new(Code::ShortcutRegistrationFailed)),
             |_| panic!("Rejected shortcuts cannot release existing registration")
         )
         .unwrap_err();
         assert!(failure.rollback.is_none());
         assert!(failure.cleanup.is_none());
+        if shortcut == "invalid shortcut" {
+            assert_eq!(failure.primary, OperationError::new(Code::InvalidShortcut));
+        }
         if shortcut == "Ctrl+KeyK" {
             assert_eq!(
                 failure.primary,
-                OperationError::with_detail(Code::ShortcutRegistrationFailed, "conflict")
+                OperationError::new(Code::ShortcutRegistrationFailed)
             );
         }
     }
@@ -203,7 +207,7 @@ fn failed_save_releases_only_the_new_shortcut_and_retains_cleanup_failure() {
                 parse(updated.launcher_shortcut.binding().unwrap()).unwrap()
             );
             calls.borrow_mut().push("cleanup");
-            Err("release denied".into())
+            Err(Some("release denied".into()))
         }
     )
     .unwrap_err();
@@ -253,11 +257,11 @@ fn release_failure_keeps_all_recovery_causes_and_runs_both_recovery_steps() {
                 |shortcut| {
                     if shortcut == parse(current.launcher_shortcut.binding().unwrap()).unwrap() {
                         calls.borrow_mut().push("release old");
-                        Err("old shortcut remains active".into())
+                        Err(Some("old shortcut remains active".into()))
                     } else {
                         calls.borrow_mut().push("cleanup");
                         if cleanup_fails {
-                            Err("new shortcut remains active".into())
+                            Err(Some("new shortcut remains active".into()))
                         } else {
                             Ok(())
                         }
@@ -393,6 +397,7 @@ fn confirmation_read_failure_preserves_committed_preferences_and_localization() 
     let paths = nanika_storage::NanikaPaths::from_home(&dir);
     let store =
         nanika_config::ConfigStore::open(paths.config_root(), paths.config_backups_dir()).unwrap();
+    std::fs::create_dir_all(store.config_root()).unwrap();
     std::fs::write(
         store.config_file(),
         r#"{"formatVersion":1,"launcherShortcut":"KeyA","theme":"system","hideOnBlur":true}"#

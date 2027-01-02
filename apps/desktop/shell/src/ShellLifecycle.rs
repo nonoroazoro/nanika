@@ -55,10 +55,7 @@ impl ShellLifecycle {
         match state.phase {
             _Phase::Running => {}
             _Phase::QuitConfirming => {
-                return Err(OperationError::with_detail(
-                    Code::OperationPending,
-                    "A lifecycle operation is in progress. Try again after it finishes."
-                ));
+                return Err(OperationError::new(Code::OperationPending));
             }
             _Phase::QuitApproved | _Phase::ShuttingDown | _Phase::ShutdownComplete => {
                 return Err(OperationError::new(Code::ApplicationShuttingDown));

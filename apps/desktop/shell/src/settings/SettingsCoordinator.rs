@@ -126,12 +126,7 @@ impl SettingsCoordinator {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .clone()
-            .ok_or_else(|| {
-                OperationError::with_detail(
-                    Code::SettingsReadFailed,
-                    "Nanika is still starting. Try loading Settings again."
-                )
-            })?;
+            .ok_or_else(|| OperationError::new(Code::RuntimeUnavailable))?;
         let mut applications = self
             ._applications
             .lock()
@@ -175,13 +170,13 @@ impl SettingsCoordinator {
         catalog.search(query)
     }
 
-    pub(crate) fn validate_destination(&self, extension_id: &str) -> Result<(), String> {
+    pub(crate) fn validate_destination(&self, extension_id: &str) -> Result<(), OperationError> {
         let runtime = self
             ._runtime
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .clone()
-            .ok_or("Nanika is still starting.")?;
+            .ok_or_else(|| OperationError::new(Code::RuntimeUnavailable))?;
         if runtime
             .extension_info()
             .iter()
@@ -189,7 +184,7 @@ impl SettingsCoordinator {
         {
             Ok(())
         } else {
-            Err("Settings destination is not an installed extension.".into())
+            Err(OperationError::new(Code::SettingsNavigationUnsupported))
         }
     }
 

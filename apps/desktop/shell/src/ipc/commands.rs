@@ -56,7 +56,7 @@ pub(crate) async fn invoke_configuration_menu(
     authorize_launcher(&window)?;
     let app = window.app_handle().clone();
     _run_blocking(
-        |detail| OperationError::with_detail(Code::InvocationUnconfirmed, detail).into(),
+        || OperationError::new(Code::InvocationUnconfirmed).into(),
         move || {
             let progress_owner = app.clone();
             let progress = move |update| {
@@ -192,7 +192,10 @@ pub(crate) async fn acknowledge_search(
     state.launcher().acknowledge_search(session_id, revision)?;
     window_control::sync_launcher_layout(&window)
         .await
-        .map_err(|detail| OperationError::with_detail(Code::WindowResizeFailed, detail))
+        .map_err(|error| {
+            tracing::warn!(%error, "launcher layout sync failed");
+            OperationError::new(Code::WindowResizeFailed)
+        })
 }
 
 #[tauri::command]
@@ -256,7 +259,10 @@ pub(crate) fn dismiss_launcher(window: tauri::WebviewWindow) -> Result<(), Opera
         window.app_handle(),
         LauncherVisibilityAction::Dismiss
     )
-    .map_err(|detail| OperationError::with_detail(Code::WindowCloseFailed, detail))
+    .map_err(|error| {
+        tracing::warn!(%error, "launcher dismiss failed");
+        OperationError::new(Code::WindowCloseFailed)
+    })
 }
 
 #[tauri::command]
@@ -270,13 +276,12 @@ pub(crate) async fn open_settings(
         let desktop = app.state::<DesktopState>();
         let _operation = desktop.begin_operation(OperationKind::SettingsOpen)?;
         if let Some(id) = &extension_id {
-            desktop
-                .settings()
-                .validate_destination(id)
-                .map_err(|detail| OperationError::with_detail(Code::SettingsOpenFailed, detail))?;
+            desktop.settings().validate_destination(id)?;
         }
-        settings_window::show_settings(&app, extension_id)
-            .map_err(|detail| OperationError::with_detail(Code::SettingsOpenFailed, detail))
+        settings_window::show_settings(&app, extension_id).map_err(|error| {
+            tracing::error!(%error, "could not open settings window");
+            OperationError::new(Code::SettingsOpenFailed)
+        })
     })
     .await
 }
@@ -295,26 +300,73 @@ pub(crate) fn read_onboarding(
 }
 
 #[tauri::command]
-pub(crate) fn set_onboarding_visible(
-    window: tauri::WebviewWindow,
-    visible: bool
-) -> Result<(), OperationError> {
+pub(crate) fn present_onboarding(window: tauri::WebviewWindow) -> Result<(), OperationError> {
     authorize_onboarding(&window)?;
-    if visible {
-        crate::window::onboarding::present(&window)
-            .map_err(|detail| OperationError::with_detail(Code::SettingsReadyFailed, detail))
-    } else {
-        window.close().map_err(|error| {
-            OperationError::with_detail(Code::WindowCloseFailed, error.to_string())
-        })
-    }
+    crate::window::onboarding::present(&window).map_err(|error| {
+        tracing::warn!(%error, "onboarding presentation failed");
+        OperationError::new(Code::SettingsReadyFailed)
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn complete_onboarding(
+    window: tauri::WebviewWindow,
+    shortcut: Option<String>
+) -> Result<(), HostSettingsFailure> {
+    authorize_onboarding(&window)?;
+    let app = window.app_handle().clone();
+    let onboarding = window;
+    _run_blocking(
+        || OperationError::new(Code::PreferencesUnconfirmed).into(),
+        move || {
+            let desktop = app.state::<DesktopState>();
+            let _operation = desktop.begin_operation(OperationKind::HostSettings)?;
+            let outcome = app.state::<HostSettings>().save(
+                &app,
+                HostSettingsChange::LauncherShortcut(shortcut.clone()),
+                |localization| {
+                    desktop.publish_localization(localization);
+                }
+            )?;
+            if let Some(failure) = outcome.error {
+                return Err(failure);
+            }
+            if outcome.saved.launcher_shortcut.binding() != shortcut.as_deref()
+                || outcome
+                    .effective
+                    .as_ref()
+                    .and_then(|prefs| prefs.launcher_shortcut.binding())
+                    != shortcut.as_deref()
+            {
+                return Err(OperationError::new(Code::PreferencesUnconfirmed).into());
+            }
+            desktop.activate_post_onboarding(&app)?;
+            onboarding.close().map_err(|error| {
+                tracing::warn!(%error, "onboarding window close failed");
+                OperationError::new(Code::WindowCloseFailed)
+            })?;
+            Ok(())
+        }
+    )
+    .await
+}
+
+#[tauri::command]
+pub(crate) fn cancel_onboarding(window: tauri::WebviewWindow) -> Result<(), OperationError> {
+    authorize_onboarding(&window)?;
+    window.close().map_err(|error| {
+        tracing::warn!(%error, "onboarding cancel close failed");
+        OperationError::new(Code::WindowCloseFailed)
+    })
 }
 
 #[tauri::command]
 pub(crate) fn settings_ready(window: tauri::WebviewWindow) -> Result<bool, OperationError> {
     authorize_settings(&window)?;
-    settings_window::ready(&window)
-        .map_err(|detail| OperationError::with_detail(Code::SettingsReadyFailed, detail))?;
+    settings_window::ready(&window).map_err(|error| {
+        tracing::warn!(%error, "settings window ready failed");
+        OperationError::new(Code::SettingsReadyFailed)
+    })?;
     Ok(crate::adapters::CUSTOM_SETTINGS_CONTROLS)
 }
 
@@ -330,8 +382,10 @@ pub(crate) fn settings_window_action(
         SettingsWindowAction::ToggleMaximize => Code::WindowResizeFailed,
         SettingsWindowAction::Close => Code::WindowCloseFailed
     };
-    settings_window::action(&window, action)
-        .map_err(|detail| OperationError::with_detail(code, detail))
+    settings_window::action(&window, action).map_err(|error| {
+        tracing::warn!(%error, "settings window action failed");
+        OperationError::new(code)
+    })
 }
 
 #[tauri::command]
@@ -359,7 +413,8 @@ pub(crate) async fn read_settings(
             .unwrap_or_else(|error| error.into_inner())
             .clone();
         let maximized = window.is_maximized().map_err(|error| {
-            OperationError::with_detail(Code::SettingsReadFailed, error.to_string())
+            tracing::warn!(%error, "settings maximize query failed");
+            OperationError::new(Code::SettingsReadFailed)
         })?;
         app.state::<DesktopState>()
             .settings()
@@ -385,7 +440,8 @@ pub(crate) async fn search_settings(
             .settings()
             .search_settings(&query);
         results.send(entries).map_err(|error| {
-            OperationError::with_detail(Code::SettingsSearchFailed, error.to_string())
+            tracing::debug!(%error, "settings search channel closed");
+            OperationError::new(Code::SettingsSearchFailed)
         })
     })
     .await
@@ -422,7 +478,8 @@ pub(crate) async fn read_localization_resources(
             .read_localization_resources(request)?;
         // Serialize while the bounded worker permit is held, never on the native event loop.
         let body = serde_json::to_string(&resources).map_err(|error| {
-            OperationError::with_detail(Code::LocalizationReadFailed, error.to_string())
+            tracing::error!(%error, "localization payload serialization failed");
+            OperationError::new(Code::LocalizationReadFailed)
         })?;
         Ok(tauri::ipc::Response::new(body))
     })
@@ -439,10 +496,7 @@ pub(crate) async fn invoke_settings_action(
         || request.action_id.is_empty()
         || request.action_id.len() > 128
     {
-        return Err(OperationError::with_detail(
-            Code::ActionUnavailable,
-            "Invalid settings action request."
-        ));
+        return Err(OperationError::new(Code::ActionUnavailable));
     }
     let app = window.app_handle().clone();
     _run_op(Code::InvocationUnconfirmed, move || {
@@ -463,10 +517,9 @@ pub(crate) async fn save_settings(
     let app = window.app_handle().clone();
     let owner = app.clone();
     let (update, receipt, operation) = _run_blocking(
-        |detail| {
-            nanika_host::ConfigurationSaveError::unconfirmed(OperationError::with_detail(
-                Code::ConfigurationUnconfirmed,
-                detail
+        || {
+            nanika_host::ConfigurationSaveError::unconfirmed(OperationError::new(
+                Code::ConfigurationUnconfirmed
             ))
         },
         move || {
@@ -542,14 +595,10 @@ pub(crate) async fn save_host_settings(
     window: tauri::WebviewWindow,
     request: HostSettingsChange
 ) -> Result<SettingsWriteResult<nanika_config::LauncherPreferences>, HostSettingsFailure> {
-    if matches!(request, HostSettingsChange::LauncherShortcut(_)) {
-        authorize_settings(&window).or_else(|_| authorize_onboarding(&window))?;
-    } else {
-        authorize_settings(&window)?;
-    }
+    authorize_settings(&window)?;
     let app = window.app_handle().clone();
     _run_blocking(
-        |detail| OperationError::with_detail(Code::PreferencesUnconfirmed, detail).into(),
+        || OperationError::new(Code::PreferencesUnconfirmed).into(),
         move || {
             let desktop = app.state::<DesktopState>();
             let _operation = desktop.begin_operation(OperationKind::HostSettings)?;
@@ -573,10 +622,12 @@ pub(crate) fn set_shortcut_recording(
     // Focus loss after the pointer event ends recording normally.
     let recording = recording
         && window.is_visible().map_err(|error| {
-            OperationError::with_detail(Code::ShortcutRecordingFailed, error.to_string())
+            tracing::debug!(%error, "shortcut recording visibility query failed");
+            OperationError::new(Code::ShortcutRecordingFailed)
         })?
         && window.is_focused().map_err(|error| {
-            OperationError::with_detail(Code::ShortcutRecordingFailed, error.to_string())
+            tracing::debug!(%error, "shortcut recording focus query failed");
+            OperationError::new(Code::ShortcutRecordingFailed)
         })?;
     window
         .state::<HostSettings>()
@@ -623,10 +674,9 @@ pub(crate) async fn set_extension_enabled(
     authorize_settings(&window)?;
     let app = window.app_handle().clone();
     _run_blocking(
-        |detail| {
-            nanika_host::LifecycleFailure::from(OperationError::with_detail(
-                Code::ExtensionLifecycleUnconfirmed,
-                detail
+        || {
+            nanika_host::LifecycleFailure::from(OperationError::new(
+                Code::ExtensionLifecycleUnconfirmed
             ))
         },
         move || {
@@ -669,9 +719,9 @@ pub(crate) async fn pick_composer_files(
     _run_op(Code::ViewOperationUnconfirmed, move || {
         use tauri_plugin_dialog::DialogExt;
         let state = window.state::<FilePicker>();
-        let _guard = state.begin(window.label()).ok_or_else(|| {
-            OperationError::with_detail(Code::OperationPending, "A file picker is already open.")
-        })?;
+        let _guard = state
+            .begin(window.label())
+            .ok_or_else(|| OperationError::new(Code::OperationPending))?;
         if !_confirm_window_visible(&window) {
             return Ok(Vec::new());
         }
@@ -684,20 +734,14 @@ pub(crate) async fn pick_composer_files(
             .unwrap_or_default()
             .into_iter()
             .map(|file| {
-                file.into_path().map_err(|_| {
-                    OperationError::with_detail(
-                        Code::ViewInteractionUnavailable,
-                        "Only local files can be attached."
-                    )
-                })
+                file.into_path()
+                    .map_err(|_| OperationError::new(Code::ViewInteractionUnavailable))
             })
             .collect::<Result<Vec<_>, _>>()?;
         if paths.is_empty() {
             return Ok(Vec::new());
         }
-        let parts = composer_files::validate_composer_files(paths).map_err(|detail| {
-            OperationError::with_detail(Code::ViewInteractionUnavailable, detail)
-        })?;
+        let parts = composer_files::validate_composer_files(paths)?;
         window
             .state::<DesktopState>()
             .launcher()
@@ -746,20 +790,19 @@ async fn _run_op<T: Send + 'static>(
     failure_code: Code,
     work: impl FnOnce() -> Result<T, OperationError> + Send + 'static
 ) -> Result<T, OperationError> {
-    _run_blocking(
-        |detail| OperationError::with_detail(failure_code, detail),
-        work
-    )
-    .await
+    _run_blocking(|| OperationError::new(failure_code), work).await
 }
 
 async fn _run_blocking<T: Send + 'static, E: Send + 'static>(
-    on_join_error: impl FnOnce(String) -> E,
+    on_join_error: impl FnOnce() -> E,
     work: impl FnOnce() -> Result<T, E> + Send + 'static
 ) -> Result<T, E> {
     tauri::async_runtime::spawn_blocking(work)
         .await
-        .map_err(|error| on_join_error(error.to_string()))?
+        .map_err(|error| {
+            tracing::error!(%error, "blocking IPC task failed");
+            on_join_error()
+        })?
 }
 
 fn authorize_launcher(window: &tauri::WebviewWindow) -> Result<(), OperationError> {
@@ -818,8 +861,10 @@ fn _pick_directory(window: &tauri::WebviewWindow) -> Result<Option<String>, Oper
         return Ok(None);
     }
     let locale = app.state::<HostSettings>().snapshot().localization.locale;
-    let title = host_resources::format(locale, "native-add-folder", 128)
-        .map_err(|detail| OperationError::with_detail(Code::DirectoryPickerFailed, detail))?;
+    let title = host_resources::format(locale, "native-add-folder", 128).map_err(|error| {
+        tracing::error!(%error, "native folder picker title formatting failed");
+        OperationError::new(Code::DirectoryPickerFailed)
+    })?;
     let Some(selected) = app
         .dialog()
         .file()
@@ -830,7 +875,8 @@ fn _pick_directory(window: &tauri::WebviewWindow) -> Result<Option<String>, Oper
         return Ok(None);
     };
     let path = selected.into_path().map_err(|error| {
-        OperationError::with_detail(Code::DirectoryPathInvalid, error.to_string())
+        tracing::warn!(%error, "selected folder path unsupported");
+        OperationError::new(Code::DirectoryPathInvalid)
     })?;
     if !path.is_absolute() || !path.is_dir() {
         return Err(OperationError::new(Code::DirectoryUnavailable));

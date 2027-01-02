@@ -310,6 +310,11 @@ conversation-activity = 执行记录
 conversation-worked-for = 用时 { $seconds } 秒
 
 composer-attach-files = 添加附件
+error-operation-attachment-limit-exceeded = 一次最多可添加 16 个附件。
+error-operation-attachment-not-file = 只能添加文件，不支持添加文件夹。
+error-operation-attachment-symlink-unsupported = 不支持添加符号链接。
+error-operation-attachment-too-large = 单个附件不能超过 64 MB。
+error-operation-attachment-unavailable = 无法读取所选附件。
 
 conversation-newer-questions = 较新的提问
 conversation-older-questions = 较早的提问

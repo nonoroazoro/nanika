@@ -198,12 +198,9 @@ pub(crate) fn refresh_route(
             nanika_protocol::ViewEvent::Invalidated
         )
         .and_then(|completion| {
-            completion.recv().map_err(|_| {
-                OperationError::with_detail(
-                    Code::ViewOperationUnconfirmed,
-                    "Extension closed without an invalidated view result."
-                )
-            })?
+            completion
+                .recv()
+                .map_err(|_| OperationError::new(Code::ViewOperationUnconfirmed))?
         });
     result.and_then(|completion| {
         let already_owned = if let nanika_protocol::NavigationEffect::Push { view_id, .. } =
@@ -250,12 +247,7 @@ pub(crate) fn close_runtime_view(
     runtime
         .close_view(extension_id, instance_id, generation, view_id, revision)?
         .recv()
-        .map_err(|_| {
-            OperationError::with_detail(
-                Code::ViewOperationUnconfirmed,
-                "Extension closed without acknowledging view closure."
-            )
-        })??;
+        .map_err(|_| OperationError::new(Code::ViewOperationUnconfirmed))??;
     Ok(())
 }
 
@@ -284,10 +276,7 @@ fn _accept_refresh_effect(
     if *effect == nanika_protocol::NavigationEffect::None {
         return Ok(());
     }
-    let primary = OperationError::with_detail(
-        Code::ExtensionProtocol,
-        "A background view refresh returned a navigation effect."
-    );
+    let primary = OperationError::new(Code::ExtensionProtocol);
     // A rejected publication must not leak its new view or close an existing route.
     if !already_owned
         && let nanika_protocol::NavigationEffect::Push {

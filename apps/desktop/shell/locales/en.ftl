@@ -325,6 +325,11 @@ conversation-activity = Activity
 conversation-worked-for = Worked for { $seconds }s
 
 composer-attach-files = Attach files
+error-operation-attachment-limit-exceeded = Attach up to 16 files at a time.
+error-operation-attachment-not-file = Only files can be attached, not folders.
+error-operation-attachment-symlink-unsupported = Symbolic links cannot be attached.
+error-operation-attachment-too-large = Each attachment must be 64 MB or smaller.
+error-operation-attachment-unavailable = Could not access the selected attachment.
 
 conversation-newer-questions = Newer questions
 conversation-older-questions = Older questions

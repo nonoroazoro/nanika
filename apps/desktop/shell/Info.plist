@@ -3,6 +3,8 @@
 <plist version="1.0"><dict>
     <key>LSUIElement</key>
     <true/>
+    <key>NSQuitAlwaysKeepsWindows</key>
+    <false/>
     <key>NSAppleEventsUsageDescription</key>
     <string>Nanika uses Automation to run the system and Trash actions you select.</string>
 </dict></plist>

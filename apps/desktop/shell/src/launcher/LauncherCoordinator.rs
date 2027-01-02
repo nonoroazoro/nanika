@@ -673,12 +673,12 @@ impl LauncherCoordinator {
                         files
                     }
                 }
-                Err(message) => ComposerDropEvent::Error {
+                Err(error) => ComposerDropEvent::Error {
                     route_id: target.1,
                     binding: target.2,
                     x,
                     y,
-                    message
+                    error
                 }
             };
             (session.composer_drops.clone(), event)
@@ -731,12 +731,7 @@ impl LauncherCoordinator {
                 .delivered
                 .clone()
                 .filter(|snapshot| snapshot.generation == session.generation)
-                .ok_or_else(|| {
-                    OperationError::with_detail(
-                        Code::SearchChanged,
-                        "Search results are not ready."
-                    )
-                })?;
+                .ok_or_else(|| OperationError::new(Code::SearchChanged))?;
             let cleared = session.navigation.clear_error();
             (runtime, session.query.clone(), snapshot, cleared)
         };
@@ -793,7 +788,10 @@ impl LauncherCoordinator {
             let route = session
                 .navigation
                 .authorize_text_read(&request)
-                .map_err(|detail| OperationError::with_detail(Code::TextSourceChanged, detail))?
+                .map_err(|reason| {
+                    tracing::debug!(%reason, "text read route changed");
+                    OperationError::new(Code::TextSourceChanged)
+                })?
                 .clone();
             (
                 Arc::clone(
@@ -890,12 +888,9 @@ impl LauncherCoordinator {
                     route.revision
                 )?
             };
-            let completion = completion.recv().map_err(|_| {
-                OperationError::with_detail(
-                    Code::ViewOperationUnconfirmed,
-                    "Extension closed without a view result."
-                )
-            })??;
+            let completion = completion
+                .recv()
+                .map_err(|_| OperationError::new(Code::ViewOperationUnconfirmed))??;
             if let Some(view) = completion.view {
                 let mut state = self
                     ._shared
@@ -910,8 +905,9 @@ impl LauncherCoordinator {
                         session
                             .navigation
                             .authorize_view(route.route_id, route.revision)
-                            .map_err(|detail| {
-                                OperationError::with_detail(Code::ViewChanged, detail)
+                            .map_err(|reason| {
+                                tracing::debug!(%reason, "view changed before operation completed");
+                                OperationError::new(Code::ViewChanged)
                             })?;
                         runtime.with_extension_instance(
                             &route.extension_id,
@@ -1299,15 +1295,17 @@ impl LauncherCoordinator {
                 session
                     .navigation
                     .authorize_text_revision(route.route_id, route.revision)
-                    .map_err(|detail| {
-                        OperationError::with_detail(Code::TextSourceChanged, detail)
+                    .map_err(|reason| {
+                        tracing::debug!(%reason, "text revision changed during read");
+                        OperationError::new(Code::TextSourceChanged)
                     })?;
                 let current =
                     session
                         .navigation
                         .authorize_text_read(request)
-                        .map_err(|detail| {
-                            OperationError::with_detail(Code::TextSourceChanged, detail)
+                        .map_err(|reason| {
+                            tracing::debug!(%reason, "text source changed during read");
+                            OperationError::new(Code::TextSourceChanged)
                         })?;
                 if current.instance_id != route.instance_id
                     || current.generation != route.generation

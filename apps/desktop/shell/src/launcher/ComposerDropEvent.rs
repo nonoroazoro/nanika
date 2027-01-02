@@ -19,6 +19,6 @@ pub(crate) enum ComposerDropEvent {
         binding: String,
         x: f64,
         y: f64,
-        message: String
+        error: nanika_host::OperationError
     }
 }

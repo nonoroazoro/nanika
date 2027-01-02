@@ -19,7 +19,8 @@ pub use adapter::{
     clipboard_revision, clipboard_revision_is_after, companion_executable,
     configure_process_command, is_finder_alias, is_package_directory, keyboard_layout_labels,
     make_executable, open_nonblocking_regular_file, open_regular_file, prefers_reduced_motion,
-    report_fatal_error, signal_activate, target_platform, target_triple
+    report_fatal_error, signal_activate, suppress_implicit_os_state, system_tray_icon_size,
+    target_platform, target_triple
 };
 pub(crate) use adapter::{set_startup_enabled, startup_status};
 
@@ -44,6 +45,31 @@ pub use startup_status::*;
 /// Resolve the current user's home directory.
 pub fn home_dir() -> Option<std::path::PathBuf> {
     directories::BaseDirs::new().map(|base| base.home_dir().to_path_buf())
+}
+
+/// Resolve an OS-ephemeral per-user runtime directory scoped to `scope` outside persistent user data.
+pub fn ephemeral_runtime_dir(scope: &std::path::Path) -> std::path::PathBuf {
+    let resolved = std::path::absolute(scope).unwrap_or_else(|_| scope.to_path_buf());
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for component in resolved.components() {
+        let segment = if cfg!(windows) {
+            component.as_os_str().to_string_lossy().to_lowercase()
+        } else {
+            component.as_os_str().to_string_lossy().into_owned()
+        };
+        for &byte in segment.as_bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    #[cfg(unix)]
+    let prefix = format!("nanika-runtime-{}", unsafe { libc::geteuid() });
+    #[cfg(not(unix))]
+    let prefix = "nanika-runtime";
+    std::env::temp_dir()
+        .join(prefix)
+        .join(format!("{hash:016x}"))
 }
 #[path = "shared/BoundedWorker.rs"]
 mod bounded_worker;

@@ -3,5 +3,10 @@
   "identifier": "onboarding",
   "description": "Set up the launcher shortcut in the welcome window.",
   "windows": ["onboarding"],
-  "permissions": ["allow-read-onboarding", "allow-set-onboarding-visible", "allow-save-host-settings"]
+  "permissions": [
+    "allow-cancel-onboarding",
+    "allow-complete-onboarding",
+    "allow-present-onboarding",
+    "allow-read-onboarding"
+  ]
 }

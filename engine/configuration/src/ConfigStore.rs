@@ -9,9 +9,9 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::{
-    _ensure_private_dir, _ensure_supported_format, _ensure_supported_value, CONFIG_FORMAT_VERSION,
-    ConfigError, ConfigOptions, ConfigStatus, backup_path, load_jsonc, relative_config_path,
-    save_atomic, save_jsonc
+    _ensure_supported_format, _ensure_supported_value, CONFIG_FORMAT_VERSION, ConfigError,
+    ConfigOptions, ConfigStatus, backup_path, load_jsonc, relative_config_path, save_atomic,
+    save_jsonc
 };
 
 /// Configuration stored under the resolved user configuration root with backups in cache.
@@ -22,7 +22,7 @@ pub struct ConfigStore {
 }
 
 impl ConfigStore {
-    /// Open `config_root` directly for configuration files and store pre-overwrite backups under `backup_root`.
+    /// Validate `config_root` and `backup_root` without mutating the filesystem until a write occurs.
     pub fn open(
         config_root: impl AsRef<Path>,
         backup_root: impl AsRef<Path>
@@ -42,7 +42,6 @@ impl ConfigStore {
                 "configuration and backup roots must not overlap".to_owned()
             ));
         }
-        _ensure_private_dir(config_root)?;
         Ok(Self {
             config_root: config_root.to_path_buf(),
             backup_root: backup_root.to_path_buf()
