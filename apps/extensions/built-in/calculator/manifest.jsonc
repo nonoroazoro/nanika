@@ -11,7 +11,7 @@
     }
   },
   "icon": "assets/icon.png",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "hostApi": "^0.1",
   "targets": {
     "x86_64-pc-windows-msvc": { "entrypoint": "bin/x86_64-pc-windows-msvc/nanika-extension-calculator.exe" },

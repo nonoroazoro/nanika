@@ -1,3 +1,15 @@
+## [0.1.2] - 2027-01-03
+
+### Changed
+
+- Closing first-launch setup before clicking Get started now exits Nanika without creating configuration, log, cache, or WebView files on macOS or Windows.
+- Refreshed Windows application, taskbar, and system tray icons with crisp multi-DPI rendering matched to the taskbar scale.
+
+### Fixed
+
+- Nanika no longer opens a blank console window on Windows.
+- Shortcut conflicts, attachment errors, and window or search failures no longer expose internal technical details beneath localized messages.
+
 ## [0.1.1] - 2026-12-30
 
 ### Added
